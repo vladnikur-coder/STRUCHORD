@@ -5545,6 +5545,87 @@ body.is-tab-dragging .square-actions-row {
 }
 #tabDragChip.is-outside { opacity: 0.55; }
 
+/* ===== 0.885: ячейка с аккордом, взятая перетаскиванием ===== */
+/* Жест повторяет таб-жест (0.695): удержание ~0.5 с, отклик на нажатие,
+   взятие, бросок. Отличие в модели: ячейка НЕ переезжает и НЕ исчезает —
+   две ячейки меняются содержимым (аккорд + аппликатура + данные дорожек),
+   поэтому источник остаётся на месте, но приглушается: видно, куда бросок
+   вернёт содержимое при отмене. */
+.chord-wrapper.is-cell-swap-pressed {
+  transform: scale(0.985);
+  box-shadow: inset 0 0 0 0.0625rem var(--color-accent);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+/* Взятая (источник) ячейка: содержимое читается фоном — «оно уже в чипе». */
+.chord-wrapper.is-cell-swap-source {
+  transform: none;
+  opacity: 0.4;
+  filter: saturate(0.55);
+}
+.chord-wrapper.is-cell-swap-source .chord-display,
+.chord-wrapper.is-cell-swap-source .degree-hint {
+  color: var(--color-text-secondary);
+}
+/* Цель под курсором: рамка внутри ячейки. Внешнюю тень не используем —
+   ячейка обрезана .square-inner, наружу ничего не выйдет. */
+.chord-wrapper.is-cell-swap-target {
+  z-index: 2;
+  background-color: var(--color-surface-hover);
+  background-image: none;
+  box-shadow: inset 0 0 0 0.1875rem rgba(var(--color-accent-rgb), 0.85),
+              inset 0 0 1.25rem rgba(var(--color-accent-rgb), 0.22);
+}
+/* Пока тащим, наведение не подсвечивает ячейки: единственный «живой»
+   отклик — цель под курсором. */
+body.is-cell-swapping {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+body.is-cell-swapping .chord-wrapper { cursor: grabbing; }
+body.is-cell-swapping .chord-wrapper:hover:not(.is-cell-swap-target) {
+  background: var(--color-surface);
+}
+/* Ярлык — название взятого аккорда; едет за курсором, как чип таба. */
+#cellSwapChip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1200;
+  display: none;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 5.5rem;
+  max-width: 14rem;
+  padding: 0.4375rem 0.75rem 0.5625rem;
+  box-sizing: border-box;
+  border: 0.0625rem solid var(--color-accent);
+  border-radius: 0.5rem;
+  background: var(--color-background-secondary);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-drag);
+  pointer-events: none;
+  will-change: left, top;
+  transform: scale(1.02);
+}
+#cellSwapChip strong {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+#cellSwapChip .cell-swap-chip-hint {
+  font-size: 0.625rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+}
+/* Курсор вне допустимой цели (мимо ячеек, над таб-ячейкой, над своей) —
+   ярлык гаснет, как у таба: бросок здесь ничего не сделает. */
+#cellSwapChip.is-outside { opacity: 0.55; }
+
 /* ===== Окно редактора таб-вставки (эталон палитры Guitar Pro 8) ===== */
 /* 0.874: высоты окна редактора. Стан ограничен и прокручивается сам,
    строка статуса заранее занимает место — окно не подпрыгивает. */
@@ -16450,7 +16531,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.884</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.885</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -21685,6 +21766,34 @@ let activeSectionKey = null;
     });
     state.autoAccomp = effectiveAutoAccomp(state.tracks, state.activeTrackId);
   }
+  // 0.885: ОБМЕН содержимым двух мест (перетаскивание ячейки с аккордом).
+  // Адреса «секция:квадрат:ячейка» при этом не меняются — двигается только
+  // содержимое, поэтому здесь не нужен reconcileCellIdentities (он переносит
+  // данные на НОВЫЕ ключи по тождеству событий): обмен — это встречное
+  // копирование по двум прежним ключам.
+  // Ритм ('patterns') намеренно не участвует: свой бой/перебор — свойство
+  // места (п.4 задачи 0.885), он лежит и в ev.strumPattern, и здесь, и в
+  // songRhythmRolls.refs — все три хранилища позиционные.
+  var CELL_SWAP_FIELDS = ['chords','voicings','guitarShapes','guitarShapeHistory','recordedNotes'];
+  function swapCellMaps(keyA, keyB) {
+    if (!keyA || !keyB || String(keyA) === String(keyB)) return false;
+    return dispatch('b39/cell-swap', function () {
+      state.tracks.forEach(function (t) {
+        if (!t) return;
+        CELL_SWAP_FIELDS.forEach(function (field) {
+          var data = t[field];
+          if (!b39IsObj(data)) return;
+          var hasA = Object.prototype.hasOwnProperty.call(data, keyA);
+          var hasB = Object.prototype.hasOwnProperty.call(data, keyB);
+          var valA = data[keyA], valB = data[keyB];
+          if (hasB) data[keyA] = valB; else delete data[keyA];
+          if (hasA) data[keyB] = valA; else delete data[keyB];
+          if (field === 'recordedNotes' && !Object.keys(data).length) delete t.recordedNotes;
+        });
+      });
+      return true;
+    });
+  }
   function cloneCellMaps(srcSec,srcSq,dstSec,dstSq) {
     if(!srcSq || !dstSq)return;
     state.tracks.forEach(function(t){CELL_MAP_FIELDS.forEach(function(field){
@@ -22457,7 +22566,7 @@ let activeSectionKey = null;
     trackChord: trackChord, ghostChord: ghostChord, isDefault: isDefaultState,
     keyRange: keyRange, sizes: function () { return B39_KEYBOARD_SIZES.slice(); },
     ranges: function () { return b39Clone(B39_KEY_RANGES); },
-    cellKey: cellKey, eachCell: function (cb) { eachCell(null, cb); }, snapshotCellIdentities:snapshotCellIdentities, reconcileCellIdentities:reconcileCellIdentities, cloneCellMaps:cloneCellMaps, cloneSectionPatterns:cloneSectionPatterns, purgeSectionPatterns:purgeSectionPatterns, cloneSectionManaged:cloneSectionManaged, sectionMetadataCompatible:sectionMetadataCompatible, remapSectionMetadata:remapSectionMetadata,
+    cellKey: cellKey, eachCell: function (cb) { eachCell(null, cb); }, snapshotCellIdentities:snapshotCellIdentities, reconcileCellIdentities:reconcileCellIdentities, swapCellMaps:swapCellMaps, cloneCellMaps:cloneCellMaps, cloneSectionPatterns:cloneSectionPatterns, purgeSectionPatterns:purgeSectionPatterns, cloneSectionManaged:cloneSectionManaged, sectionMetadataCompatible:sectionMetadataCompatible, remapSectionMetadata:remapSectionMetadata,
     // мутации
     setActive: setActive, setInstrument: setInstrument, setVolume: setVolume, tuning:tuning, activeTuning:function(){return tuning(state.activeTrackId);}, setTuning:setTuning,
     // 0.868: чистый перенос ритма — для тестов и будущих сценариев импорта.
@@ -46043,6 +46152,459 @@ function attachTabSquareDragEvents() {
   }, true);
 }
 
+// ===== 0.885: перетаскивание ячейки с аккордом — ОБМЕН СОДЕРЖИМЫМ =====
+//
+// Владелец: «тянуть любую ячейку с аккордом; бросаешь на другую ячейку —
+// они меняются местами». Поэтому это не перенос узла модели (порядок
+// ячеек, их длины и формат остаются прежними), а обмен СОДЕРЖИМЫМ двух
+// мест. Жест повторяет таб-жест 0.695/0.699: удержание ~0.5 с (мышь и
+// тач), лёгкий отклик на нажатие, чип за курсором, автопрокрутка у кромок,
+// отмена по Esc / броску мимо / потере фокуса; короткое нажатие работает
+// как раньше (колесо аккордов, ручной ввод).
+//
+// ЧТО ЕДЕТ, А ЧТО ОСТАЁТСЯ.
+//   • Едет содержимое аккорда: имя (ev.chord), выбранная форма
+//     (ev.fingering + строй + баррэ + пальцы) и записанные ноты ячейки
+//     (ev.notes); в дорожках — chords/voicings/guitarShapes/
+//     guitarShapeHistory/recordedNotes по ключу «секция:квадрат:ячейка».
+//   • Остаётся формат МЕСТА: span, timeSig, порядок ячеек и ритм. Ритм —
+//     свойство места: свой бой/перебор лежит и в ev.strumPattern, и в
+//     t.patterns['секция:квадрат:ячейка'], и в songRhythmRolls.refs — все
+//     три хранилища позиционные, поэтому в обмен не входят (п.4 задачи:
+//     «rhythm refs остаются на местах»). Поле 'patterns' из
+//     CELL_MAP_FIELDS по этой же причине исключено.
+//
+// ПОЧЕМУ ОБМЕН КЛЮЧЕЙ, А НЕ reconcileCellIdentities. Снимок идентичностей
+// нужен там, где ячейки СДВИГАЮТСЯ (удаление, перенос таба, разрез секции):
+// он переносит данные со старых ключей на новые по тождеству объектов
+// событий. Здесь ни один объект события не двигается — двигается только
+// содержимое, и адреса обоих мест прежние. Значит правильная операция —
+// прямой обмен значений по двум ключам (как в cloneCellMaps, только
+// навстречу), а reconcile с пустой картой aliases был бы пустышкой.
+//
+// Таб-ячейки (isInlineTabEvent) и таб-квадраты в жесте не участвуют: у них
+// свой перенос 0.695, и он не тронут.
+const CELL_SWAP_HOLD_MS = 500;     // сколько держать до «взятия»
+const CELL_SWAP_PRESS_MS = 110;    // лёгкий отклик на само нажатие
+const CELL_SWAP_CANCEL_PX = 10;    // до «взятия» движение отменяет жест
+const CELL_SWAP_FLY_MS = 220;
+const CELL_SWAP_EASE = 'cubic-bezier(.22,1,.36,1)';
+// Поля самой ячейки, которые меняются местами. Массивы едут по ссылке:
+// обмен ими — это именно обмен, копия тут ни к чему (снимок истории всё
+// равно сериализует песню целиком).
+const CELL_SWAP_EVENT_FIELDS = ['chord', 'fingering', 'fingeringTuning', 'barreOff', 'fingers', 'notes'];
+// Данные дорожек, которые едут вместе с аккордом, перечислены в самом
+// модуле дорожек (CELL_SWAP_FIELDS: CELL_MAP_FIELDS без 'patterns');
+// наружу они меняются его командой swapCellMaps — state() отдаёт клон.
+let cellSwapDrag = null;
+let cellSwapRaf = 0;
+let cellSwapSuppressClickUntil = 0;
+
+function cellSwapChipEl() {
+  let chip = document.getElementById('cellSwapChip');
+  if (!chip) {
+    chip = document.createElement('div');
+    chip.id = 'cellSwapChip';
+    chip.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(chip);
+  }
+  return chip;
+}
+
+function fillCellSwapChip(chip, chord) {
+  chip.innerHTML =
+    `<strong>${escapeHtml(chord || '')}</strong>` +
+    '<span class="cell-swap-chip-hint">на другую ячейку</span>';
+}
+
+// Позиция ячейки по её DOM-обёртке. Возвращает null для всего, что в жесте
+// не участвует: таб-ячеек, пустых/отсутствующих событий, таб-квадратов.
+function cellSwapResolve(pos) {
+  if (!pos) return null;
+  const secId = Number(pos.secId), sqId = Number(pos.sqId), ei = Number(pos.ei);
+  if (!Number.isFinite(secId) || !Number.isFinite(sqId) || !Number.isFinite(ei)) return null;
+  const sec = sections.find((s) => s && s.id === secId);
+  const sq = sec && (sec.squares || []).find((q) => q && q.id === sqId);
+  if (!sec || !sq || sq.type === 'tab' || !Array.isArray(sq.events)) return null;
+  const ev = sq.events[ei];
+  if (!ev || typeof ev !== 'object' || isInlineTabEvent(ev)) return null;
+  return { secId, sqId, ei, sec, sq, ev };
+}
+
+function cellSwapPosFromCard(card) {
+  if (!card || !card.dataset) return null;
+  return cellSwapResolve({ secId: card.dataset.sec, sqId: card.dataset.square, ei: card.dataset.ei });
+}
+
+// Аккорд, который ячейка ПОКАЗЫВАЕТ (у активной дорожки он может жить не в
+// ev.chord, а в карте дорожки). По нему и берём ярлык, и решаем, можно ли
+// ячейку тащить: пустая ячейка — цель, но не источник.
+function cellSwapDisplayedChord(A) {
+  if (!A) return '';
+  const shown = window.StruChordMixer
+    ? window.StruChordMixer.displayChord(A.sec, A.sq, A.ev, A.ei)
+    : (A.ev.chord || '');
+  return String(shown || '').trim();
+}
+
+function cellSwapClearHighlights() {
+  document.querySelectorAll('.chord-wrapper.is-cell-swap-target')
+    .forEach((el) => el.classList.remove('is-cell-swap-target'));
+}
+
+// 0.885: одна атомарная запись истории «cell/swap». Внутри неё же
+// пересчитываются автоаккомпанементы разделов (notes-v1), чтобы отмена
+// вернула и их: иначе ноты остались бы от прежних аккордов.
+function swapCellChordContent(posA, posB) {
+  const A = cellSwapResolve(posA);
+  const B = cellSwapResolve(posB);
+  if (!A || !B) return false;
+  if (A.secId === B.secId && A.sqId === B.sqId && A.ei === B.ei) return false;
+  const chordA = cellSwapDisplayedChord(A);
+  const chordB = cellSwapDisplayedChord(B);
+  const keyA = A.secId + ':' + A.sqId + ':' + A.ei;
+  const keyB = B.secId + ':' + B.sqId + ':' + B.ei;
+  const keyBefore = globalKey;
+
+  songStore.dispatch('cell/swap', () => {
+    // 1. Содержимое самих ячеек — обменом ссылок: каждая вещь едет ровно
+    //    один раз, копий не остаётся.
+    const fromA = {}, fromB = {};
+    CELL_SWAP_EVENT_FIELDS.forEach((f) => { fromA[f] = A.ev[f]; fromB[f] = B.ev[f]; });
+    CELL_SWAP_EVENT_FIELDS.forEach((f) => {
+      if (fromB[f] === undefined) delete A.ev[f]; else A.ev[f] = fromB[f];
+      if (fromA[f] === undefined) delete B.ev[f]; else B.ev[f] = fromA[f];
+    });
+    // span / timeSig / strumPattern / порядок ячеек не трогаем вовсе.
+    // 2. Данные дорожек по тем же двум адресам. Живую модель дорожек видит
+    //    только сам модуль (наружу отдаётся снимок-клон), поэтому обмен идёт
+    //    его командой swapCellMaps, а не правкой state() снаружи.
+    const T = window.StruChordTracks;
+    if (T && typeof T.swapCellMaps === 'function') T.swapCellMaps(keyA, keyB);
+    // 3. Запомненный хват привязан к (аккорд, место): после обмена он
+    //    рассказывал бы про прежний аккорд. Форма самой ячейки при этом
+    //    уехала вместе с аккордом и остаётся в силе.
+    dropPreferredFingeringsAt(A.secId, A.sqId, A.ei);
+    dropPreferredFingeringsAt(B.secId, B.sqId, B.ei);
+    // 4. Автоаккомпанемент разделов (notes-v1) выводится из аккордов —
+    //    пересчитываем здесь, внутри той же записи истории.
+    if (window.StruChordNoteCandidate && typeof window.StruChordNoteCandidate.refreshManaged === 'function') {
+      const secs = A.sec === B.sec ? [A.sec] : [A.sec, B.sec];
+      secs.forEach((sec) => {
+        try { window.StruChordNoteCandidate.refreshManaged(sec); } catch (_) { /* не валим правку */ }
+      });
+    }
+    // 5. Автотональность — ВНУТРИ записи. Обмен сохраняет набор аккордов
+    //    песни, но меняет их последовательность, и детектор вправе решить
+    //    иначе; смена ключа переписывает тональности секций и написание
+    //    аккордов. Снаружи она дала бы ВТОРОЙ шаг истории (отложенный
+    //    снимок после смены ключа) — первое Ctrl+Z выглядело бы «ничего не
+    //    произошло». Так же поступает setSectionTimeSig с автоаккомпанементом.
+    if (keyMode === 'auto') refreshAutoDetectedKey();
+  }, { quiet: true, history: 'atomic' });
+
+  const keyChanged = globalKey !== keyBefore;
+
+  // Перерисовка — только две затронутые ячейки (B-25, без полного рендера):
+  // имя аккорда, приглушение «призрака» дорожки-неглавы и подпись ступени.
+  // Если точечная синхронизация не нашла DOM (секция вне экрана) — квадрат,
+  // и лишь в крайнем случае весь документ.
+  [A, B].map((X) => [X.sec, X.sq, X.ei]).forEach(([sec, sq, ei]) => {
+    let synced = false;
+    try { synced = syncEventChordDom(sec, sq, ei); } catch (_) { synced = false; }
+    if (!synced && !rerenderSquareInnerDom(sec, sq)) requestRender();
+  });
+  // Смена автотональности меняет ступени и подписи в шапках ВСЕХ секций —
+  // это единственный случай, когда правка выходит за две ячейки.
+  if (keyChanged) {
+    if (typeof syncAllSectionHeadersDom === 'function') syncAllSectionHeadersDom();
+    updateCellsDegrees();
+  }
+  if (chordA && chordB && chordA !== chordB) {
+    showToast(`«${chordA}» и «${chordB}» поменялись местами`);
+  } else if (chordA && !chordB) {
+    showToast(`Аккорд «${chordA}» переехал в другую ячейку`);
+  } else if (chordB && !chordA) {
+    showToast(`Аккорд «${chordB}» переехал в другую ячейку`);
+  }
+  return true;
+}
+
+function cellSwapBlocked() {
+  if (cellSwapDrag) return true;
+  if (typeof tabSquareDrag !== 'undefined' && tabSquareDrag) return true;
+  if (typeof sectionDrag !== 'undefined' && sectionDrag) return true;
+  if (typeof isResizing !== 'undefined' && isResizing) return true;
+  if (typeof playbackState !== 'undefined' && playbackState && playbackState.isPlaying) return true;
+  const body = document.body;
+  return body.classList.contains('is-resizing')
+    || body.classList.contains('is-section-dragging')
+    || body.classList.contains('is-tab-dragging');
+}
+
+// Ячейка под курсором. Неподходящие цели (своя ячейка, таб-ячейка,
+// таб-квадрат, всплывающие подсказки) дают null — подсветки нет.
+function cellSwapTargetAt(x, y) {
+  if (typeof document.elementFromPoint !== 'function') return null;
+  const el = document.elementFromPoint(x, y);
+  if (!el || !el.closest) return null;
+  if (el.closest('#fingering-tooltip, #preview-tooltip, #cellSwapChip')) return null;
+  const cont = document.getElementById('sectionsContainer');
+  const card = el.closest('.chord-wrapper[data-ei]');
+  if (!card || !cont || !cont.contains(card)) return null;
+  if (card.classList.contains('chord-wrapper--tab') || card.closest('.square--tab')) return null;
+  const st = cellSwapDrag;
+  if (st && card === st.card) return null;
+  if (!cellSwapPosFromCard(card)) return null;
+  return card;
+}
+
+function cellSwapFollow() {
+  const st = cellSwapDrag;
+  if (!st || st.phase !== 'active') { cellSwapRaf = 0; return; }
+  st.curX += (st.tgtX - st.curX) * 0.3;
+  st.curY += (st.tgtY - st.curY) * 0.3;
+  if (Math.abs(st.tgtX - st.curX) + Math.abs(st.tgtY - st.curY) < 0.5) {
+    st.curX = st.tgtX; st.curY = st.tgtY;
+  }
+  const vw = window.innerWidth, vh = window.innerHeight;
+  st.chip.style.left = Math.max(6, Math.min(st.curX, vw - st.chipW - 6)) + 'px';
+  st.chip.style.top = Math.max(6, Math.min(st.curY, vh - st.chipH - 6)) + 'px';
+  cellSwapRaf = requestAnimationFrame(cellSwapFollow);
+}
+
+// Автопрокрутка у кромок окна — тот же приём, что у таб-жеста: без неё на
+// длинной песне до цели в другой секции просто не добраться.
+function cellSwapAutoScroll(st) {
+  const EDGE = 56, MAX = 16;
+  const vh = window.innerHeight;
+  let v = 0;
+  if (st.lastY < EDGE) v = -Math.ceil(MAX * (1 - Math.max(0, st.lastY) / EDGE));
+  else if (st.lastY > vh - EDGE) v = Math.ceil(MAX * (1 - (vh - st.lastY) / EDGE));
+  st.autoScroll = v;
+  if (!v || st.autoRaf) return;
+  const step = () => {
+    const s = cellSwapDrag;
+    if (!s || s.phase !== 'active' || !s.autoScroll) { if (s) s.autoRaf = 0; return; }
+    window.scrollBy(0, s.autoScroll);
+    updateCellSwapTarget(s);
+    s.autoRaf = requestAnimationFrame(step);
+  };
+  st.autoRaf = requestAnimationFrame(step);
+}
+
+function beginCellSwapDrag(pending) {
+  if (cellSwapDrag !== pending || pending.phase !== 'pending') return;
+  clearTimeout(pending.pressTimer); pending.pressTimer = 0;
+  clearTimeout(pending.holdTimer); pending.holdTimer = 0;
+  pending.card.classList.remove('is-cell-swap-pressed');
+  const A = cellSwapPosFromCard(pending.card);
+  const chord = cellSwapDisplayedChord(A);
+  if (!A || !chord) { cellSwapDrag = null; return; }
+  // Наведение «забыто»: после жеста мышью в прежней ячейке не окажется.
+  currentTooltipWrapper = null;
+  hideFingeringTooltip();
+  hideFingeringTooltip(true);
+  const chip = cellSwapChipEl();
+  fillCellSwapChip(chip, chord);
+  chip.style.display = 'flex';
+  chip.style.transition = 'none';
+  chip.style.opacity = '0';
+  chip.classList.remove('is-outside');
+  const chipW = chip.offsetWidth || 140;
+  const chipH = chip.offsetHeight || 56;
+  const rect = pending.card.getBoundingClientRect();
+  const st = {
+    phase: 'active',
+    src: { secId: A.secId, sqId: A.sqId, ei: A.ei },
+    card: pending.card,
+    chip, chipW, chipH,
+    pointerId: pending.pointerId,
+    touch: pending.touch,
+    dx: Math.max(12, Math.min(pending.startX - rect.left, chipW - 12)),
+    dy: Math.max(12, Math.min(pending.startY - rect.top, chipH - 12)),
+    curX: pending.startX, curY: pending.startY,
+    tgtX: pending.startX, tgtY: pending.startY,
+    lastX: pending.startX, lastY: pending.startY,
+    target: null,
+    autoScroll: 0, autoRaf: 0,
+  };
+  st.curX = st.tgtX = pending.startX - st.dx;
+  st.curY = st.tgtY = pending.startY - st.dy;
+  chip.style.left = st.curX + 'px';
+  chip.style.top = st.curY + 'px';
+  void chip.offsetWidth;
+  chip.style.transition = 'opacity 150ms ease';
+  chip.style.opacity = '1';
+  document.body.classList.add('is-cell-swapping');
+  pending.card.classList.add('is-cell-swap-source');
+  cellSwapDrag = st;
+  cellSwapSuppressClickUntil = Date.now() + 400;
+  if (!cellSwapRaf) cellSwapRaf = requestAnimationFrame(cellSwapFollow);
+}
+
+function updateCellSwapTarget(st) {
+  const card = cellSwapTargetAt(st.lastX, st.lastY);
+  if (card !== st.target) {
+    if (st.target) st.target.classList.remove('is-cell-swap-target');
+    st.target = card;
+    if (card) card.classList.add('is-cell-swap-target');
+  }
+  // Ярлык гаснет и тогда, когда допустимой цели не было и прежде (первое
+  // движение мимо ячеек): иначе он до первого попадания в цель выглядел бы
+  // «готовым бросить» и над пустым местом.
+  st.chip.classList.toggle('is-outside', !card);
+}
+
+function endCellSwapDrag(commit) {
+  const st = cellSwapDrag;
+  if (!st) return;
+  cellSwapDrag = null;
+  if (cellSwapRaf) { cancelAnimationFrame(cellSwapRaf); cellSwapRaf = 0; }
+  if (st.autoRaf) { cancelAnimationFrame(st.autoRaf); st.autoRaf = 0; }
+  st.autoScroll = 0;
+  const target = st.target;
+  document.body.classList.remove('is-cell-swapping');
+  st.card.classList.remove('is-cell-swap-source', 'is-cell-swap-pressed');
+  cellSwapClearHighlights();
+  st.target = null;
+  st.chip.style.transition = 'opacity ' + CELL_SWAP_FLY_MS + 'ms ' + CELL_SWAP_EASE;
+  st.chip.style.opacity = '0';
+  const hideChip = () => { if (!cellSwapDrag && st.chip) st.chip.style.display = 'none'; };
+  setTimeout(hideChip, CELL_SWAP_FLY_MS + 20);
+  if (!commit || !target || !target.isConnected) return;
+  const B = cellSwapPosFromCard(target);
+  if (!B) return;
+  swapCellChordContent(st.src, { secId: B.secId, sqId: B.sqId, ei: B.ei });
+}
+
+function onCellSwapMove(e) {
+  const st = cellSwapDrag;
+  if (!st || e.pointerId !== st.pointerId) return;
+  if (st.phase === 'pending') {
+    const dist = Math.hypot(e.clientX - st.startX, e.clientY - st.startY);
+    if (dist > CELL_SWAP_CANCEL_PX) {
+      // До «взятия» движение — это не жест, а прокрутка/наведение.
+      clearTimeout(st.pressTimer); clearTimeout(st.holdTimer);
+      st.card.classList.remove('is-cell-swap-pressed');
+      cellSwapDrag = null;
+    }
+    return;
+  }
+  // Кнопку отпустили вне страницы — pointerup к нам не придёт.
+  if (!st.touch && e.pointerType !== 'touch' && e.buttons === 0) {
+    endCellSwapDrag(false);
+    return;
+  }
+  if (e.cancelable) e.preventDefault();
+  st.lastX = e.clientX; st.lastY = e.clientY;
+  st.tgtX = e.clientX - st.dx;
+  st.tgtY = e.clientY - st.dy;
+  if (!cellSwapRaf) cellSwapRaf = requestAnimationFrame(cellSwapFollow);
+  updateCellSwapTarget(st);
+  cellSwapAutoScroll(st);
+}
+
+function onCellSwapUp(e) {
+  const st = cellSwapDrag;
+  if (!st || (e && e.pointerId !== st.pointerId)) return;
+  if (st.phase === 'pending') {
+    clearTimeout(st.pressTimer); clearTimeout(st.holdTimer);
+    st.card.classList.remove('is-cell-swap-pressed');
+    cellSwapDrag = null;      // обычное нажатие — дальше работает клик
+    return;
+  }
+  endCellSwapDrag(true);
+}
+
+function onCellSwapCancelEvt(e) {
+  const st = cellSwapDrag;
+  if (!st || (e && e.pointerId !== st.pointerId)) return;
+  if (st.phase === 'pending') {
+    clearTimeout(st.pressTimer); clearTimeout(st.holdTimer);
+    st.card.classList.remove('is-cell-swap-pressed');
+    cellSwapDrag = null;
+    return;
+  }
+  endCellSwapDrag(false);
+}
+
+// Жест навешивается один раз на страницу: ячейки перерисовываются целиком,
+// и слушатель на каждой из них терялся бы после каждой локальной правки.
+function attachCellSwapDragEvents() {
+  if (window.__cellSwapDragReady) return;
+  window.__cellSwapDragReady = true;
+  document.addEventListener('pointerdown', (e) => {
+    if (cellSwapBlocked()) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const cont = document.getElementById('sectionsContainer');
+    if (!cont) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (!cont.contains(t)) return;
+    // Кнопки, ручки длины, меню ритма и счётчики — не повод тащить.
+    if (t.closest('button, .tab-btn, .del-square-btn, .square-resize-handle, .resize-handle, .repeat-badge, .square-beats-badge, .chord-btn')) return;
+    // Всплывающая подсказка с аппликатурой живёт над ячейкой — её нажатия
+    // (стрелки вариантов, закреп, ритм) наши.
+    if (t.closest('#fingering-tooltip, #preview-tooltip')) return;
+    const card = t.closest('.chord-wrapper[data-ei]');
+    if (!card || !cont.contains(card)) return;
+    if (card.classList.contains('chord-wrapper--tab') || card.closest('.square--tab')) return;
+    const A = cellSwapPosFromCard(card);
+    if (!A || !cellSwapDisplayedChord(A)) return;   // пустая ячейка — не источник
+    const pending = {
+      phase: 'pending',
+      card,
+      secId: A.secId, sqId: A.sqId, ei: A.ei,
+      pointerId: e.pointerId, touch: e.pointerType === 'touch',
+      startX: e.clientX, startY: e.clientY,
+      pressTimer: 0, holdTimer: 0,
+    };
+    pending.pressTimer = setTimeout(() => {
+      pending.pressTimer = 0;
+      if (cellSwapDrag === pending) card.classList.add('is-cell-swap-pressed');
+    }, CELL_SWAP_PRESS_MS);
+    pending.holdTimer = setTimeout(() => beginCellSwapDrag(pending), CELL_SWAP_HOLD_MS);
+    cellSwapDrag = pending;
+  }, true);
+  document.addEventListener('pointermove', onCellSwapMove, { passive: false });
+  document.addEventListener('pointerup', onCellSwapUp);
+  document.addEventListener('pointercancel', onCellSwapCancelEvt);
+  // Телефон: до «взятия» палец спокойно прокручивает страницу; после —
+  // прокрутку гасим, иначе браузер заберёт жест и пришлёт pointercancel.
+  document.addEventListener('touchmove', (e) => {
+    if (cellSwapDrag && cellSwapDrag.phase === 'active' && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && cellSwapDrag && cellSwapDrag.phase === 'active') endCellSwapDrag(false);
+  });
+  const cancelCellSwapOnFocusLoss = () => {
+    const st = cellSwapDrag;
+    if (!st) return;
+    if (st.phase === 'pending') {
+      clearTimeout(st.pressTimer); clearTimeout(st.holdTimer);
+      if (st.card) st.card.classList.remove('is-cell-swap-pressed');
+      cellSwapDrag = null;
+      return;
+    }
+    if (st.phase === 'active') endCellSwapDrag(false);
+  };
+  window.addEventListener('blur', cancelCellSwapOnFocusLoss);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelCellSwapOnFocusLoss();
+  });
+  // Долгое нажатие на телефоне зовёт контекстное меню — во время жеста нет.
+  document.addEventListener('contextmenu', (e) => {
+    if (cellSwapDrag && cellSwapDrag.phase === 'active') e.preventDefault();
+  }, { passive: false });
+  // После взятого жеста клик не должен открывать колесо/ручной ввод.
+  document.addEventListener('click', (e) => {
+    if (Date.now() > cellSwapSuppressClickUntil) return;
+    const card = e.target && e.target.closest && e.target.closest('.chord-wrapper');
+    if (card) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+}
+
 function removeSquare(sid, sqid) {
   const s = sections.find((s) => s.id === sid);
   if (!s) return;
@@ -65287,6 +65849,8 @@ function fillSectionDragChip(chip, sec) {
 function attachDragEvents() {
   // 0.695: жест перетаскивания таб-вставки — один слушатель на страницу.
   attachTabSquareDragEvents();
+  // 0.885: жест обмена содержимым ячеек с аккордом — так же, один на страницу.
+  attachCellSwapDragEvents();
   const cont = DOM.sectionsContainer;
   document.querySelectorAll('.section-card').forEach((card) => {
     if (card._dragController) card._dragController.abort();
