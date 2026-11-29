@@ -35,10 +35,10 @@ function ok(msg) {
 // 1. Статические инварианты 0.871
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.888'), 'STRUCHORD.html header is ver 0.888');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v888';"), 'sw.js CACHE_NAME is struchord-v888');
-  assert(README.includes('`0.888`'), 'README header is 0.888');
-  assert(ROADMAP.includes('**0.888**'), 'ROADMAP header is 0.888');
+  assert(HTML.includes('ver 0.889'), 'STRUCHORD.html header is ver 0.889');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v889';"), 'sw.js CACHE_NAME is struchord-v889');
+  assert(README.includes('`0.889`'), 'README header is 0.889');
+  assert(ROADMAP.includes('**0.889**'), 'ROADMAP header is 0.889');
 
   assert(HTML.includes('function gpExportBuildTabParts(songData, plans, report, nativeRepeats = false) {'),
     'tab inserts are built per domain');

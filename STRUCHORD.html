@@ -16567,7 +16567,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.888</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.889</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -45390,6 +45390,22 @@ function dragRegisterKind(adapter) {
   return adapter;
 }
 
+// 0.889: взятый жест переноса закрывает круг аккордов.
+// Круг — плавающая поверхность у своей ячейки (absolute, inset 0, z-index
+// 10001) с прозрачным фоном: pointerdown он не перехватывает, поэтому жест
+// спокойно начинался «сквозь» него, а сам круг оставался висеть над ярлыком.
+// Хуже того, `elementFromPoint` под кругом возвращал круг, и цель под
+// курсором не находилась — бросок в этой части экрана ничего не делал.
+// Закрываем В МОМЕНТ ВЗЯТИЯ, а не на pointerdown: короткое нажатие по ячейке
+// по-прежнему открывает круг, и этот контракт не меняется.
+function dragCloseChordWheel() {
+  const modal = document.getElementById('chordWheelModal');
+  if (!modal) return false;
+  if (!modal.classList.contains('open') && !modal.classList.contains('closing')) return false;
+  if (typeof closeChordWheel === 'function') closeChordWheel();
+  return true;
+}
+
 // Активный жест: сам сеанс и адаптер, который его ведёт. Адаптер берём из
 // списка, а не из сеанса: таб собирает свой сеанс полями и в чужой объект
 // не смотрит.
@@ -45507,6 +45523,9 @@ function attachDragGestures() {
         pending.holdTimer = 0;
         if (dragPending !== pending) return;
         dragPending = null;
+        // Круг аккордов закрывается здесь, на «взятии»: он висит над сеткой
+        // и закрывал бы собой и ярлык, и поиск цели под курсором.
+        dragCloseChordWheel();
         pending.adapter.begin(pending);
       }, DRAG_HOLD_MS);
       dragPending = pending;
@@ -46687,7 +46706,7 @@ function cellMoveTargetAt(x, y, st) {
   if (typeof document.elementFromPoint !== 'function') return null;
   const el = document.elementFromPoint(x, y);
   if (!el || !el.closest) return null;
-  if (el.closest('#fingering-tooltip, #preview-tooltip, #cellMoveChip, #tabDragChip, #tabCellGap')) return null;
+  if (el.closest('#fingering-tooltip, #preview-tooltip, #chordWheelModal, #cellMoveChip, #tabDragChip, #tabCellGap')) return null;
   const cont = document.getElementById('sectionsContainer');
   const card = el.closest('.chord-wrapper[data-ei]');
   if (!card || !cont || !cont.contains(card)) return null;
