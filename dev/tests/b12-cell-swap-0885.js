@@ -63,11 +63,11 @@ function ruleFrom(selectorStart, mustMatch) {
 // 1. Статика: версия, вид, константы, контракт модели
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.885'), 'STRUCHORD.html header is ver 0.885');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v885';"), 'sw.js CACHE_NAME is struchord-v885');
-  assert(README.includes('`0.885`'), 'README header is 0.885');
-  assert(ROADMAP.includes('**0.885**'), 'ROADMAP header is 0.885');
-  assert(CHANGELOG.includes('## 0.885'), 'CHANGELOG has 0.885 entry');
+  assert(HTML.includes('ver 0.886'), 'STRUCHORD.html header is ver 0.886');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v886';"), 'sw.js CACHE_NAME is struchord-v886');
+  assert(README.includes('`0.886`'), 'README header is 0.886');
+  assert(ROADMAP.includes('**0.886**'), 'ROADMAP header is 0.886');
+  assert(CHANGELOG.includes('## 0.886'), 'CHANGELOG has 0.886 entry');
 
   // А. Жест: те же пороги, что у таба (0.695), — владелец просил «как у таба».
   assert(/const CELL_SWAP_HOLD_MS = 500;/.test(HTML), 'удержание до «взятия» — 500 мс');

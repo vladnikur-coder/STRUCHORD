@@ -138,8 +138,8 @@ function createSandbox() {
 // 1. Статические инварианты версии, SW, CSS и видимости TAB-UI (Этапы 1 и 3)
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.885'), 'STRUCHORD.html header is ver 0.885');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v885';"), 'sw.js CACHE_NAME is struchord-v885');
+  assert(HTML.includes('ver 0.886'), 'STRUCHORD.html header is ver 0.886');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v886';"), 'sw.js CACHE_NAME is struchord-v886');
   // 0.870 (Этап 3, волна 1): скрытие снято — на укулеле «Таб» работает и
   // создаёт 4-струнную вставку, а вставка чужого инструмента остаётся в песне
   // видимой, но серой и без клика.
@@ -351,6 +351,9 @@ const tuningCode = sliceBetween(
     const PICK_ALT_BASS_TOKEN = 'b';
     const showFingersCheckbox = null;
     const songCapoFactor = () => 1;
+    // 0.886: капо стало свойством дорожки — в срезе функций его нет, поэтому
+    // подставляем нейтральный множитель: стенд проверяет частоты без капо.
+    const activeCapoFactor = () => 1;
     const fingeringCache = new Map();
     const guitaristProfile = { barreK: 1, stretchK: 1, mixK: 1 };
     let showFingersMode = false;

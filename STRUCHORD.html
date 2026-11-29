@@ -8348,6 +8348,34 @@ html.wheel-motion-disabled .wheel-harmony-legend-toggle-surface {
   box-shadow: var(--shadow-modal);
   z-index: 100;
 }
+/* 0.886: каподастр — такая же плашка рядом со строем, но пункты короткие
+   (лад 0…12). Широкий список строёв здесь не нужен: он растянул бы
+   панель, поэтому лады идут узкой сеткой в две колонки. */
+.tuning-pill-list.capo-pill-list {
+  min-width: 10.5rem;
+  max-height: 17.5rem;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.125rem 0.25rem;
+  padding: 0.375rem 0.5rem 0.5rem;
+}
+.capo-pill-list .tuner-tuning-item {
+  justify-content: center;
+  padding: 0.4375rem 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+/* Включённый каподастр виден по самой плашке: цифра лада и тихий
+   акцентный фон. Ноль («нет») остаётся нейтральным. */
+.capo-pill.is-on {
+  color: var(--color-accent);
+  background: var(--color-tint);
+  border-color: var(--color-tint);
+}
+.capo-pill.is-on:hover,
+.capo-pill.is-on.is-open {
+  background: var(--color-tint);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
 /* Круглая кнопка-иконка в шапке (тюнер). Тот же размер и та же
    поверхность, что у переключателя темы рядом, — они читаются парой. */
 .icon-round-btn {
@@ -16531,7 +16559,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.885</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.886</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -16732,6 +16760,18 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
         </button>
         <div class="tuner-tunings tuning-pill-list" id="tuningPickerList"
              role="listbox" aria-label="Строй" hidden></div>
+        <!-- 0.886: каподастр — сосед строя, потому что это свойство той же
+             природы: у каждой струнной дорожки своё. Клик разворачивает
+             выбор лада 0…12, окно не открывается и микрофон не нужен.
+             Само значение переписывает ЗАПИСЬ дорожки (G#m при капо 4
+             становится Em), а звук остаётся прежним. -->
+        <span class="meta-label" id="capoPillLabel">Капо</span>
+        <button class="tuning-pill capo-pill" id="capoPill" onclick="toggleCapoPicker()"
+                aria-haspopup="listbox" aria-expanded="false" title="Каподастр активной дорожки">
+          <span id="capoPillName">нет</span>
+        </button>
+        <div class="tuner-tunings tuning-pill-list capo-pill-list" id="capoPickerList"
+             role="listbox" aria-label="Каподастр" hidden></div>
       </div>
       <div class="transport-bar">
         <button class="transport-btn" id="btnPlay" onclick="playAll()" aria-label="Воспроизвести"><i class="ti ti-player-play"></i></button>
@@ -21538,6 +21578,10 @@ let activeSectionKey = null;
         guitarShapes: b39IsStringInst(inst) ? sanitizeMap(raw.guitarShapes, validKeys, function(v){return cleanGuitarShape(v, inst);}, false, false) : {},
         guitarShapeHistory: b39IsStringInst(inst) ? sanitizeMap(raw.guitarShapeHistory, validKeys, function(v){return cleanShapeHistory(v, inst);}, false, false) : {},
         ...(inst === 'guitar' && Object.keys(recNotes).length ? {recordedNotes:recNotes} : {}),
+        // 0.886: каподастр дорожки. У главной его нет — там значение живёт
+        // в песне (song.capo), как в 0.631. Ноль в файл не пишем: у старых
+        // песен поля нет, и файл от этого не меняется.
+        ...(out.length && b39IsStringInst(inst) && cleanTrackCapo(raw.capo) ? {capo:cleanTrackCapo(raw.capo)} : {}),
         ...(inst === 'keys' && Object.keys(cleanBassRoles(raw.bassRoles, song.sections)).length ? {bassRoles:cleanBassRoles(raw.bassRoles, song.sections)} : {}),
         ...(inst === 'keys' && typeof raw.linkedVoicings==='boolean' ? {linkedVoicings:raw.linkedVoicings} : {}),   // 0.796 (№23): явное false не теряется
         ...(inst === 'keys' && raw.endAccent===false ? {endAccent:false} : {}),   // 0.793: у старых песен поля нет — акцент остаётся как в 0.789
@@ -21621,7 +21665,7 @@ let activeSectionKey = null;
     if (state.keyboardSize !== B39_DEFAULT_KEYBOARD) return false;
     var t = state.tracks[0];
     if (t.instrument !== 'guitar' || t.name !== 'Гитара' || t.volume !== 100 ||
-        t.mute || t.solo || t.keyboardSize !== null) return false;
+        t.mute || t.solo || t.keyboardSize !== null || t.capo) return false;
     if(JSON.stringify(t.trackTuning)!==JSON.stringify(legacyTrackTuning({tuning:tunerTuningId,tuningNotes:tunerCustomNotes})))return false;
     return !Object.keys(t.chords).length && !Object.keys(t.voicings).length && !Object.keys(t.patterns).length && !Object.keys(t.guitarShapes || {}).length && !Object.keys(t.guitarShapeHistory || {}).length && !Object.keys(t.recordedNotes || {}).length && !Object.keys(t.bassRoles || {}).length && !t.linkedVoicings;
   }
@@ -21850,6 +21894,106 @@ let activeSectionKey = null;
     if(window.captureHistorySnapshot)window.captureHistorySnapshot();return result;
   }
 
+  // ---------- Каподастр дорожки (0.886) ----------
+  //
+  // Владелец: «при каподастре на 4 ладу аккорд G#m обозначается как Em».
+  // Значит капо у нас не «поднять звук», а ПЕРЕПИСАТЬ ЗАПИСЬ: включили
+  // капо N — имена аккордов дорожки и их аппликатуры опускаются на N
+  // полутонов, а звук остаётся прежним, потому что капо поднимает строй
+  // обратно. Выключили — запись возвращается на N вверх.
+  //
+  // Капо у каждой струнной дорожки своё, как строй. У ГЛАВНОЙ дорожки
+  // значение живёт в песне (song.capo, там же, где было в 0.631), поэтому
+  // в самой дорожке поля нет: два источника одного числа разъехались бы.
+  var B39_CAPO_MAX = 12;
+  function cleanTrackCapo(raw) {
+    var n = Number(raw);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(B39_CAPO_MAX, Math.round(n)));
+  }
+  function trackCapo(id) {
+    var t = findTrack(id);
+    if (!t || !b39IsStringInst(t.instrument)) return 0;
+    return cleanTrackCapo(t.capo);
+  }
+  // Каподастр главной дорожки — это каподастр песни (song.capo). Читаем и
+  // пишем его через хост: модуль дорожек про песню ничего не знает.
+  function hostSongCapo() {
+    return typeof HOST.struchordSongCapo === 'function' ? cleanTrackCapo(HOST.struchordSongCapo()) : 0;
+  }
+  // Капо АКТИВНОЙ дорожки — без клона состояния: эту функцию зовёт звук на
+  // каждый щипок, а state() копирует все карты дорожек.
+  function activeTrackCapoRaw() {
+    var t = null;
+    for (var i = 0; i < state.tracks.length; i++) if (state.tracks[i].id === state.activeTrackId) t = state.tracks[i];
+    if (!t) t = state.tracks[0] || null;
+    // У клавиш капо нет: работает песенное значение, как в 0.631 —
+    // иначе каподастр песни молча перестал бы поднимать аккомпанемент
+    // на песне, где активна клавишная дорожка.
+    if (!t || !b39IsStringInst(t.instrument)) return hostSongCapo();
+    if (mainTrack() && t.id === mainTrack().id) return hostSongCapo();
+    return cleanTrackCapo(t.capo);
+  }
+  // Лады записанных нот сдвигаются вместе с записью: звук прежний, а
+  // номер лада меняется. Ноты, которым не хватает грифа, уходят — как в
+  // «Adjust fingering» у Guitar Pro.
+  function shiftFretPositions(list, delta) {
+    return list.map(function (n) {
+      return n.dead ? n : Object.assign({}, n, { fret: Number(n.fret) + delta });
+    }).filter(function (n) { return n.dead || (Number(n.fret) >= 0 && Number(n.fret) <= 30); });
+  }
+  // Переписать запись НЕглавной дорожки: её аккорды живут в собственной
+  // карте. Аппликатура принадлежит ИМЕНИ аккорда, поэтому старые формы и
+  // выбранные варианты звучания забываем — под новое имя форма подберётся
+  // заново.
+  function transposeTrackNotation(t, delta) {
+    if (!t || !delta) return;
+    var songKey = currentKey();
+    Object.keys(t.chords).forEach(function (k) {
+      var oldC = t.chords[k];
+      if (!oldC) return;
+      var f = findEvent(k, null);
+      var secKey = (f && f.sec && f.sec.key) || songKey;
+      var moved = typeof HOST.transposeChord === 'function' ? HOST.transposeChord(oldC, delta) : oldC;
+      t.chords[k] = respellChordForKey(moved, secKey);
+      delete t.guitarShapes[k];
+      delete t.guitarShapeHistory[k];
+      delete t.voicings[k];
+    });
+    if (t.instrument === 'guitar' && t.recordedNotes) {
+      Object.keys(t.recordedNotes).forEach(function (k) {
+        var shifted = shiftFretPositions(t.recordedNotes[k], delta);
+        if (shifted.length) t.recordedNotes[k] = shifted; else delete t.recordedNotes[k];
+      });
+      if (!Object.keys(t.recordedNotes).length) delete t.recordedNotes;
+    }
+  }
+  // Смена каподастра. Историю пишет ВЫЗЫВАЮЩАЯ сторона (songStore.dispatch
+  // с history:'atomic'): включение/выключение капо — одна правка песни и
+  // один шаг отмены.
+  function setCapo(id, value) {
+    var t = findTrack(id);
+    if (!t || !b39IsStringInst(t.instrument)) return false;
+    var want = cleanTrackCapo(value);
+    var main = isMain(id);
+    var cur = main ? 0 : cleanTrackCapo(t.capo);
+    if (!main && want === cur) return true;
+    var delta = cur - want;                 // на сколько опускается запись
+    return dispatch('b39/track-capo', function () {
+      if (main) {
+        // Аккорды главной дорожки живут в ev.chord: их переписывает
+        // вызывающая сторона, здесь только забываем формы прежних имён.
+        t.guitarShapes = {};
+        t.guitarShapeHistory = {};
+        t.voicings = {};
+        return true;
+      }
+      if (want) t.capo = want; else delete t.capo;
+      transposeTrackNotation(t, delta);
+      return true;
+    });
+  }
+
   // 0.868 (B-39): перенос ритма при смене инструмента дорожки.
   //
   // Бой — рисунок из D/U/X: он не знает про число струн, поэтому на укулеле
@@ -21991,6 +22135,7 @@ let activeSectionKey = null;
         delete t.recordedNotes;
         delete t.guitarShapesVersion;
         delete t.trackTuning;
+        delete t.capo;              // 0.886: у клавиш каподастра не бывает
         t.linkedVoicings = true;
         t.endAccent = false;
         t.voicingsVersion = 2;
@@ -22479,6 +22624,17 @@ let activeSectionKey = null;
         oldMain.chords = {};
         oldMainChords.forEach(function (pair) { oldMain.chords[pair[0]] = pair[1]; });
       }
+      // 3. 0.886: каподастр переезжает вместе с ролью главной дорожки.
+      //    У главной он живёт в песне (song.capo), у остальных — в самой
+      //    дорожке. Иначе после перестановки мелодия новой главной зазвучала
+      //    бы с чужим капо.
+      var oldMainCapo = hostSongCapo();
+      if (oldMain) {
+        if (oldMainCapo) oldMain.capo = oldMainCapo; else delete oldMain.capo;
+      }
+      var newMainCapo = cleanTrackCapo(newMain.capo);
+      if (typeof HOST.struchordAdoptSongCapo === 'function') HOST.struchordAdoptSongCapo(newMainCapo);
+      delete newMain.capo;
       // 2. Новая главная: её явные аккорды становятся аккордами песни.
       var newChords = Object.assign({}, newMain.chords);
       eachCell(null, function (sec, sq, ev, ei, key) {
@@ -22569,6 +22725,8 @@ let activeSectionKey = null;
     cellKey: cellKey, eachCell: function (cb) { eachCell(null, cb); }, snapshotCellIdentities:snapshotCellIdentities, reconcileCellIdentities:reconcileCellIdentities, swapCellMaps:swapCellMaps, cloneCellMaps:cloneCellMaps, cloneSectionPatterns:cloneSectionPatterns, purgeSectionPatterns:purgeSectionPatterns, cloneSectionManaged:cloneSectionManaged, sectionMetadataCompatible:sectionMetadataCompatible, remapSectionMetadata:remapSectionMetadata,
     // мутации
     setActive: setActive, setInstrument: setInstrument, setVolume: setVolume, tuning:tuning, activeTuning:function(){return tuning(state.activeTrackId);}, setTuning:setTuning,
+    // 0.886: каподастр дорожки (у главной значение живёт в песне).
+    capo: trackCapo, setCapo: setCapo, activeCapo: activeTrackCapoRaw,
     // 0.868: чистый перенос ритма — для тестов и будущих сценариев импорта.
     migrateRhythmForUke: b39MigrateRhythmForUke, migrateSongRhythmsToUke: b39MigrateSongRhythmsToUke,
     setMute: setMute, setSolo: setSolo, setTimbre: setTimbre,
@@ -35423,6 +35581,9 @@ html:not(.b39-ukulele-mode) .tab-insert--uke { pointer-events: auto; }
 /* Строй относится к струнным инструментам, а не активной клавишной дорожке. */
 html.b39-keys-mode #tuningPillLabel, html.b39-keys-mode #tuningPill,
 html.b39-keys-mode #tuningPickerList { display:none !important; }
+/* 0.886: каподастр — тоже свойство струнной дорожки, у клавиш его нет. */
+html.b39-keys-mode #capoPillLabel, html.b39-keys-mode #capoPill,
+html.b39-keys-mode #capoPickerList { display:none !important; }
 html.b39-keys-mode .fingering-content svg:not(.b39-keys-svg),
 html.b39-keys-mode .fingering-tooltip svg:not(.b39-keys-svg) { display: none !important; }
 /* Старые стрелки и карандаш управляют гитарными формами, не клавишами. */
@@ -44422,7 +44583,10 @@ function syncDegreeHintForWrapper(w) {
     : null;
   // «Ступени» теперь показывают и функцию изменённого аккорда: IV/V
   // остаются читаемыми в Am–C–D–E, а V/V — честной прикладной функцией.
-  const deg = getCellDegreeLabel(analysis, chord, key);
+  // 0.886: у дорожки со своим капо запись опущена — перед разбором
+  // возвращаем аккорд в «песенную» запись, иначе ступень уедет на разницу
+  // капо. У главной дорожки сдвиг нулевой и ничего не меняется.
+  const deg = getCellDegreeLabel(analysis, capoDegreeChord(chord), key);
   // Ступень живёт ВНУТРИ .chord-display, первым ребёнком. Так она
   // попадает в тот же центрируемый столбик, что и имя аккорда, и пара
   // держится вместе (как .tl-degree внутри .tl-cell-name в ленте).
@@ -50572,10 +50736,14 @@ function songStringNotes() {
 // берутся из константы: перестроенная струна обязана звучать так, как
 // её слышно на живой гитаре.
 function songStringFreqs() {
-  // B-12.5.4: каподастр песни поднимает аккомпанемент целиком (бой, перебор,
-  // одиночные струны). Аппликатуры при этом НЕ пересчитываются — так решил
-  // пользователь: над лентой появляется надпись «каподастр N».
-  const capo = songCapoFactor();
+  // B-12.5.4: каподастр поднимает аккомпанемент целиком (бой, перебор,
+  // одиночные струны).
+  // 0.886: капо теперь свойство ДОРОЖКИ, поэтому берём капо активной
+  // дорожки. У главной дорожки это song.capo (как в 0.631) — там запись
+  // опущена на столько же, на сколько поднят строй, и звук остаётся тем
+  // же; у остальных — track.capo. Двойного сдвига быть не может: запись
+  // переписывается ровно на N, звук поднимается ровно на N.
+  const capo = typeof activeCapoFactor === 'function' ? activeCapoFactor() : songCapoFactor();
   return b39GuitarTuningNotes().map((n) => noteToFrequency(n) * capo);
 }
 
@@ -51103,6 +51271,9 @@ function renderTuningPill() {
   const isStandard = name === 'E Standard';
   // Октавы убираем: важен порядок нот, а не их высота.
   notesEl.textContent = isStandard ? '' : notes.map((n) => n.replace(/-?\d+$/, '')).join(' ');
+  // 0.886: плашка каподастра стоит рядом и живёт по тем же правилам —
+  // обновляем её из той же точки, где обновляется строй.
+  if (typeof renderCapoPill === 'function') renderCapoPill();
 }
 
 // Список строёв прямо в панели. Тюнер при этом НЕ открывается: человек
@@ -51205,6 +51376,293 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#tuningPickerList') || e.target.closest('#tuningPill')) return;
   toggleTuningPicker(false);
 });
+
+// ===================== 0.886: КАПОДАСТР =====================
+//
+// Владелец: «при каподастре на 4 ладу аккорд G#m обозначается как Em».
+// Поэтому капо у нас не «поднять звук» (это уже умел каподастр песни из
+// 0.631), а ПЕРЕПИСАТЬ ЗАПИСЬ: включили капо 4 — аккорды, аппликатуры и
+// тональность опустились на 4 полутона, а звук остался прежним, потому что
+// капо поднимает строй обратно. Выключили — запись вернулась на 4 вверх.
+// Один щелчок = одна правка песни = один шаг отмены.
+//
+// Капо у каждой струнной дорожки своё, как строй. У ГЛАВНОЙ дорожки
+// значение живёт в песне (song.capo) — там же, где было в 0.631; у
+// остальных — в самой дорожке (track.capo). Двойного сдвига нет: запись
+// опускается ровно на столько, на сколько капо поднимает звук.
+const CAPO_PILL_MAX = 12;
+
+function capoIsStringInstrument(inst) {
+  return inst === 'guitar' || inst === 'ukulele';
+}
+function capoActiveTrack() {
+  const T = window.StruChordTracks;
+  const st = T && T.state();
+  if (!st || !Array.isArray(st.tracks) || !st.tracks.length) return null;
+  return st.tracks.find((t) => t.id === st.activeTrackId) || st.tracks[0] || null;
+}
+function capoMainTrackId() {
+  const T = window.StruChordTracks;
+  const st = T && T.state();
+  return st && st.tracks.length ? st.tracks[0].id : null;
+}
+function capoTrackValue(track) {
+  if (!track || !capoIsStringInstrument(track.instrument)) return 0;
+  if (String(track.id) === String(capoMainTrackId())) return capoNumber(songCapo);
+  return capoNumber(track.capo);
+}
+function activeTrackCapo() {
+  // Быстрый путь через модуль: звук спрашивает капо на каждый щипок, а
+  // state() отдаёт клон всех карт дорожек — копировать их на щипок незачем.
+  const T = window.StruChordTracks;
+  if (T && typeof T.activeCapo === 'function') return capoNumber(T.activeCapo());
+  const tr = capoActiveTrack();
+  return tr ? capoTrackValue(tr) : capoNumber(songCapo);
+}
+// Капо поднимает звук ровно на столько, на сколько опущена запись.
+function activeCapoFactor() {
+  return Math.pow(2, activeTrackCapo() / 12);
+}
+// Насколько запись активной дорожки отличается от записи песни: у главной
+// дорожки ноль, у остальных — разница капо. Нужно ступеням: анализ
+// гармонии считается по аккордам песни, поэтому аккорд дорожки перед
+// разбором возвращаем в «песенную» запись — иначе ступень уехала бы.
+function activeCapoNotationShift() {
+  const tr = capoActiveTrack();
+  if (!tr || !capoIsStringInstrument(tr.instrument)) return 0;
+  if (String(tr.id) === String(capoMainTrackId())) return 0;
+  return capoTrackValue(tr) - capoNumber(songCapo);
+}
+function capoDegreeChord(chord) {
+  const shift = activeCapoNotationShift();
+  if (!shift || !chord) return chord;
+  try {
+    return transposeChord(chord, shift) || chord;
+  } catch (e) {
+    return chord;                 // ступень — подсказка, аккорд важнее
+  }
+}
+function capoRespell(chord, key) {
+  try {
+    if (key && typeof chordNameForEnharmonicCorrection === 'function' && typeof getKeyStyle === 'function')
+      return chordNameForEnharmonicCorrection(chord, getKeyStyle(key), key) || chord;
+  } catch (e) { /* написание — украшение */ }
+  return chord;
+}
+// Переписать запись песни (главной дорожки) на delta полутонов.
+function transposeSongNotation(delta) {
+  if (!delta) return;
+  const nextGlobal = globalKey ? getKeyByShift(globalKey, delta) : globalKey;
+  sections.forEach((s) => {
+    const secKey = s.key ? getKeyByShift(s.key, delta) : nextGlobal;
+    (s.squares || []).forEach((sq) => {
+      (sq.events || []).forEach((ev, ei) => {
+        const name = String((ev && ev.chord) || '').trim();
+        if (!name) return;
+        ev.chord = capoRespell(transposeChord(name, delta), secKey);
+        // Аппликатура принадлежит ИМЕНИ аккорда, а не звуку: капо двигает
+        // не пальцы, а порожек. Старая форма под новым именем сыграла бы
+        // другой аккорд, поэтому сбрасываем её — форма подберётся заново
+        // под новое имя (и зазвучит ровно как прежняя, уже с капо).
+        delete ev.fingering;
+        delete ev.barreOff;
+        delete ev.fingers;
+        // Записанные ноты — это ЛАДЫ, поэтому вместе с записью сдвигаются
+        // и они: звук остаётся прежним. Нот, которым не хватило грифа,
+        // не выдумываем — они уходят (как «Adjust fingering» в GP).
+        if (Array.isArray(ev.notes) && ev.notes.length) {
+          const moved = ev.notes
+            .map((n) => (n.dead ? n : { ...n, fret: Number(n.fret) + delta }))
+            .filter((n) => n.dead || (Number(n.fret) >= 0 && Number(n.fret) <= 30));
+          if (moved.length) ev.notes = moved;
+          else delete ev.notes;
+        }
+        if (typeof dropPreferredFingeringsAt === 'function') dropPreferredFingeringsAt(s.id, sq.id, ei);
+      });
+    });
+    if (s.key) {
+      s.key = getKeyByShift(s.key, delta);
+      s.shift = nextGlobal ? getRawSemitonesBetween(nextGlobal, s.key) : s.shift;
+    }
+  });
+  if (globalKey) globalKey = nextGlobal;
+  if (keyMode === 'auto' && autoDetectedKey) autoDetectedKey = getKeyByShift(autoDetectedKey, delta);
+  if (typeof fingeringCache !== 'undefined' && fingeringCache && fingeringCache.clear) fingeringCache.clear();
+}
+// Плашка «Капо» показывает значение активной дорожки.
+function renderCapoPill() {
+  const nameEl = document.getElementById('capoPillName');
+  const btn = document.getElementById('capoPill');
+  if (!nameEl || !btn) return;
+  const tr = capoActiveTrack();
+  const isString = !tr || capoIsStringInstrument(tr.instrument);
+  const value = isString ? activeTrackCapo() : 0;
+  nameEl.textContent = value ? String(value) : 'нет';
+  btn.classList.toggle('is-on', value > 0);
+  btn.title = value
+    ? `Каподастр ${value}: аккорды записаны так, как играются с капо на ${value} ладу — звук прежний`
+    : 'Каподастр активной дорожки';
+}
+window.renderCapoPill = renderCapoPill;
+
+// Список ладов из панели: 0 («нет») и 1…12, без окон и без микрофона.
+function toggleCapoPicker(force) {
+  const list = document.getElementById('capoPickerList');
+  const btn = document.getElementById('capoPill');
+  if (!list || !btn) return;
+  const show = force === undefined ? list.hidden : force;
+  const tr = capoActiveTrack();
+  const instrument = tr ? tr.instrument : 'guitar';
+  if (show && (!list.children.length || list.dataset.capoInstrument !== instrument)) {
+    list.innerHTML = '';
+    list.dataset.capoInstrument = instrument;
+    const head = document.createElement('div');
+    head.className = 'tuner-tuning-group';
+    head.textContent = 'Лад';
+    list.appendChild(head);
+    for (let n = 0; n <= CAPO_PILL_MAX; n++) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'tuner-tuning-item';
+      item.dataset.capo = String(n);
+      item.setAttribute('role', 'option');
+      item.textContent = n ? String(n) : 'нет';
+      item.onclick = () => {
+        setActiveTrackCapo(n);
+        toggleCapoPicker(false);
+      };
+      list.appendChild(item);
+    }
+  }
+  list.hidden = !show;
+  btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+  btn.classList.toggle('is-open', show);
+
+  if (show) {
+    // Список узкий, поэтому выравниваем по ЛЕВОМУ краю плашки: так он
+    // остаётся под тем, что его открыло, и не уезжает за экран.
+    const bar = btn.closest('.meta-row') || btn.closest('.transport-bar');
+    if (bar) {
+      const barRect = bar.getBoundingClientRect();
+      const pillRect = btn.getBoundingClientRect();
+      const width = list.offsetWidth;
+      let left = pillRect.left - barRect.left;
+      const maxLeft = window.innerWidth - barRect.left - width - 12;
+      left = Math.max(0, Math.min(left, maxLeft));
+      list.style.setProperty('--tuning-list-left', left + 'px');
+    }
+  }
+
+  const current = activeTrackCapo();
+  list.querySelectorAll('[data-capo]').forEach((el) => {
+    const on = Number(el.dataset.capo) === current;
+    el.classList.toggle('is-current', on);
+    el.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+}
+window.toggleCapoPicker = toggleCapoPicker;
+
+// Клик мимо — закрыть, как у списка строёв.
+document.addEventListener('click', (e) => {
+  const list = document.getElementById('capoPickerList');
+  if (!list || list.hidden) return;
+  if (e.target.closest('#capoPickerList') || e.target.closest('#capoPill')) return;
+  toggleCapoPicker(false);
+});
+
+// Смена каподастра: переписать запись и поднять строй. Общий хвост для
+// главной дорожки (её значение — капо песни) и для остальных.
+function afterCapoChange(want) {
+  // Тональность в шапке — тоже запись: селекторы держим в согласии с
+  // моделью, иначе лента показала бы прежнюю тональность.
+  if (DOM.rootKey) DOM.rootKey.value = keyMode === 'auto' ? 'auto' : (globalKey || DOM.rootKey.value);
+  if (typeof updateAutoKeyBadge === 'function') updateAutoKeyBadge();
+  if (typeof syncTimelineSongBar === 'function') syncTimelineSongBar();
+  if (typeof syncSongCapoControls === 'function') syncSongCapoControls();
+  if (typeof syncMetaPills === 'function') syncMetaPills();
+  renderCapoPill();
+  // Переписалась вся запись — перерисовываем сразу, а не кадром: плашки
+  // над лентой и ступени обязаны совпасть с моделью в этом же такте.
+  render();
+  if (DOM.chordWheelModal && DOM.chordWheelModal.classList.contains('open') && activeChordInput) {
+    const sec = sections.find((s) => s.id === +activeChordInput.dataset.sec);
+    activeSectionKey = sec && sec.key ? sec.key : null;
+    drawWheel();
+  }
+  if (typeof scheduleWarmSongFingeringCache === 'function') scheduleWarmSongFingeringCache();
+  const tail = want === 1 ? '' : want < 5 ? 'а' : 'ов';
+  showToast(want
+    ? `Каподастр ${want}: запись опущена на ${want} полутон${tail}, звук прежний`
+    : 'Каподастр снят: запись вернулась как была');
+}
+
+// Капо главной дорожки — это капо песни. Одна правка: переписать запись
+// песни на delta, поставить значение и обновить экран.
+function applySongCapoChange(want) {
+  const T = window.StruChordTracks;
+  const cur = capoNumber(songCapo);
+  if (want === cur) {
+    renderCapoPill();
+    return;
+  }
+  const delta = cur - want;               // на сколько опускается запись
+  const mainId = capoMainTrackId();
+  songStore.dispatch('capo/set', () => {
+    songCapo = want;
+    transposeSongNotation(delta);
+    if (T && typeof T.setCapo === 'function' && mainId != null) T.setCapo(mainId, want);
+  }, { quiet: true, history: 'atomic' });
+  afterCapoChange(want);
+}
+window.applySongCapoChange = applySongCapoChange;
+
+// Из интерфейса каподастр всегда значит одно: переписать запись.
+// Программный setSongCapo() остаётся прежним (0.631, «поднять звук») —
+// им пользуются сценарии экспорта и партий, где запись не переписывается.
+function setSongCapoFromUi(value) {
+  const want = capoNumber(value);
+  if (want === capoNumber(songCapo)) {
+    if (typeof syncSongCapoControls === 'function') syncSongCapoControls();
+    renderCapoPill();
+    return;
+  }
+  const T = window.StruChordTracks;
+  const main = T && typeof T.mainTrack === 'function' ? T.mainTrack() : null;
+  // Переписывать запись имеет смысл только у струнной главной дорожки: у
+  // клавиш каподастра нет, там остаётся прежнее «поднять звук» (0.631).
+  if (!main || !capoIsStringInstrument(main.instrument)) {
+    setSongCapo(want);
+    return;
+  }
+  applySongCapoChange(want);
+}
+window.setSongCapoFromUi = setSongCapoFromUi;
+
+// Смена каподастра активной дорожки: переписать запись и поднять строй.
+function setActiveTrackCapo(next) {
+  const tr = capoActiveTrack();
+  if (!tr) return;
+  if (!capoIsStringInstrument(tr.instrument)) {
+    showToast('Каподастр бывает только у струнных дорожек');
+    return;
+  }
+  const want = capoNumber(next);
+  if (String(tr.id) === String(capoMainTrackId())) {
+    applySongCapoChange(want);
+    return;
+  }
+  const cur = capoNumber(tr.capo);
+  if (want === cur) {
+    renderCapoPill();
+    return;
+  }
+  const T = window.StruChordTracks;
+  songStore.dispatch('capo/set', () => {
+    if (T && typeof T.setCapo === 'function') T.setCapo(tr.id, want);
+  }, { quiet: true, history: 'atomic' });
+  afterCapoChange(want);
+}
+window.setActiveTrackCapo = setActiveTrackCapo;
 
 // ========== B-80: стилизованные списки тональности и размера ==========
 // Пилюли — «лицо» скрытых нативных select (#rootKey, #globalTimeSig):
@@ -52117,6 +52575,17 @@ function soundWriteValue(owner, id, instrument) {
 // пересчитываются, неиграбельные ноты уходят октавой вверх со списком.
 let songCapo = 0;
 const CAPO_MAX = 12;
+
+// 0.886: каподастр главной дорожки — это каподастр песни (song.capo).
+// Модуль дорожек читает и пишет его через эти хуки: сам он про песню
+// ничего не знает, а два места хранения одного числа разъехались бы.
+window.struchordSongCapo = function () {
+  return capoNumber(songCapo);
+};
+window.struchordAdoptSongCapo = function (value) {
+  songCapo = capoNumber(value);
+  if (typeof renderCapoPill === 'function') renderCapoPill();
+};
 
 function capoNumber(raw) {
   const value = Number(raw);
@@ -70672,6 +71141,8 @@ function setSongCapo(next) {
   });
   applyMixerValues();
   syncSongCapoControls();
+  // 0.886: плашка «Капо» показывает то же значение — держим их вместе.
+  if (typeof renderCapoPill === 'function') renderCapoPill();
   render();
   showToast(want ? `Песня играет с каподастром ${want}` : 'Каподастр песни снят');
 }
@@ -72345,7 +72816,9 @@ function ensurePartsGlobalView() {
   document.querySelectorAll('[data-act="songCapo"]').forEach((sel) => {
     if (sel.dataset.capoBound === '1') return;
     sel.dataset.capoBound = '1';
-    sel.addEventListener('change', () => setSongCapo(sel.value));
+    // 0.886: из интерфейса капо переписывает запись (как плашка «Капо»);
+    // программный setSongCapo() оставлен прежним для сценариев экспорта.
+    sel.addEventListener('change', () => setSongCapoFromUi(sel.value));
   });
 }
 
@@ -79993,7 +80466,7 @@ function renderSectionsGrid() {
       <span class="drag-handle" aria-hidden="true">⋮⋮</span>
       <span class="section-label ${labelClass}" data-section-id="${sec.id}">${escapeHtml(labelText)}</span>
       <div class="section-mod-badges" data-section-id="${sec.id}"></div>
-      ${songCapo ? `<span class="capo-mark" title="Аккомпанемент песни играется с каподастром ${songCapo}: строй выше на ${songCapo} полутон${songCapo === 1 ? '' : 'ов'}, написанные аппликатуры не меняются">играть с каподастром ${songCapo}</span>` : ''}
+      ${songCapo ? `<span class="capo-mark" title="Каподастр ${songCapo}: аккорды записаны так, как играются с капо на ${songCapo} ладу — звук прежний">играть с каподастром ${songCapo}</span>` : ''}
       <button class="section-settings-btn" data-section-id="${sec.id}" aria-label="Настройки секции"><i class="ti ti-dots-vertical"></i></button>
       <button class="clone-section" onclick="cloneSection(${sec.id})" title="Клонировать секцию" aria-label="Клонировать секцию"><i class="ti ti-clipboard-copy"></i></button>
       <button class="del-section" onclick="removeSection(${sec.id})" aria-label="Удалить секцию"><i class="ti ti-x"></i></button>
@@ -81492,7 +81965,7 @@ function syncSectionHeaderDom(sec) {
       badgesDiv.after(capoMark);
     }
     capoMark.textContent = `играть с каподастром ${songCapo}`;
-    capoMark.title = `Аккомпанемент песни играется с каподастром ${songCapo}: строй выше на ${songCapo} полутон${songCapo === 1 ? '' : 'ов'}, написанные аппликатуры не меняются`;
+    capoMark.title = `Каподастр ${songCapo}: аккорды записаны так, как играются с капо на ${songCapo} ладу — звук прежний`;
   } else if (capoMark) {
     capoMark.remove();
   }
