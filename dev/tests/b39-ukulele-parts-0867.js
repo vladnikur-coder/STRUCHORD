@@ -153,10 +153,10 @@ function loadPartModel(sb) {
 // 1. Статические инварианты 0.867 и точки интеграции
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.887'), 'STRUCHORD.html header is ver 0.887');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v887';"), 'sw.js CACHE_NAME is struchord-v887');
-  assert(README.includes('`0.887`'), 'README header is 0.887');
-  assert(ROADMAP.includes('**0.887**'), 'ROADMAP header is 0.887');
+  assert(HTML.includes('ver 0.888'), 'STRUCHORD.html header is ver 0.888');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v888';"), 'sw.js CACHE_NAME is struchord-v888');
+  assert(README.includes('`0.888`'), 'README header is 0.888');
+  assert(ROADMAP.includes('**0.888**'), 'ROADMAP header is 0.888');
 
   const table = extractConst('PART_UKULELE_TUNINGS', '\n];');
   ['uke-high-g', 'uke-low-g', 'uke-baritone', 'uke-canadian'].forEach((id) => {
