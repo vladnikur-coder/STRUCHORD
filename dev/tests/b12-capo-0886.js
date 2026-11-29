@@ -67,18 +67,23 @@ function ruleFrom(selectorStart, mustMatch) {
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.886'), 'STRUCHORD.html header is ver 0.886');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v886';"), 'sw.js CACHE_NAME is struchord-v886');
-  assert(README.includes('`0.886`'), 'README header is 0.886');
-  assert(ROADMAP.includes('**0.886**'), 'ROADMAP header is 0.886');
-  assert(CHANGELOG.includes('## 0.886'), 'CHANGELOG has 0.886 entry');
+  assert(HTML.includes('ver 0.887'), 'STRUCHORD.html header is ver 0.887');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v887';"), 'sw.js CACHE_NAME is struchord-v887');
+  assert(README.includes('`0.887`'), 'README header is 0.887');
+  assert(ROADMAP.includes('**0.887**'), 'ROADMAP header is 0.887');
+  assert(CHANGELOG.includes('## 0.887'), 'CHANGELOG has 0.887 entry');
 
   // А. Плашка стоит рядом со строем, в одной панели песни-свойств.
   const tuningPillAt = HTML.indexOf('id="tuningPill"');
   const capoPillAt = HTML.indexOf('id="capoPill"');
   assert(tuningPillAt > 0 && capoPillAt > tuningPillAt, 'плашка «Капо» стоит после «Строя»');
   assert(capoPillAt - tuningPillAt < 1200, 'и в той же панели, а не в чужом окне');
-  assert(HTML.includes('<span class="meta-label" id="capoPillLabel">Капо</span>'), 'подпись «Капо» — как у соседей');
+  // 0.887 (решение владельца): своей подписи у плашки нет — надпись И ЕСТЬ
+  // кнопка и сама говорит, что стоит.
+  assert(!HTML.includes('id="capoPillLabel"'), 'отдельной подписи «Капо» больше нет');
+  assert(HTML.includes('<span id="capoPillName">без каподастра</span>'), 'по умолчанию на кнопке — «без каподастра»');
+  assert(HTML.includes("nameEl.textContent = value ? `каподастр на ${value} ладу` : 'без каподастра';"),
+    'при выбранном ладе надпись — «каподастр на N ладу»');
   assert(HTML.includes('onclick="toggleCapoPicker()"'), 'клик разворачивает список выбора');
   assert(HTML.includes('id="capoPickerList"'), 'список ладов — выпадающий, в разметке');
   assert(/role="listbox" aria-label="Каподастр"/.test(HTML), 'список объявлен как listbox');
@@ -233,7 +238,7 @@ async function runLive() {
   await sleep(200);
   assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'исходная запись: G#m | C#m | D#');
   assert.strictEqual(key(), 'G#m', 'тональность песни — G#m');
-  assert.strictEqual(pillName(), 'нет', 'плашка капо показывает «нет»');
+  assert.strictEqual(pillName(), 'без каподастра', 'плашка капо говорит «без каподастра»');
   const freqsBefore = freqsOf(0);
   const shapeBefore = shapeOf(0);
   assert(freqsBefore.length === 6, 'звук G#m считается по форме (6 струн)');
@@ -252,7 +257,7 @@ async function runLive() {
     items[4].dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await sleep(250);
     assert(list.hidden, 'после выбора список закрывается');
-    assert.strictEqual(pillName(), '4', 'плашка показывает 4');
+    assert.strictEqual(pillName(), 'каподастр на 4 ладу', 'плашка называет лад: «каподастр на 4 ладу»');
     assert(doc.getElementById('capoPill').classList.contains('is-on'), 'и подсвечена как включённая');
     ok('Плашка рядом со строем: список ладов 0…12 без окна, клик ставит капо');
   }
@@ -289,7 +294,7 @@ async function runLive() {
     assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'Ctrl+Z вернул запись одним шагом');
     assert.strictEqual(key(), 'G#m', 'и тональность');
     assert.strictEqual(w.eval('songCapo'), 0, 'и сам каподастр');
-    assert.strictEqual(pillName(), 'нет', 'плашка снова «нет»');
+    assert.strictEqual(pillName(), 'без каподастра', 'плашка снова «без каподастра»');
     w.eval('redoEdit()');
     await sleep(200);
     assert.deepStrictEqual(chords(), ['Em', 'Am', 'B', ''], 'Ctrl+Y вернул капо 4 целиком');
@@ -302,7 +307,7 @@ async function runLive() {
     await sleep(200);
     assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'снятие капо вернуло запись на 4 вверх');
     assert.strictEqual(key(), 'G#m', 'и тональность');
-    assert.strictEqual(pillName(), 'нет', 'плашка снова «нет»');
+    assert.strictEqual(pillName(), 'без каподастра', 'плашка снова «без каподастра»');
     assert.deepStrictEqual(freqsOf(0), freqsBefore, 'и звук снова тот же');
     ok('Выключение капо: запись и тональность вернулись как были');
   }
@@ -312,7 +317,7 @@ async function runLive() {
     const ukeId = w.eval(`window.StruChordTracks.addTrack('ukulele')`);
     w.eval(`window.StruChordTracks.setTrackChord(${ukeId}, '1:101:0', 'G#m'); window.StruChordTracks.setActive(${ukeId}); render(); resetHistory();`);
     await sleep(250);
-    assert.strictEqual(pillName(), 'нет', 'у новой дорожки капо своё и пока пустое');
+    assert.strictEqual(pillName(), 'без каподастра', 'у новой дорожки капо своё и пока пустое');
     w.eval('setActiveTrackCapo(4)');
     await sleep(250);
     assert.strictEqual(w.eval(`window.StruChordTracks.capo(${ukeId})`), 4, 'капо записано в саму дорожку');
@@ -321,7 +326,7 @@ async function runLive() {
     assert.strictEqual(key(), 'G#m', 'тональность песни тоже');
     const ukeChords = JSON.parse(w.eval(`JSON.stringify(window.StruChordTracks.track(${ukeId}).chords)`));
     assert.strictEqual(ukeChords['1:101:0'], 'Em', 'переписалась только карта аккордов этой дорожки: G#m → Em');
-    assert.strictEqual(pillName(), '4', 'плашка показывает капо активной дорожки');
+    assert.strictEqual(pillName(), 'каподастр на 4 ладу', 'плашка показывает капо активной дорожки');
     const ratio = w.eval(`songStringFreqs()[0] / noteToFrequency(b39GuitarTuningNotes()[0])`);
     assert(Math.abs(ratio - Math.pow(2, 4 / 12)) < 1e-6, 'звук активной дорожки поднят на её капо');
     assert.strictEqual(w.eval('activeCapoNotationShift()'), 4, 'запись дорожки отличается от песенной на 4');

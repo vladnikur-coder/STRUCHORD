@@ -82,10 +82,10 @@ const toHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join(''
 // 1. Версия и статические инварианты
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.886'), 'STRUCHORD.html header is ver 0.886');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v886';"), 'sw.js CACHE_NAME is struchord-v886');
-  assert(README.includes('`0.886`'), 'README header is 0.886');
-  assert(ROADMAP.includes('**0.886**'), 'ROADMAP header is 0.886');
+  assert(HTML.includes('ver 0.887'), 'STRUCHORD.html header is ver 0.887');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v887';"), 'sw.js CACHE_NAME is struchord-v887');
+  assert(README.includes('`0.887`'), 'README header is 0.887');
+  assert(ROADMAP.includes('**0.887**'), 'ROADMAP header is 0.887');
   assert(CHANGELOG.includes('## 0.879'), 'CHANGELOG has 0.879 entry');
 
   for (const fn of [
