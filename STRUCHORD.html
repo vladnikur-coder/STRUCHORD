@@ -5424,29 +5424,21 @@ body.is-resizing .tab-insert > .chord-ticks-step {
   border-color: var(--color-accent);
   transition: transform 120ms ease, border-color 120ms ease;
 }
-/* 0.696: взятая карточка НЕ остаётся на месте полупрозрачной — она
-   СВОРАЧИВАЕТСЯ, и соседи закрывают её место. Иначе кажется, что таскаешь
-   копию, а оригинал стоит на месте (замечание владельца). Высоту и поля
-   считает JS (нужен замер перед схлопыванием), здесь — только переход,
-   обрезка и отключение мышиных событий у уезжающего элемента. */
-.square--tab.is-tab-drag-taken {
-  overflow: hidden;
-  opacity: 0;
+/* 0.891 (решение владельца): взятая карточка таба больше не сворачивается и
+   не исчезает из раскладки — она ОСТАЁТСЯ на месте и тускнеет, ровно как
+   ячейка с аккордом в 0.888 («свести таб к виду ячеек»). В 0.696 было
+   наоборот: место источника закрывалось, чтобы не казалось, что таскаешь
+   копию. Но чип теперь и есть «взятое», а тусклый источник честно показывает,
+   откуда тащат и что вернётся при отмене. Заодно исчезли перестройки сетки
+   ряда на время жеста: раскладка не меняется вовсе, модель — только при
+   броске. */
+.square--tab.is-tab-drag-source,
+.chord-wrapper--tab.is-tab-drag-source {
+  opacity: 0.4;
+  filter: saturate(0.55);
   pointer-events: none;
-  transition: height 170ms cubic-bezier(0.22, 1, 0.36, 1),
-              margin 170ms cubic-bezier(0.22, 1, 0.36, 1),
-              opacity 110ms ease;
+  transition: opacity 120ms ease, filter 120ms ease;
 }
-/* Ячейку нельзя «схлопнуть по высоте»: сетка ряда всё равно держала бы её
-   дорожку, и оставшиеся аккорды переносились бы на вторую строку. Поэтому
-   убранная ячейка просто исчезает из раскладки, а ряд пересчитывается
-   (см. tabDragTakeSource). */
-.chord-wrapper--tab.is-tab-drag-taken { display: none; }
-/* Когда таб-ячейка уехала из ряда, ряд не должен оставаться высоким «на
-   шесть струн»: оставшиеся аккорды возвращаются к обычной высоте, а сетка
-   пересчитывается (число дорожек уменьшено — см. tabDragTakeSource). */
-.square.is-tab-cell-source-taken .square-inner { grid-auto-rows: auto; }
-.square.is-tab-cell-source-taken .chord-wrapper { min-height: 4.5rem; }
 /* Ряд-приёмник: рамка показывает, что бросок будет ВНУТРЬ ряда. */
 .square.is-tab-cell-drop-target > .square-inner {
   box-shadow: inset 0 0 0 2px rgba(var(--color-accent-rgb), 0.55), var(--shadow-card);
@@ -16556,7 +16548,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.890</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.891</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -46069,7 +46061,7 @@ function tabDragGapHeight(st, list) {
     });
   } else {
     const copy = cellInsert.cloneNode(true);
-    copy.classList.remove('tab-insert--cell', 'is-tab-pressed', 'is-tab-drag-taken', 'playback-active');
+    copy.classList.remove('tab-insert--cell', 'is-tab-pressed', 'is-tab-drag-source', 'is-tab-drag-taken', 'playback-active');
     copy.querySelectorAll('[data-tab-thumb]').forEach((el) => {
       el.removeAttribute('data-tab-thumb');
       el.removeAttribute('data-tab-out-fret');
@@ -46132,63 +46124,25 @@ function updateTabDragTarget(st) {
   st.chip.classList.toggle('is-outside', !target);
 }
 
-// Взятая карточка снимается со своего места: иначе кажется, что тащишь
-// копию, а оригинал остался стоять.
-//   • строка — схлопывается по высоте (соседи поднимаются);
-//   • ячейка — исчезает, а число дорожек ряда уменьшается на её ширину,
-//     поэтому оставшиеся аккорды растягиваются на всё место.
+// Взятая карточка ОСТАЁТСЯ на своём месте и тускнеет (0.891, решение
+// владельца — «свести таб к виду ячеек»). Ни высота, ни сетка ряда не
+// меняются, поэтому и страница не прыгает: распорка высоты больше не нужна,
+// а координаты цели считаются по неизменной раскладке.
+// Раскладка не тронута — значит и восстановление при отмене сводится к
+// снятию класса (см. tabDragRestoreSource).
 // Если рендер пересобрал список, находим новую копию того же элемента.
 function tabDragTakeSource(st) {
   const src = tabDragSourceEl(st);
   if (!src) return;
-  const docH0 = st.docH0 != null ? st.docH0 : document.documentElement.scrollHeight;
-  if (st.kind === 'row') {
-    if (!src.dataset.tabDragH) {
-      src.dataset.tabDragH = String(src.getBoundingClientRect().height);
-      src.style.height = src.dataset.tabDragH + 'px';
-      void src.offsetHeight;
-      // Распорку ставим ДО схлопывания: высота страницы не успевает
-      // уменьшиться, и прокрутка не подтягивается.
-      tabDragReservePage(st, Number(src.dataset.tabDragH) || 0);
-    }
-    src.classList.add('is-tab-drag-taken');
-    src.style.height = '0px';
-    src.style.marginTop = '0px';
-    src.style.marginBottom = '0px';
-    return;
-  }
-  const rowEl = src.closest('.square');
-  const inner = src.closest('.square-inner');
-  if (inner && !st.cellTakenInner) {
-    st.cellTakenInner = inner;
-    st.cellTakenTpl = inner.style.gridTemplateColumns;
-    const span = Math.max(1, Number((/(?:span\s+)(\d+)/.exec(src.style.gridColumn || '') || [])[1]) || 1);
-    const m = /^repeat\((\d+),/.exec(st.cellTakenTpl || '');
-    if (m) {
-      const total = Number(m[1]);
-      inner.style.gridTemplateColumns = st.cellTakenTpl.replace(/^repeat\(\d+,/, 'repeat(' + Math.max(1, total - span) + ',');
-    }
-  }
-  if (rowEl) rowEl.classList.add('is-tab-cell-source-taken');
-  src.classList.add('is-tab-drag-taken');
-  tabDragReservePage(st, docH0 - document.documentElement.scrollHeight);
-  return;
+  src.classList.add('is-tab-drag-source');
 }
 
-// Свёрнутая карточка делает страницу короче, и если она была прокручена
-// до низа, браузер подтягивает прокрутку — всё содержимое прыгает вниз под
-// курсором (замер: 76 px). Держим высоту страницы прежней служебной
-// распоркой на время жеста.
-function tabDragReservePage(st, px) {
-  if (!st || st.pageSpacer != null || !(px > 0.5)) return;
-  const sp = document.createElement('div');
-  sp.className = 'tab-drag-page-spacer';
-  sp.setAttribute('aria-hidden', 'true');
-  sp.style.cssText = 'height:' + Math.round(px) + 'px;pointer-events:none;';
-  document.body.appendChild(sp);
-  st.pageSpacer = sp;
-}
-
+// Распорка высоты страницы нужна была только пока источник схлопывался
+// (0.696): свёрнутая карточка делала страницу короче, и прокрутка у низа
+// подтягивалась — всё прыгало под курсором. С 0.891 источник остаётся в
+// раскладке, высота не меняется, и распорка больше не ставится. Функция
+// осталась как уборка: страница, открытая до обновления кода, могла сохранить
+// распорку в DOM.
 function tabDragUnlockPageHeight(st) {
   if (st.pageSpacer && st.pageSpacer.parentElement) st.pageSpacer.remove();
   st.pageSpacer = null;
@@ -46203,18 +46157,17 @@ function tabDragSourceEl(st) {
   return st.srcEl;
 }
 
-// Вернуть исходное место, если бросок отменён (Esc, промах, pointercancel).
+// Вернуть исходный вид источнику, если бросок отменён (Esc, промах,
+// pointercancel). Геометрия не менялась, поэтому остаётся только снять
+// приглушение. Старые классы 0.696 снимаем тоже: в DOM могли остаться, если
+// страница открыта до обновления кода.
 function tabDragRestoreSource(st) {
   tabDragUnlockPageHeight(st);
-  if (st.cellTakenInner) {
-    if (st.cellTakenInner.isConnected && st.cellTakenTpl != null) {
-      st.cellTakenInner.style.gridTemplateColumns = st.cellTakenTpl;
-    }
-    st.cellTakenInner = null;
-  }
+  st.cellTakenInner = null;
+  st.cellTakenTpl = null;
   const els = [st.srcEl, st.card].filter(Boolean);
   for (const el of els) {
-    el.classList.remove('is-tab-drag-taken');
+    el.classList.remove('is-tab-drag-source', 'is-tab-drag-taken');
     el.style.height = '';
     el.style.minHeight = '';
     el.style.marginTop = '';
@@ -46305,7 +46258,7 @@ function beginTabSquareDrag(pending) {
     lastX: pending.startX, lastY: pending.startY,
     gap: null, gapRow: null, cellGap: null, cellRow: null, cellTarget: null, target: null,
     rectsDirty: true, lists: null, autoScroll: 0, autoRaf: 0,
-    pageSpacer: null, docH0: null, landedId: null,
+    pageSpacer: null, landedId: null,
   };
   st.curX = st.tgtX = pending.startX - st.dx;
   st.curY = st.tgtY = pending.startY - st.dy;
@@ -46316,15 +46269,13 @@ function beginTabSquareDrag(pending) {
   chip.style.transition = 'opacity 150ms ease';
   chip.style.opacity = '1';
   pending.card.classList.remove('is-tab-pressed');
-  // Высоту страницы запоминаем до любых перестроек жеста (свернуть карточку
-  // и убрать ряд кнопок — обе делают страницу короче).
-  st.docH0 = document.documentElement.scrollHeight;
   document.body.classList.add('is-tab-dragging');
   hideFingeringTooltip();
   hideFingeringTooltip(true);
   tabSquareDrag = st;
   tabDragSourceEl(st);
-  // Место источника закрываем сразу: тащим саму вставку, а не её копию.
+  // Источник сразу тускнеет, но остаётся на месте (0.891): тащим саму
+  // вставку, и видно, откуда именно её взяли.
   tabDragTakeSource(st);
   if (!tabDragRaf) tabDragRaf = requestAnimationFrame(tabDragFollow);
   st.rectsDirty = true;

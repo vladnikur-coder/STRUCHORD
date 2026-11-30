@@ -78,11 +78,11 @@ const between = (from, to) => {
 // 1. Статика: одно ядро, два адаптера, одна операция
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.890'), 'STRUCHORD.html header is ver 0.890');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v890';"), 'sw.js CACHE_NAME is struchord-v890');
-  assert(README.includes('`0.890`'), 'README header is 0.890');
-  assert(ROADMAP.includes('**0.890**'), 'ROADMAP header is 0.890');
-  assert(CHANGELOG.includes('## 0.890'), 'CHANGELOG has 0.890 entry');
+  assert(HTML.includes('ver 0.891'), 'STRUCHORD.html header is ver 0.891');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v891';"), 'sw.js CACHE_NAME is struchord-v891');
+  assert(README.includes('`0.891`'), 'README header is 0.891');
+  assert(ROADMAP.includes('**0.891**'), 'ROADMAP header is 0.891');
+  assert(CHANGELOG.includes('## 0.891'), 'CHANGELOG has 0.891 entry');
 
   // А. Ядро жеста — одно на оба вида.
   assert(/const DRAG_HOLD_MS = 500;/.test(HTML), 'удержание до «взятия» — 500 мс (одно на все виды)');
@@ -569,7 +569,10 @@ async function runLive() {
     await sleep(650);
     assert(w.eval(`!!(tabSquareDrag && tabSquareDrag.phase === 'active')`),
       'таб-ячейку берёт её собственный адаптер того же ядра');
-    assert(tabCell.classList.contains('is-tab-drag-taken'), 'и таб убирает источник, как раньше');
+    // 0.891: таб больше не убирает источник — он остаётся на месте и тускнеет,
+    // как ячейка с аккордом. Один вид жеста у обоих видов.
+    assert(tabCell.classList.contains('is-tab-drag-source'), 'и таб тускнеет на месте — тот же вид, что у ячейки');
+    assert(w.getComputedStyle(tabCell).display !== 'none', 'источник таба остаётся в раскладке');
     doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await sleep(150);
     assert(w.eval(`tabSquareDrag === null`), 'Esc отменил и таб-жест (ядро общее)');

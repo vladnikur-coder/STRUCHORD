@@ -225,24 +225,26 @@ async function hold(page, point, ms = 700) {
       const row = cell ? cell.closest('.square') : null;
       const widths = row ? [...row.querySelectorAll('.square-inner > .chord-wrapper')].map((el) => Math.round(el.getBoundingClientRect().width)) : [];
       return {
-        hidden: cell ? getComputedStyle(cell).display : 'missing',
+        // 0.891: ячейка не исчезает из ряда, а тускнеет на месте.
+        dimmed: cell ? Math.round(Number(getComputedStyle(cell).opacity) * 100) / 100 : -1,
         rowMark: !!document.querySelector('.square.is-tab-cell-source-taken'),
         widths: widths.filter((w) => w > 0),
         tpl: row ? row.querySelector('.square-inner').style.gridTemplateColumns : '',
         docHasSpacer: !!document.querySelector('.tab-drag-page-spacer'),
       };
     });
-    check('Снятая ячейка исчезает из ряда (не «гаснет» на месте)', cellTaken.hidden, 'none');
-    check('Соседние аккорды растянулись на освободившееся место',
-      cellTaken.widths.length === 4 && Math.min(...cellTaken.widths) > cellNow.width, true);
-    check('Число дорожек ряда уменьшено на ширину ячейки', /repeat\(16,/.test(cellTaken.tpl), true);
+    check('Взятая ячейка остаётся в раскладке и тускнеет', [cellTaken.dimmed, cellTaken.rowMark], [0.4, false]);
+    check('Соседние аккорды не растянулись — место ячейки не закрывается',
+      cellTaken.widths.length === 5 && Math.abs(Math.min(...cellTaken.widths) - cellNow.width) <= 2, true);
+    check('Число дорожек ряда не менялось', /repeat\(20,/.test(cellTaken.tpl), true);
+    check('Распорки высоты страницы нет — геометрия не менялась', cellTaken.docHasSpacer, false);
     const afterRow = await page.evaluate(() => {
       const el = document.querySelector('.squares-list > .square');
       const r = el.getBoundingClientRect();
       return { top: Math.round(r.top), h: Math.round(r.height) };
     });
     check('Сам ряд остался на месте под курсором', afterRow.top, beforeRowTop);
-    check('Ряд с ушедшей ячейкой стал обычной высоты (место закрылось)', afterRow.h < beforeRowH - 40, true);
+    check('Высота ряда не изменилась (место ячейки держится)', Math.abs(afterRow.h - beforeRowH) <= 2, true);
     check('Прокрутка страницы не изменилась', await page.evaluate(() => Math.round(window.scrollY)), scrollBefore);
     await page.screenshot({ path: path.join(OUT_DIR, '03-cell-taken.png') });
 
@@ -258,7 +260,7 @@ async function hold(page, point, ms = 700) {
         display: cell ? getComputedStyle(cell).display : 'missing',
         width: cell ? Math.round(cell.getBoundingClientRect().width) : -1,
         tpl: row ? row.querySelector('.square-inner').style.gridTemplateColumns : '',
-        marks: document.querySelectorAll('.is-tab-drag-taken, .is-tab-cell-source-taken').length,
+        marks: document.querySelectorAll('.is-tab-drag-taken, .is-tab-drag-source, .is-tab-cell-source-taken').length,
       };
     });
     check('Esc возвращает ячейку: она снова видна и прежней ширины',
@@ -374,7 +376,7 @@ async function hold(page, point, ms = 700) {
     await page.mouse.up();
     await wait(300);
     check('Пока тащим, ряд «+ квадрат / Таб» не выезжает ни у одной секции', stable.heights, [0]);
-    check('Страница не «прыгает»: высота удерживается распоркой', stable.spacer <= 1, true);
+    check('Страница не «прыгает»: распорка не нужна — раскладка не меняется', stable.spacer === 0, true);
 
     // ── 11. Телефон: так же встаёт ячейкой ─────────────────────────────────
     const touchPage = await browser.newPage();
@@ -396,7 +398,7 @@ async function hold(page, point, ms = 700) {
     const clampX = (x) => Math.max(18, Math.min(tg.vw - 18, x));
     await touchPage.touchscreen.touchStart(clampX(tg.tab.x), tg.tab.y);
     await wait(760);
-    const touchLifted = await touchPage.evaluate(() => !!document.querySelector('.square--tab.is-tab-drag-taken'));
+    const touchLifted = await touchPage.evaluate(() => !!document.querySelector('.square--tab.is-tab-drag-source'));
     for (let i = 1; i <= 12; i++) {
       await touchPage.touchscreen.touchMove(
         clampX(tg.tab.x) + (clampX(tg.cell.x) - clampX(tg.tab.x)) * (i / 12),

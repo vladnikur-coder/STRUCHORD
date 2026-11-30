@@ -210,9 +210,9 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
     const lifted = await page.evaluate(() => {
       const sq = document.querySelector('.square--tab');
       return {
-        // 0.696: источник не «гаснет» на месте, а СВОРАЧИВАЕТСЯ — места в
-        // раскладке не занимает, соседи смыкаются.
-        source: !!document.querySelector('.square--tab.is-tab-drag-taken'),
+        // 0.891: источник ОСТАЁТСЯ на месте и тускнеет — как ячейка с
+        // аккордом. Место в раскладке не закрывается.
+        source: !!document.querySelector('.square--tab.is-tab-drag-source'),
         sourceH: sq ? Math.round(sq.getBoundingClientRect().height) : -1,
         listH: Math.round(document.querySelector('.squares-list').getBoundingClientRect().height),
         chip: (getComputedStyle(document.getElementById('tabDragChip') || document.body).display),
@@ -220,9 +220,10 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
         bodyClass: document.body.classList.contains('is-tab-dragging'),
       };
     });
-    check('Удержание «берёт» карточку: источник сворачивается, ярлык виден', [lifted.source, lifted.sourceH, lifted.chip, lifted.bodyClass], [true, 0, 'flex', true]);
-    check('Место источника закрылось: секция стала ниже ровно на его высоту',
-      Math.abs((beforeHold.listH - lifted.listH) - beforeHold.sqH) <= 8, true);
+    check('Удержание «берёт» карточку: источник тускнеет на месте, ярлык виден',
+      [lifted.source, Math.abs(lifted.sourceH - beforeHold.sqH) <= 2, lifted.chip, lifted.bodyClass], [true, true, 'flex', true]);
+    check('Место источника не закрывается: секция осталась прежней высоты',
+      Math.abs(beforeHold.listH - lifted.listH) <= 2, true);
     check('Ярлык подписан: TAB, число нот и тактов', /TAB.*4 ноты.*1 такт/.test(lifted.chipText), true);
     await page.mouse.up();
     await wait(500);
@@ -278,7 +279,7 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
     await wait(500);
     const afterEsc = await page.evaluate(() => ({
       gap: document.querySelectorAll('.tab-drop-gap').length,
-      source: document.querySelectorAll('.is-tab-drag-taken').length,
+      source: document.querySelectorAll('.is-tab-drag-source').length,
       sourceH: Math.round(document.querySelector('.square--tab').getBoundingClientRect().height),
       dragging: document.body.classList.contains('is-tab-dragging'),
       chip: getComputedStyle(document.getElementById('tabDragChip') || document.body).opacity,
@@ -286,7 +287,7 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
     await page.mouse.up();
     await wait(400);
     check('Esc снимает жест: пустое место и подсветка убраны', [afterEsc.gap, afterEsc.source, afterEsc.dragging], [0, 0, false]);
-    check('Esc возвращает карточку на место (свёрнутая — снова видна)', afterEsc.sourceH > 40, true);
+    check('Esc снимает приглушение: карточка прежней высоты', afterEsc.sourceH > 40, true);
     check('Esc не меняет порядок', await order(page), 'Am F C G T');
 
     // ── 8. Перенос в другую секцию ─────────────────────────────────────────
@@ -345,7 +346,7 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
     const touchDrop = { x: clampX(gt.secs[0].squares[0].x), y: gt.secs[0].squares[0].top + 6 };
     await touchPage.touchscreen.touchStart(clampX(gt.tab.x), gt.tab.y);
     await wait(700);
-    const touchLifted = await touchPage.evaluate(() => !!document.querySelector('.square--tab.is-tab-drag-taken'));
+    const touchLifted = await touchPage.evaluate(() => !!document.querySelector('.square--tab.is-tab-drag-source'));
     for (let i = 1; i <= 10; i++) {
       await touchPage.touchscreen.touchMove(
         clampX(gt.tab.x) + (touchDrop.x - clampX(gt.tab.x)) * (i / 10),
