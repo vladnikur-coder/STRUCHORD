@@ -118,15 +118,15 @@ const cellGeom = (page, rowIdx, cellIdx) => page.evaluate(({ rowIdx, cellIdx }) 
 }, { rowIdx, cellIdx });
 
 const outline = (page) => page.evaluate(() => {
-  const line = document.getElementById('tabCellGap');
-  const gap = document.querySelector('.tab-drop-gap');
+  const line = document.getElementById('dragCellGap');
+  const gap = document.querySelector('.drag-drop-gap');
   return {
     line: !!line && getComputedStyle(line).display !== 'none',
     lineLeft: line ? Math.round(line.getBoundingClientRect().left) : -1,
     lineH: line ? Math.round(line.getBoundingClientRect().height) : 0,
-    gaps: document.querySelectorAll('.tab-drop-gap').length,
+    gaps: document.querySelectorAll('.drag-drop-gap').length,
     gapH: gap ? Math.round(gap.getBoundingClientRect().height) : 0,
-    cellRow: !!document.querySelector('.square.is-tab-cell-drop-target'),
+    cellRow: !!document.querySelector('.square.is-drag-cell-target'),
   };
 });
 
@@ -260,7 +260,7 @@ async function hold(page, point, ms = 700) {
         display: cell ? getComputedStyle(cell).display : 'missing',
         width: cell ? Math.round(cell.getBoundingClientRect().width) : -1,
         tpl: row ? row.querySelector('.square-inner').style.gridTemplateColumns : '',
-        marks: document.querySelectorAll('.is-tab-drag-taken, .is-tab-drag-source, .is-tab-cell-source-taken').length,
+        marks: document.querySelectorAll('.is-drag-source, .is-drag-source, .is-tab-cell-source-taken').length,
       };
     });
     check('Esc возвращает ячейку: она снова видна и прежней ширины',
@@ -398,7 +398,7 @@ async function hold(page, point, ms = 700) {
     const clampX = (x) => Math.max(18, Math.min(tg.vw - 18, x));
     await touchPage.touchscreen.touchStart(clampX(tg.tab.x), tg.tab.y);
     await wait(760);
-    const touchLifted = await touchPage.evaluate(() => !!document.querySelector('.square--tab.is-tab-drag-source'));
+    const touchLifted = await touchPage.evaluate(() => !!document.querySelector('.square--tab.is-drag-source'));
     for (let i = 1; i <= 12; i++) {
       await touchPage.touchscreen.touchMove(
         clampX(tg.tab.x) + (clampX(tg.cell.x) - clampX(tg.tab.x)) * (i / 12),
@@ -408,10 +408,10 @@ async function hold(page, point, ms = 700) {
     }
     await wait(300);
     const touchLine = await touchPage.evaluate(() => {
-      const line = document.getElementById('tabCellGap');
+      const line = document.getElementById('dragCellGap');
       return {
         line: !!line && getComputedStyle(line).display !== 'none',
-        gaps: document.querySelectorAll('.tab-drop-gap').length,
+        gaps: document.querySelectorAll('.drag-drop-gap').length,
       };
     });
     await touchPage.screenshot({ path: path.join(OUT_DIR, '06-touch-cell-line-390.png') });

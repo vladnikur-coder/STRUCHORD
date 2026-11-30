@@ -5419,33 +5419,40 @@ body.is-resizing .tab-insert > .chord-ticks-step {
   user-select: none;
   -webkit-user-select: none;
 }
-.tab-insert.is-tab-pressed {
+.tab-insert.is-drag-pressed {
   transform: scale(0.988);
   border-color: var(--color-accent);
   transition: transform 120ms ease, border-color 120ms ease;
 }
-/* 0.891 (решение владельца): взятая карточка таба больше не сворачивается и
-   не исчезает из раскладки — она ОСТАЁТСЯ на месте и тускнеет, ровно как
-   ячейка с аккордом в 0.888 («свести таб к виду ячеек»). В 0.696 было
-   наоборот: место источника закрывалось, чтобы не казалось, что таскаешь
-   копию. Но чип теперь и есть «взятое», а тусклый источник честно показывает,
-   откуда тащат и что вернётся при отмене. Заодно исчезли перестройки сетки
-   ряда на время жеста: раскладка не меняется вовсе, модель — только при
-   броске. */
-.square--tab.is-tab-drag-source,
-.chord-wrapper--tab.is-tab-drag-source {
+.chord-wrapper.is-drag-pressed {
+  transform: scale(0.985);
+  box-shadow: inset 0 0 0 0.0625rem var(--color-accent);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+/* ===== 0.892: ПЕРЕНОС — один вид на все три вида груза =====
+   Владелец: «они должны использовать одну логику». Вид тоже один: ярлык
+   #dragChip едет за курсором, источник на месте и приглушён, цель — рамка
+   ряда или пустое место/линия между ячейками. */
+.square--tab.is-drag-source,
+.chord-wrapper--tab.is-drag-source,
+.chord-wrapper.is-drag-source {
   opacity: 0.4;
   filter: saturate(0.55);
   pointer-events: none;
   transition: opacity 120ms ease, filter 120ms ease;
 }
+.chord-wrapper.is-drag-source .chord-display,
+.chord-wrapper.is-drag-source .degree-hint {
+  color: var(--color-text-secondary);
+}
 /* Ряд-приёмник: рамка показывает, что бросок будет ВНУТРЬ ряда. */
-.square.is-tab-cell-drop-target > .square-inner {
+.square.is-drag-cell-target > .square-inner {
   box-shadow: inset 0 0 0 2px rgba(var(--color-accent-rgb), 0.55), var(--shadow-card);
 }
-/* 0.696: тонкая вертикальная линия между ячейками — «таб встанет сюда
-   узкой ячейкой». Позицию и высоту ставит JS по координатам ряда. */
-#tabCellGap {
+/* Тонкая вертикальная линия между ячейками — «груз встанет сюда».
+   0.696 придумал её для таба; 0.892 она же показывает место аккорду, поэтому
+   подсветки-«указатели» у ячейки больше нет — вид один. */
+#dragCellGap {
   position: fixed;
   z-index: 1100;
   display: none;
@@ -5457,29 +5464,36 @@ body.is-resizing .tab-insert > .chord-ticks-step {
               0 0 12px rgba(var(--color-accent-rgb), 0.45);
   pointer-events: none;
 }
-body.is-tab-dragging {
+body.is-drag-moving {
   cursor: grabbing;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-body.is-tab-dragging .tab-insert { cursor: grabbing; }
+body.is-drag-moving .tab-insert,
+body.is-drag-moving .chord-wrapper { cursor: grabbing; }
+/* Пока тащим, наведение не подсвечивает ячейки: единственный «живой» отклик —
+   цель под курсором. */
+body.is-drag-moving .chord-wrapper:hover:not(.is-drag-cell-target) {
+  background: var(--color-surface);
+}
 /* Ряд «+ квадрат / Таб / копировать» выезжает при наведении и меняет высоту
-   секции на 0.5rem-строку (~57 px). Пока тащим, он не выезжает нигде:
-   иначе цель под курсором переезжает при каждом переходе между секциями. */
-body.is-tab-dragging .square-actions-row {
+   секции на 0.5rem-строку (~57 px). Пока тащим, он не выезжает нигде: иначе
+   цель под курсором переезжает при каждом переходе между секциями. */
+body.is-drag-moving .square-actions-row {
   max-height: 0 !important;
   margin-top: 0 !important;
   transition: none !important;
   pointer-events: none;
 }
-.section-card.is-tab-drop-target {
+.section-card.is-drag-drop-target {
   outline: 2px solid rgba(var(--color-accent-rgb), 0.45);
   outline-offset: 2px;
   border-radius: 0.75rem;
 }
 /* Пустое место под бросок: растёт по высоте, поэтому соседи раздвигаются
-   плавно, без скачка. */
-.tab-drop-gap {
+   плавно, без скачка. Одно на все виды груза. */
+.drag-drop-gap {
   border: 2px dashed rgba(var(--color-accent-rgb), 0.55);
   border-radius: 0.5rem;
   background: rgba(var(--color-accent-rgb), 0.07);
@@ -5489,11 +5503,10 @@ body.is-tab-dragging .square-actions-row {
   box-sizing: border-box;
   margin: 0.125rem 0.375rem 0.125rem 0;
 }
-.tab-drop-gap.is-open { opacity: 1; }
-/* Ярлык — «взятая» карточка, которая едет за курсором. */
-/* 0.888: общий каркас ярлыка для всех видов переноса. */
+.drag-drop-gap.is-open { opacity: 1; }
+/* Ярлык — «взятый» груз, который едет за курсором. Каркас один. */
 .drag-chip,
-#tabDragChip {
+#dragChip {
   position: fixed;
   left: 0;
   top: 0;
@@ -5514,109 +5527,46 @@ body.is-tab-dragging .square-actions-row {
   will-change: left, top;
   transform: scale(1.02);
 }
-#tabDragChip .tab-drag-chip-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-#tabDragChip strong {
+/* Таб: «TAB · N нот · длина» и подпись. */
+#dragChip.is-tab strong {
   font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--color-accent);
 }
-#tabDragChip .tab-drag-chip-count {
+#dragChip .tab-drag-chip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+#dragChip .tab-drag-chip-count {
   font-size: 0.6875rem;
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
-#tabDragChip .tab-drag-chip-bars {
+#dragChip .tab-drag-chip-bars {
   font-size: 0.625rem;
   letter-spacing: 0.04em;
   color: var(--color-text-tertiary);
   text-transform: uppercase;
 }
-#tabDragChip.is-outside { opacity: 0.55; }
-
-/* ===== 0.888: один жест — один вид (таб-вставка и аккордовая ячейка) ===== */
-/* Жест общий (DRAG_KINDS в скрипте), поэтому и вид общий: ярлык .drag-chip
-   едет за курсором, источник на месте и приглушён, цель подсвечена, а
-   сторона вставки показана линией-указателем на самой цели. 0.885 красила
-   обмен иначе (обмен содержимым) — обмена больше нет: ячейка ПЕРЕНОСИТСЯ,
-   соседи съезжают, как у таба. */
-.chord-wrapper.is-cell-move-pressed {
-  transform: scale(0.985);
-  box-shadow: inset 0 0 0 0.0625rem var(--color-accent);
-  transition: transform 120ms ease, box-shadow 120ms ease;
-}
-/* Источник остаётся на месте и тускнеет: модель меняется только при броске,
-   и человек видит, что именно он взял и откуда. Содержимое читается фоном —
-   оно уже в ярлыке. */
-.chord-wrapper.is-cell-move-source {
-  transform: none;
-  opacity: 0.4;
-  filter: saturate(0.55);
-}
-.chord-wrapper.is-cell-move-source .chord-display,
-.chord-wrapper.is-cell-move-source .degree-hint {
-  color: var(--color-text-secondary);
-}
-/* Цель: спокойная подсветка места + линия-указатель с той стороны, куда
-   смотрит курсор («встанет перед» или «встанет после»). Линия — псевдоэлемент
-   самой ячейки: не нужен отдельный абсолютно спозиционированный элемент и
-   пересчёт его координат после каждой прокрутки. */
-.chord-wrapper.is-cell-move-target {
-  position: relative;
-  z-index: 2;
-  background-color: var(--color-surface-hover);
-  background-image: none;
-  box-shadow: inset 0 0 1.25rem rgba(var(--color-accent-rgb), 0.14);
-}
-.chord-wrapper.is-cell-move-target::after {
-  content: '';
-  position: absolute;
-  top: 0.125rem;
-  bottom: 0.125rem;
-  width: 0.1875rem;
-  border-radius: 0.1875rem;
-  background: var(--color-accent);
-  box-shadow: 0 0 0 0.0625rem rgba(var(--color-accent-rgb), 0.3),
-              0 0 0.625rem rgba(var(--color-accent-rgb), 0.45);
-  pointer-events: none;
-}
-.chord-wrapper.is-cell-move-target.is-cell-move-before::after { left: 0.0625rem; }
-.chord-wrapper.is-cell-move-target.is-cell-move-after::after { right: 0.0625rem; }
-/* Пока тащим, наведение не подсвечивает ячейки: единственный «живой» отклик —
-   цель под курсором. */
-body.is-cell-moving {
-  cursor: grabbing;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-body.is-cell-moving .chord-wrapper { cursor: grabbing; }
-body.is-cell-moving .chord-wrapper:hover:not(.is-cell-move-target) {
-  background: var(--color-surface);
-}
-/* Ярлык: основа вида — общая (.drag-chip), здесь только то, что читается:
-   имя аккорда и подпись «куда встанет». */
-#cellMoveChip strong {
+/* Аккорд: имя крупно и подпись «куда встанет». */
+#dragChip:not(.is-tab) strong {
   font-size: 0.9375rem;
   font-weight: 700;
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
-#cellMoveChip .drag-chip-hint {
+#dragChip .drag-chip-hint {
   font-size: 0.625rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--color-text-tertiary);
   white-space: nowrap;
 }
-/* Курсор вне допустимой цели (мимо ячеек, над таб-ячейкой, над своей) —
-   ярлык гаснет, как у таба: бросок здесь ничего не сделает. */
-#cellMoveChip.is-outside { opacity: 0.55; }
+/* Курсор вне допустимой цели — ярлык гаснет: бросок здесь ничего не сделает. */
+#dragChip.is-outside { opacity: 0.55; }
 
 /* ===== Окно редактора таб-вставки (эталон палитры Guitar Pro 8) ===== */
 /* 0.874: высоты окна редактора. Стан ограничен и прокручивается сам,
@@ -16548,7 +16498,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.891</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.892</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -22762,7 +22712,7 @@ const songStore = (function () {
     // состояние.
     const outermost = dispatchDepth === 0;
     const atomicHistory = outermost && opts && opts.history === 'atomic';
-    const trackStructural = outermost && /^(cell\/(add|remove)|square\/(tab-move|remove)|section\/(split|remove))$/.test(String(label)) && window.StruChordTracks;
+    const trackStructural = outermost && /^(drag\/move|cell\/(add|remove)|square\/remove|section\/(split|remove))$/.test(String(label)) && window.StruChordTracks;
     const trackCellsBefore = trackStructural ? trackStructural.snapshotCellIdentities() : null;
     if (atomicHistory && window.captureHistorySnapshot) window.captureHistorySnapshot();
     dispatchDepth++;
@@ -37697,7 +37647,7 @@ function setPreferredFingering(posKey, shapeStr, ev, barreOff, fingers) {
   // неё отдельный снимок, и один бросок превращается в ДВА шага отмены
   // (замер: первое Ctrl+Z после переноса не делало видно ничего). Жест — не
   // повод запоминать хваты, поэтому на время переноса ничего не пишем.
-  if (document.body.classList.contains('is-tab-dragging')) return;
+  if (document.body.classList.contains('is-drag-moving')) return;
   // Список вариантов схлопывает формы с одинаковым хватом, но
   // выбранные пользователем оставляет отдельной строкой. Раз состав
   // выбранных изменился — прежний список устарел, иначе только что
@@ -38193,7 +38143,7 @@ function showFingeringTooltip(chordName, wrapper, isPreview = false, isCurrentLa
   // нужны: они всплывают под курсором, закрывают метку броска и к тому же
   // перехватывают нажатие, если карточку берут сразу после наведения на
   // аккорд. Поэтому на время жеста — тишина.
-  if (document.body.classList.contains('is-tab-dragging')) {
+  if (document.body.classList.contains('is-drag-moving')) {
     hideFingeringTooltip(isPreview);
     return;
   }
@@ -45332,11 +45282,9 @@ function moveTabSquare(sid, sqid, dir) {
   if (idx < 0) return;
   const newIdx = idx + dir;
   if (newIdx < 0 || newIdx >= s.squares.length) return;
-  songStore.dispatch('square/tab-move', () => {
-    const [moved] = s.squares.splice(idx, 1);
-    s.squares.splice(newIdx, 0, moved);
-  }, { quiet: true, history: 'atomic' });
-  if (!rerenderSectionSquaresDom(s)) requestRender();
+  // 0.892: тот же перенос, что и жестом — отдельной команды у сдвига нет.
+  dragMoveCommit({ kind: 'row', secId: sid, sqId: sqid, ei: null },
+    { kind: 'row', secId: sid, index: newIdx });
 }
 // ===== 0.888: ОДИН ЖЕСТ ПЕРЕТАСКИВАНИЯ (аккордовая ячейка и таб-вставка) =====
 //
@@ -45352,9 +45300,10 @@ function moveTabSquare(sid, sqid, dir) {
 // видов одно и то же. Вид содержимого подключается адаптером
 // (dragRegisterKind): адаптер решает, чей это pointerdown (match), что рисовать
 // при взятии (begin), как вести себя при движении (move) и чем закончить
-// бросок (end). Адаптеров два: таб-вставка (attachTabSquareDragEvents) и
-// аккордовая ячейка (attachCellMoveDragEvents). Операция у обоих одна —
-// ПЕРЕНОС: перемещаемое встаёт на новое место, соседи съезжают.
+// бросок (end). С 0.892 адаптер ОДИН (attachMoveEvents) и обслуживает все три
+// вида груза: таб-строку, таб-ячейку и аккордовую ячейку. Операция одна —
+// ПЕРЕНОС: перемещаемое встаёт на новое место, соседи съезжают, а брошенное
+// между рядами становится отдельным тактом.
 const DRAG_HOLD_MS = 500;      // сколько держать до «взятия» (мышь и тач)
 const DRAG_PRESS_MS = 110;     // лёгкий отклик на само нажатие
 const DRAG_CANCEL_PX = 10;     // сдвиг до «взятия» — это уже не жест
@@ -45413,8 +45362,7 @@ function dragBlocked() {
   const body = document.body;
   return body.classList.contains('is-resizing')
     || body.classList.contains('is-section-dragging')
-    || body.classList.contains('is-tab-dragging')
-    || body.classList.contains('is-cell-moving');
+    || body.classList.contains('is-drag-moving');
 }
 
 // После взятого жеста клик не должен открывать колесо аккордов, редактор
@@ -45600,59 +45548,76 @@ function attachDragGestures() {
   }, true);
 }
 
-// B-12.12 (0.695/0.696): перенос таб-вставки перетаскиванием.
-// Владелец подтвердил: тянуть можно пока только таб, бросать — в любую секцию;
-// жест начинается с удержания ~0.5 с и видимого отклика; короткое нажатие
-// по-прежнему открывает редактор; кнопки ‹ › у карточки убраны.
+// ===== 0.892: ПЕРЕНОС — ОДНА ЛОГИКА ДЛЯ ТАБА И АККОРДА =====
 //
-// 0.696 по замечанию владельца: «не вставить между ячейками, и пусть когда
-// вставка взята, она исчезает, а то кажется, что она всё ещё на месте».
-//   • взятая карточка СНИМАЕТСЯ со своего места (место закрывается, как при
-//     перетаскивании секций), поэтому не выглядит «двумя копиями»;
-//   • внутри ряда аккордов (Am | F | C | G) между ячейками встаёт тонкая
-//     вертикальная линия-указатель, а бросок делает таб УЗКОЙ ЯЧЕЙКОЙ ряда —
-//     тем самым мини-табом, который уже умеет редактор;
-//   • у самого края ряда (верх/низ) и вне рядов по-прежнему предлагается
-//     пустое место во всю ширину — таб встаёт отдельной строкой;
-//   • таб из ячейки можно вытащить обратно в строку — им же и обратно.
+// Владелец: «приведи логику перемещения ячеек к логике перемещения таб
+// вставки. они должны использовать одну логику». До 0.892 механизмов было
+// два: у таба своя машинерия (0.695/0.696/0.699 — пустое место, линия между
+// ячейками, поиск цели по раскладке), у аккордовой ячейки своя (0.888 —
+// подсветка ячейки-цели и линия-указатель псевдоэлементом). Ядро жеста было
+// общим с 0.888, а вот «куда можно бросить» и «что запишется» — разными.
 //
-// Модель меняется ТОЛЬКО при отпускании: пока тащим, в DOM живут служебное
-// пустое место (строка) или линия (ячейка). Поэтому посторонний перерендер
-// ничего не ломает — при следующем движении метка встанет заново.
-// 0.888: удержание, отклик на нажатие и отмену по сдвигу держит общее ядро
-// жеста (DRAG_HOLD_MS / DRAG_PRESS_MS / DRAG_CANCEL_PX) — здесь осталось
-// только то, что относится к самому табу.
-const TAB_DRAG_EDGE_PX = 20;       // у самого края ряда — вставка строкой
-const TAB_DRAG_FLY_MS = 240;
-const TAB_DRAG_EASE = 'cubic-bezier(.22,1,.36,1)';
-let tabSquareDrag = null;
-let tabDragRaf = 0;
+// Теперь одна логика и три вида груза:
+//   • kind 'row'   — таб-вставка отдельной строкой;
+//   • kind 'cell'  — таб-вставка ячейкой внутри ряда;
+//   • kind 'chord' — ячейка с аккордом.
+//
+// ЦЕЛИ общие для всех трёх:
+//   • ячейка ряда — встать перед/после неё (тонкая линия между ячейками,
+//     `#dragCellGap`, позицию и высоту ставит JS);
+//   • пустое место во всю ширину между рядами (`#dragDropGap`) — груз
+//     становится ОТДЕЛЬНЫМ ТАКТОМ: для таба это отдельная строка, для
+//     аккорда — новый квадрат с этим аккордом (по решению владельца: полное
+//     равенство целей).
+//
+// ОДИН ВИД: ярлык `#dragChip` (.drag-chip), источник на месте и приглушён
+// (`.is-drag-source`), цель — рамка ряда или пустое место/линия.
+//
+// ОДНА ЗАПИСЬ: команда `drag/move` (quiet + atomic). Ctrl+Z возвращает любой
+// перенос целиком — и таб, и аккорд.
+//
+// Разница только в ГРУЗЕ, то есть в том, что именно едет и что с ним сделать
+// в приёмнике:
+//   • таб строкой/ячейкой — длина в тактах + ноты стана, при смене размера
+//     пересчёт через `tabInsertConvertMeter`, вставка в ряд — по правилам
+//     редактора (`tabCommitInlineInsertion`, `tabDetachInlineCell`);
+//   • аккорд — сам объект события (имя, форма, бой, ноты), длина едет с ним
+//     (`cellMoveSpanFor`), данные дорожек переезжают по тождеству объектов
+//     (`reconcileCellIdentities`), автоаккомпанемент и автотональность — в той
+//     же записи.
+// Место источника закрывается по-своему у каждого груза (это про музыкальное
+// содержимое, а не про жест): у таба освободившееся время возвращается соседу,
+// у аккорда такт закрывается паузой только если остался пустым.
 
-function tabDragChipEl() {
-  let chip = document.getElementById('tabDragChip');
+const DRAG_ROW_EDGE_PX = 20;   // у самого края ряда — бросок строкой
+let dragMove = null;           // сеанс переноса (один на все виды груза)
+let dragRaf = 0;
+
+function dragChipEl() {
+  let chip = document.getElementById('dragChip');
   if (!chip) {
     chip = document.createElement('div');
-    chip.id = 'tabDragChip';
-    chip.className = 'drag-chip';   // 0.888: общий вид ярлыка (см. .drag-chip)
+    chip.id = 'dragChip';
+    chip.className = 'drag-chip';   // общий каркас ярлыка (см. .drag-chip)
     chip.setAttribute('aria-hidden', 'true');
     document.body.appendChild(chip);
   }
   return chip;
 }
 
-function tabCellGapEl() {
-  let line = document.getElementById('tabCellGap');
+function dragCellGapEl() {
+  let line = document.getElementById('dragCellGap');
   if (!line) {
     line = document.createElement('div');
-    line.id = 'tabCellGap';
+    line.id = 'dragCellGap';
     line.setAttribute('aria-hidden', 'true');
     document.body.appendChild(line);
   }
   return line;
 }
 
-// «1 такт» / «2 доли» — подпись для ярлыка.
-function tabDragLengthLabel(beats, ts) {
+// «1 такт» / «2 доли» — подпись для ярлыка таба.
+function dragLengthLabel(beats, ts) {
   const bar = getGridUnitsPerBar(ts);
   if (beats >= bar - 1e-6) {
     const bars = formatSquareBars(beats / bar);
@@ -45663,840 +45628,32 @@ function tabDragLengthLabel(beats, ts) {
   return b + ' ' + word;
 }
 
-function fillTabDragChip(chip, info) {
+// Ярлык один на все виды: у таба — «TAB · N нот · длина», у аккорда — имя и
+// подсказка «куда встанет». Разметка разная, каркас и поведение общие.
+function fillDragChip(chip, kind, info) {
+  if (!chip) return;
+  info = info || {};
+  const isTab = kind !== 'chord';
+  chip.classList.toggle('is-tab', isTab);
+  if (!isTab) {
+    chip.innerHTML =
+      '<strong>' + escapeHtml(info.chord || '') + '</strong>' +
+      '<span class="drag-chip-hint">' + escapeHtml(info.hint || '') + '</span>';
+    return;
+  }
   const count = (info.notes || []).filter((n) => !n.pause).length;
   const noteWord = count % 10 === 1 && count % 100 !== 11 ? 'нота'
     : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? 'ноты' : 'нот';
   chip.innerHTML =
     '<span class="tab-drag-chip-head"><strong>TAB</strong>' +
-    '<span class="tab-drag-chip-count">' + count + ' ' + noteWord + ' · ' + tabDragLengthLabel(info.beats, info.ts) + '</span></span>' +
+    '<span class="tab-drag-chip-count">' + count + ' ' + noteWord + ' · ' + dragLengthLabel(info.beats, info.ts) + '</span></span>' +
     '<span class="tab-drag-chip-bars">отпустите над нужным местом</span>';
 }
 
-// Снять таб-ячейку из ряда: её время возвращается соседу, ряд не «худеет»
-// зря. Тот же приём, что в редакторе таб-вставки при переносе из ячейки.
-function tabDetachInlineCell(sec, sq, ei) {
-  if (!sec || !sq || !Array.isArray(sq.events)) return;
-  const ev = sq.events[ei];
-  if (!ev) return;
-  const oldSpan = Number(ev.span) || 1;
-  if (sq.events.length <= 1) {
-    sq.events[0] = { chord: '', span: oldSpan, timeSig: null };
-    return;
-  }
-  const giveIdx = ei > 0 ? ei - 1 : 1;
-  const give = sq.events[giveIdx];
-  if (give) give.span = Math.round(((Number(give.span) || 0) + oldSpan) * 1e6) / 1e6;
-  sq.events.splice(ei, 1);
-}
-
-// Перенос: строка ↔ строка, строка → ячейка, ячейка → строка,
-// ячейка → ячейка. Один шаг истории на любой случай.
-function tabMoveCommit(st, drop) {
-  const srcSec = sections.find((s) => s.id === st.secId);
-  if (!srcSec || !drop) return false;
-  const dstSec = drop.secId === st.secId ? srcSec : sections.find((s) => s.id === drop.secId);
-  if (!dstSec) return false;
-  const srcTs = srcSec.timeSig || globalTimeSig;
-  const dstTs = dstSec.timeSig || globalTimeSig;
-  let beats = 0;
-  let notes = [];
-  if (st.kind === 'row') {
-    const sq = srcSec.squares.find((q) => q && q.id === st.sqId && q.type === 'tab');
-    if (!sq) return false;
-    beats = Number(sq.beats) || getGridUnitsPerBar(srcTs);
-    notes = JSON.parse(JSON.stringify(sq.notes || []));
-  } else {
-    const sq = srcSec.squares.find((q) => q && q.id === st.sqId);
-    const ev = sq && Array.isArray(sq.events) ? sq.events[st.ei] : null;
-    if (!isInlineTabEvent(ev)) return false;
-    beats = Math.max(1 / 16, Number(ev.span) || 1);
-    notes = JSON.parse(JSON.stringify(ev.tabNotes || []));
-  }
-  if (srcTs !== dstTs) {
-    const conv = tabInsertConvertMeter({ beats, notes }, srcTs, dstTs);
-    if (!conv) {
-      showToast('Нельзя перенести: таб не помещается в размер этой секции');
-      return false;
-    }
-    beats = conv.beats;
-    notes = conv.notes;
-  }
-  const barUnits = getGridUnitsPerBar(dstTs);
-  const rowBeats = Math.max(barUnits, Math.ceil(beats / barUnits - 1e-6) * barUnits);
-  const cellBeats = Math.max(1 / 16, Math.round(beats * 1e6) / 1e6);
-  const takeSource = () => {
-    if (st.kind === 'row') srcSec.squares = srcSec.squares.filter((q) => q && q.id !== st.sqId);
-    else tabDetachInlineCell(srcSec, srcSec.squares.find((q) => q && q.id === st.sqId), st.ei);
-  };
-  if (drop.kind === 'cell') {
-    const destSq = dstSec.squares.find((q) => q && q.id === drop.sqId && q.type !== 'tab');
-    if (!destSq) return false;
-    if (st.kind === 'cell' && drop.secId === st.secId && drop.sqId === st.sqId) {
-      // Перестановка внутри того же ряда — это перенос самой ячейки, а не
-      // «убрать и вставить»: длина ряда и длины соседей не меняются.
-      songStore.dispatch('square/tab-move', () => {
-        if (!isInlineTabEvent(destSq.events[st.ei])) return;
-        const [ev] = destSq.events.splice(st.ei, 1);
-        const at = Math.max(0, Math.min(drop.ei, destSq.events.length));
-        destSq.events.splice(at, 0, ev);
-        st.landedId = destSq.id;
-      }, { quiet: true, history: 'atomic' });
-      showToast('Таб-ячейка переставлена');
-    } else {
-      songStore.dispatch('square/tab-move', () => {
-        takeSource();
-        tabCommitInlineInsertion(destSq, 'before', drop.ei, cellBeats,
-          tabInsertCleanNotes(notes, cellBeats, dstTs), dstTs);
-        st.landedId = destSq.id;
-      }, { quiet: true, history: 'atomic' });
-      // 0.699: подпись говорит, что получилось на самом деле. Из ячейки таб
-      // становится ячейкой ряда, а не «вставляется» заново.
-      showToast('Таб-вставка стала ячейкой ряда');
-    }
-  } else {
-    songStore.dispatch('square/tab-move', () => {
-      const kept = st.kind === 'row' ? srcSec.squares.find((q) => q && q.id === st.sqId) : null;
-      takeSource();
-      let target = kept;
-      if (target) {
-        // Строка → строка: тот же квадрат (id, повтор) меняет только место.
-        target.beats = rowBeats;
-        target.notes = tabInsertCleanNotes(notes, rowBeats, dstTs);
-      } else {
-        target = {
-          id: nextId++,
-          type: 'tab',
-          repeat: 1,
-          beats: rowBeats,
-          notes: tabInsertCleanNotes(notes, rowBeats, dstTs),
-          events: [],
-          customBeats: null,
-        };
-      }
-      const at = Math.max(0, Math.min(drop.index, dstSec.squares.length));
-      dstSec.squares.splice(at, 0, target);
-      st.landedId = target.id;
-    }, { quiet: true, history: 'atomic' });
-    showToast('Таб-вставка перемещена');
-  }
-  const okSrc = rerenderSectionSquaresDom(srcSec);
-  const okDst = dstSec === srcSec ? true : rerenderSectionSquaresDom(dstSec);
-  if (!okSrc || !okDst) requestRender();
-  if (typeof renderSongMap === 'function') renderSongMap();
-  return true;
-}
-
-function tabDragLayout(st) {
-  // Кэш не используем: раскладка меняется не только прокруткой (ряд кнопок
-  // прячется, соседи смыкаются), и устаревшие координаты уводили цель.
-  st.lists = [...document.querySelectorAll('.section-card')].map((card) => {
-    const list = card.querySelector('.squares-list');
-    const cr = card.getBoundingClientRect();
-    // Пустая секция: квадратов нет вовсе. Список может быть и схлопнут в
-    // ноль, и раздут открытым зазором — в обоих случаях целью считаем саму
-    // карточку. Иначе таб нельзя было бросить в секцию, где не осталось ни
-    // одного квадрата (например, после удаления последнего), а у верха
-    // растущей карточки цель мигала между ней и соседом сверху.
-    const empty = !list || !list.querySelector(':scope > .square');
-    let lr = list ? list.getBoundingClientRect() : cr;
-    if (empty) {
-      const padX = 8, padY = 6;
-      lr = { left: cr.left + padX, right: cr.right - padX, top: cr.top + padY, bottom: cr.bottom - padY,
-        width: Math.max(1, cr.width - padX * 2), height: Math.max(1, cr.height - padY * 2),
-        x: cr.left + padX, y: cr.top + padY };
-    }
-    return {
-      card,
-      list,
-      cr,
-      lr,
-      empty,
-      secId: parseInt(card.dataset.id, 10),
-    };
-  }).filter((x) => x.list && x.lr);
-  st.rectsDirty = false;
-  return st.lists;
-}
-
-// Куда именно попадёт таб, если бросить между ячейками этого ряда.
-// Возвращает индекс события, ПЕРЕД которым нужно вставить.
-function tabInlineInsertIndex(rowEl, x) {
-  if (!rowEl || rowEl.classList.contains('square--tab')) return null;
-  const inner = rowEl.querySelector('.square-inner');
-  if (!inner) return null;
-  const wraps = [...inner.querySelectorAll(':scope > .chord-wrapper')]
-    .filter((el) => el.getClientRects().length > 0);
-  if (!wraps.length) return null;
-  for (const el of wraps) {
-    const r = el.getBoundingClientRect();
-    if (x < r.left + r.width / 2) {
-      const ei = Number.parseInt(el.dataset.ei, 10);
-      return { inner, rowEl, x: r.left, ei: Number.isFinite(ei) ? ei : 0 };
-    }
-  }
-  const last = wraps[wraps.length - 1];
-  const r = last.getBoundingClientRect();
-  const ei = Number.parseInt(last.dataset.ei, 10);
-  return { inner, rowEl, x: r.right, ei: (Number.isFinite(ei) ? ei + 1 : wraps.length) };
-}
-
-// Куда встанет карточка при текущем положении курсора.
-// Геометрию считаем так, будто открытого пустого места нет: оно двигает
-// соседей, и без этой поправки цель «прыгала» сама под курсором (замер:
-// ряд уезжал вниз на 178 px и бросок падал в начало секции).
-function tabDragTargetAt(st, x, y) {
-  const lists = tabDragLayout(st);
-  // Открытое пустое место стоит в потоке и раздвигает всё, что ниже него:
-  // соседей в своей секции и секции под ней. Поэтому и ряды, и сам курсор
-  // переводим в «раскладку без зазора» — там цель не зависит от того, где
-  // сейчас открыт зазор, и не мигает. Раньше высота вычиталась только у
-  // курсора, а ряды мерились «как есть» — из-за этого бросок между рядами
-  // уходил на строку выше (замер: целился в ячейку F, вставилось строкой
-  // перед F).
-  const gapEl = st.gap && st.gap.parentElement ? st.gap : null;
-  const gapRect = gapEl ? gapEl.getBoundingClientRect() : null;
-  const gapH = gapRect ? gapRect.height : 0;
-  const belowGap = (el) => !!gapEl && !!(gapEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-  // Курсор ниже открытого зазора — значит он в «сдвинутой» части.
-  const yLog = gapH > 0 && y >= gapRect.bottom ? y - gapH : y;
-  let best = null;
-  for (const L of lists) {
-    const shift = gapH > 0 && belowGap(L.card) ? gapH : 0;
-    const crTop = L.cr.top - shift, crBottom = L.cr.bottom - shift;
-    const lrTop = L.lr.top - shift;
-    let lrBottom = L.lr.bottom - shift;
-    // Зазор стоит ВНУТРИ этого списка — в раскладке «без зазора» список
-    // короче на его высоту. Без этой поправки карточка с открытым зазором
-    // всегда оказывалась «ближе всех» (её низ = низ зазора), и курсор у
-    // верха ПУСТОЙ секции под ней выбирал предыдущую секцию: таб уезжал в
-    // конец верхней, а не в пустую.
-    if (gapH > 0 && !shift && !L.empty && gapEl && L.list.contains(gapEl)) lrBottom -= gapH;
-    const inside = x >= L.cr.left - 24 && x <= L.cr.right + 24 && yLog >= crTop - 20 && yLog <= crBottom + 20;
-    const dx = Math.max(L.lr.left - x, 0, x - L.lr.right);
-    const dy = Math.max(lrTop - yLog, 0, yLog - lrBottom);
-    const dist = Math.hypot(dx, dy);
-    if (!inside && dist > 90) continue;
-    if (!best || dist < best.dist) best = Object.assign({}, L, { dist });
-  }
-  if (!best) return null;
-  const rows = [];
-  for (const el of best.list.querySelectorAll(':scope > .square')) {
-    if (el.getClientRects().length === 0) continue;
-    const r = el.getBoundingClientRect();
-    const shift = gapH > 0 && belowGap(el) ? gapH : 0;
-    rows.push({ el, r, top: r.top - shift, bottom: r.bottom - shift });
-  }
-  // 1) Внутрь ряда, между ячейками: у самого края ряда — не считаем, там
-  //    честнее предложить вставку строкой.
-  for (const row of rows) {
-    if (row.el.classList.contains('square--tab')) continue;
-    if (yLog < row.top + TAB_DRAG_EDGE_PX || yLog > row.bottom - TAB_DRAG_EDGE_PX) continue;
-    if (x < row.r.left - 12 || x > row.r.right + 12) continue;
-    const inline = tabInlineInsertIndex(row.el, x);
-    if (inline) return Object.assign({}, best, { mode: 'cell', inline });
-  }
-  // 2) Строкой — пустое место во всю ширину.
-  let beforeEl = null;
-  for (const row of rows) {
-    if (yLog < row.top + (row.bottom - row.top) / 2) { beforeEl = row.el; break; }
-  }
-  return Object.assign({}, best, { mode: 'row', beforeEl });
-}
-
-// Точное место броска берём по уже показанной метке: что человек видит,
-// то и получит.
-function tabDropTarget(st) {
-  if (st.cellTarget) {
-    const t = st.cellTarget;
-    let ei = t.ei;
-    if (st.kind === 'cell' && st.secId === t.secId && st.sqId === t.sqId && st.ei < ei) ei -= 1;
-    return { kind: 'cell', secId: t.secId, sqId: t.sqId, ei };
-  }
-  if (!st.gap || !st.gap.parentElement) return null;
-  const list = st.gap.parentElement;
-  const card = list.closest('.section-card');
-  if (!card) return null;
-  const secId = parseInt(card.dataset.id, 10);
-  if (!Number.isFinite(secId)) return null;
-  // Идём по ДЕТЯМ списка: зазор сам не .square, и выборка только квадратов
-  // «не замечала» его — место броска уезжало в конец.
-  const beforeIds = [];
-  for (const el of list.children) {
-    if (el === st.gap) break;
-    if (el.classList && el.classList.contains('square')) beforeIds.push(parseInt(el.dataset.square, 10));
-  }
-  const sec = sections.find((s) => s.id === secId);
-  if (!sec) return null;
-  // Строку-источник считаем «уже снятой»; у ячейки-источника квадрат-хозяин
-  // остаётся на месте, поэтому его id не выкидываем.
-  const without = sec.squares.map((q) => q && q.id)
-    .filter((id) => st.kind !== 'row' || id !== st.sqId);
-  let index = 0;
-  for (const id of beforeIds) {
-    if (without.indexOf(id) >= 0) index++;
-  }
-  return { kind: 'row', secId, index };
-}
-
-function tabDragClearCellLine(st) {
-  if (st.cellGap) { st.cellGap.style.display = 'none'; }
-  if (st.cellRow && st.cellRow !== st.gapRow) st.cellRow.classList.remove('is-tab-cell-drop-target');
-  st.cellRow = null;
-  st.cellTarget = null;
-}
-
-function tabDragClearRowGap(st) {
-  if (st.gap) { st.gap.remove(); st.gap = null; }
-  if (st.gapRow) { st.gapRow.classList.remove('is-tab-cell-drop-target'); st.gapRow = null; }
-}
-
-function tabDragPlaceCellLine(st, target) {
-  tabDragClearRowGap(st);
-  const line = st.cellGap || (st.cellGap = tabCellGapEl());
-  if (st.cellRow && st.cellRow !== target.inline.rowEl) st.cellRow.classList.remove('is-tab-cell-drop-target');
-  st.cellRow = target.inline.rowEl;
-  st.cellRow.classList.add('is-tab-cell-drop-target');
-  st.cellTarget = {
-    secId: target.secId,
-    sqId: parseInt(target.inline.rowEl.dataset.square, 10),
-    ei: target.inline.ei,
-  };
-  const innerRect = target.inline.inner.getBoundingClientRect();
-  line.style.display = 'block';
-  line.style.left = Math.round(target.inline.x) + 'px';
-  line.style.top = Math.round(innerRect.top) + 'px';
-  line.style.height = Math.round(innerRect.height) + 'px';
-}
-
-// 0.699: высота открытого места должна совпадать с тем, что получится
-// после броска. У строки таба своя высота (шапка карточки и стан крупнее,
-// чем у ячейки), поэтому для ячейки «место» меряем по пробному образцу той
-// же разметки: он собирается вне экрана и тут же убирается. Раньше место
-// было высотой ячейки, и в момент отпускания всё, что ниже, прыгало вниз
-// (замер: 155 → 174, скачок 19 px). Образец кэшируется по ширине ряда.
-// Ширина будущей строки: таб занимает не весь ряд, а долю по музыкальному
-// времени (как при обычном рендере). От неё зависит, переносится ли подпись
-// «1 нота · 1 такт» на вторую строку, а значит и высота карточки.
-function tabDragRowBeatsForProbe(st, sec) {
-  const srcSec = sections.find((s) => s.id === st.secId);
-  if (!srcSec || !sec) return null;
-  let beats = 1;
-  if (st.kind === 'cell') {
-    const sq = srcSec.squares.find((q) => q && q.id === st.sqId);
-    const ev = sq && Array.isArray(sq.events) ? sq.events[st.ei] : null;
-    beats = Math.max(1 / 16, Number(ev && ev.span) || 1);
-  } else {
-    return null;
-  }
-  const srcTs = srcSec.timeSig || globalTimeSig;
-  const dstTs = sec.timeSig || globalTimeSig;
-  if (srcTs !== dstTs && typeof tabInsertConvertMeter === 'function') {
-    const conv = tabInsertConvertMeter({ beats, notes: [] }, srcTs, dstTs);
-    if (conv) beats = conv.beats;
-  }
-  const barUnits = getGridUnitsPerBar(dstTs);
-  return Math.max(barUnits, Math.ceil(beats / barUnits - 1e-6) * barUnits);
-}
-
-function tabDragGapHeight(st, list) {
-  const base = Math.round(st.cardH) || 64;
-  if (!st || st.kind !== 'cell' || !list) return base;
-  const listW = Math.round(list.getBoundingClientRect().width);
-  if (!(listW > 0)) return base;
-  const card = list.closest ? list.closest('.section-card') : null;
-  const secId = card ? parseInt(card.dataset.id, 10) : NaN;
-  const sec = Number.isFinite(secId) ? sections.find((s) => s.id === secId) : null;
-  let pct = 100;
-  if (sec) {
-    const rowBeats = tabDragRowBeatsForProbe(st, sec);
-    if (rowBeats != null) {
-      const ts = sec.timeSig || globalTimeSig;
-      const fakeSq = { type: 'tab', beats: rowBeats, events: [], customBeats: null };
-      const maxBeats = typeof getSectionMaxVisualBeats === 'function' ? getSectionMaxVisualBeats(sec) : 0;
-      if (maxBeats > 0) pct = getSquareDisplayWidthPercent(fakeSq, ts, maxBeats);
-      // Новая строка может оказаться длиннее всех: тогда она займёт весь ряд.
-      if (!(pct > 0)) pct = 100;
-      pct = Math.max(10, Math.min(100, pct));
-    }
-  }
-  const key = listW + ':' + Math.round(pct * 10) / 10;
-  if (st.rowProbe && st.rowProbe.key === key) return st.rowProbe.h;
-  const tsForProbe = sec ? (sec.timeSig || globalTimeSig) : globalTimeSig;
-  // Образец собираем ТОЙ ЖЕ функцией разметки, что рисует настоящую строку:
-  // у ячейки стан внутри карточки ниже (замер: 102 против 110 px), и клон
-  // ячейки давал высоту на 4 px меньше настоящей.
-  let probeHtml = '';
-  if (sec && typeof renderTabInsertHtml === 'function') {
-    try {
-      probeHtml = renderTabInsertHtml(sec, {
-        id: '__tabDragGapProbe',
-        type: 'tab',
-        repeat: 1,
-        beats: (tabDragRowBeatsForProbe(st, sec) || getGridUnitsPerBar(tsForProbe)),
-        notes: Array.isArray(st.notes) ? st.notes : [],
-        events: [],
-        customBeats: null,
-      }, tsForProbe);
-    } catch (e) {
-      probeHtml = '';
-    }
-  }
-  const cellInsert = st.card ? st.card.querySelector('.tab-insert--cell') : null;
-  if (!probeHtml && !cellInsert) return base;
-  const probe = document.createElement('div');
-  probe.className = 'square square--tab';
-  probe.setAttribute('aria-hidden', 'true');
-  probe.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none;width:' + listW + 'px;';
-  const inner = document.createElement('div');
-  inner.className = 'square-inner';
-  inner.style.cssText = 'grid-template-columns:repeat(1,minmax(0,1fr));width:' + pct + '%;';
-  if (probeHtml) {
-    inner.innerHTML = probeHtml;
-    // Образцу не нужны ни клики, ни заказ картинки стана: высоту задаёт CSS.
-    inner.querySelectorAll('[onclick]').forEach((el) => el.removeAttribute('onclick'));
-    inner.querySelectorAll('[data-tab-thumb]').forEach((el) => {
-      el.removeAttribute('data-tab-thumb');
-      el.removeAttribute('data-tab-out-fret');
-    });
-  } else {
-    const copy = cellInsert.cloneNode(true);
-    copy.classList.remove('tab-insert--cell', 'is-tab-pressed', 'is-tab-drag-source', 'is-tab-drag-taken', 'playback-active');
-    copy.querySelectorAll('[data-tab-thumb]').forEach((el) => {
-      el.removeAttribute('data-tab-thumb');
-      el.removeAttribute('data-tab-out-fret');
-    });
-    inner.appendChild(copy);
-  }
-  probe.appendChild(inner);
-  document.body.appendChild(probe);
-  const h = Math.round(probe.getBoundingClientRect().height);
-  probe.remove();
-  st.rowProbe = { key, h: h > 0 ? h : base };
-  return st.rowProbe.h;
-}
-
-function tabDragPlaceGap(st, target) {
-  if (!target) {
-    tabDragClearRowGap(st);
-    tabDragClearCellLine(st);
-    tabDragClearHighlights();
-    return;
-  }
-  tabDragClearCellLine(st);
-  if (st.gapRow && st.gapRow !== target.card) st.gapRow.classList.remove('is-tab-drop-target');
-  target.card.classList.add('is-tab-drop-target');
-  st.gapRow = target.card;
-  if (!st.gap) {
-    st.gap = document.createElement('div');
-    st.gap.className = 'tab-drop-gap';
-    st.gap.style.height = '0px';
-  }
-  const sameSpot = st.gap.parentElement === target.list &&
-    (st.gap.nextElementSibling || null) === (target.beforeEl || null);
-  if (!sameSpot) {
-    if (target.beforeEl) target.list.insertBefore(st.gap, target.beforeEl);
-    else target.list.appendChild(st.gap);
-  }
-  const h = tabDragGapHeight(st, target.list) + 'px';
-  if (st.gap.style.height !== h) {
-    requestAnimationFrame(() => {
-      if (tabSquareDrag !== st || !st.gap) return;
-      st.gap.style.height = h;
-      st.gap.classList.add('is-open');
-    });
-  } else {
-    st.gap.classList.add('is-open');
-  }
-}
-
-function updateTabDragTarget(st) {
-  const target = tabDragTargetAt(st, st.lastX, st.lastY);
-  st.target = target;
-  if (target && target.mode === 'cell') {
-    document.querySelectorAll('.section-card.is-tab-drop-target')
-      .forEach((el) => { if (el !== target.card) el.classList.remove('is-tab-drop-target'); });
-    target.card.classList.add('is-tab-drop-target');
-    tabDragPlaceCellLine(st, target);
-  } else {
-    tabDragPlaceGap(st, target);
-  }
-  st.chip.classList.toggle('is-outside', !target);
-}
-
-// Взятая карточка ОСТАЁТСЯ на своём месте и тускнеет (0.891, решение
-// владельца — «свести таб к виду ячеек»). Ни высота, ни сетка ряда не
-// меняются, поэтому и страница не прыгает: распорка высоты больше не нужна,
-// а координаты цели считаются по неизменной раскладке.
-// Раскладка не тронута — значит и восстановление при отмене сводится к
-// снятию класса (см. tabDragRestoreSource).
-// Если рендер пересобрал список, находим новую копию того же элемента.
-function tabDragTakeSource(st) {
-  const src = tabDragSourceEl(st);
-  if (!src) return;
-  src.classList.add('is-tab-drag-source');
-}
-
-// Распорка высоты страницы нужна была только пока источник схлопывался
-// (0.696): свёрнутая карточка делала страницу короче, и прокрутка у низа
-// подтягивалась — всё прыгало под курсором. С 0.891 источник остаётся в
-// раскладке, высота не меняется, и распорка больше не ставится. Функция
-// осталась как уборка: страница, открытая до обновления кода, могла сохранить
-// распорку в DOM.
-function tabDragUnlockPageHeight(st) {
-  if (st.pageSpacer && st.pageSpacer.parentElement) st.pageSpacer.remove();
-  st.pageSpacer = null;
-}
-
-function tabDragSourceEl(st) {
-  if (st.srcEl && st.srcEl.isConnected) return st.srcEl;
-  const sel = st.kind === 'row'
-    ? '.square--tab[data-square="' + st.sqId + '"]'
-    : '.chord-wrapper--tab[data-square="' + st.sqId + '"][data-ei="' + st.ei + '"]';
-  st.srcEl = document.querySelector(sel);
-  return st.srcEl;
-}
-
-// Вернуть исходный вид источнику, если бросок отменён (Esc, промах,
-// pointercancel). Геометрия не менялась, поэтому остаётся только снять
-// приглушение. Старые классы 0.696 снимаем тоже: в DOM могли остаться, если
-// страница открыта до обновления кода.
-function tabDragRestoreSource(st) {
-  tabDragUnlockPageHeight(st);
-  st.cellTakenInner = null;
-  st.cellTakenTpl = null;
-  const els = [st.srcEl, st.card].filter(Boolean);
-  for (const el of els) {
-    el.classList.remove('is-tab-drag-source', 'is-tab-drag-taken');
-    el.style.height = '';
-    el.style.minHeight = '';
-    el.style.marginTop = '';
-    el.style.marginBottom = '';
-    delete el.dataset.tabDragH;
-    const rowEl = el.closest('.square');
-    if (rowEl) rowEl.classList.remove('is-tab-cell-source-taken');
-  }
-}
-
-function tabDragFollow() {
-  const st = tabSquareDrag;
-  if (!st || st.phase !== 'active') { tabDragRaf = 0; return; }
-  st.curX += (st.tgtX - st.curX) * 0.28;
-  st.curY += (st.tgtY - st.curY) * 0.28;
-  if (Math.abs(st.tgtX - st.curX) + Math.abs(st.tgtY - st.curY) < 0.5) {
-    st.curX = st.tgtX; st.curY = st.tgtY;
-  }
-  // Ярлык не уезжает за край окна: на телефоне он иначе обрезается.
-  const vw = window.innerWidth, vh = window.innerHeight;
-  st.chip.style.left = Math.max(6, Math.min(st.curX, vw - st.chipW - 6)) + 'px';
-  st.chip.style.top = Math.max(6, Math.min(st.curY, vh - st.chipH - 6)) + 'px';
-  tabDragRaf = requestAnimationFrame(tabDragFollow);
-}
-
-function tabDragAutoScroll(st) {
-  const EDGE = 56, MAX = 16;
-  const vh = window.innerHeight;
-  let v = 0;
-  if (st.lastY < EDGE) v = -Math.ceil(MAX * (1 - Math.max(0, st.lastY) / EDGE));
-  else if (st.lastY > vh - EDGE) v = Math.ceil(MAX * (1 - (vh - st.lastY) / EDGE));
-  st.autoScroll = v;
-  if (!v || st.autoRaf) return;
-  const step = () => {
-    const s = tabSquareDrag;
-    if (!s || s.phase !== 'active' || !s.autoScroll) { if (s) s.autoRaf = 0; return; }
-    window.scrollBy(0, s.autoScroll);
-    s.rectsDirty = true;
-    updateTabDragTarget(s);
-    s.autoRaf = requestAnimationFrame(step);
-  };
-  st.autoRaf = requestAnimationFrame(step);
-}
-
-function beginTabSquareDrag(pending) {
-  if (tabSquareDrag !== pending || pending.phase !== 'pending') return;
-  clearTimeout(pending.pressTimer); pending.pressTimer = 0;
-  clearTimeout(pending.holdTimer); pending.holdTimer = 0;
-  const sec = sections.find((s) => s.id === pending.secId);
-  if (!sec) { tabSquareDrag = null; pending.card.classList.remove('is-tab-pressed'); return; }
-  let beats = 0, notes = [];
-  if (pending.kind === 'row') {
-    const sq = sec.squares.find((q) => q && q.id === pending.sqId && q.type === 'tab');
-    if (!sq) { tabSquareDrag = null; pending.card.classList.remove('is-tab-pressed'); return; }
-    beats = getTabInsertBeats(sq, sec.timeSig || globalTimeSig);
-    notes = sq.notes || [];
-  } else {
-    const sq = sec.squares.find((q) => q && q.id === pending.sqId);
-    const ev = sq && Array.isArray(sq.events) ? sq.events[pending.ei] : null;
-    if (!isInlineTabEvent(ev)) { tabSquareDrag = null; pending.card.classList.remove('is-tab-pressed'); return; }
-    beats = Math.max(1 / 16, Number(ev.span) || 1);
-    notes = ev.tabNotes || [];
-  }
-  // Наведение «забыто»: после жеста мышью в прежней ячейке не окажется, и
-  // запоминать её хват от имени пользователя не за что.
-  currentTooltipWrapper = null;
-  const rect = pending.card.getBoundingClientRect();
-  const chip = tabDragChipEl();
-  fillTabDragChip(chip, { beats, notes, ts: sec.timeSig || globalTimeSig });
-  chip.style.display = 'flex';
-  chip.style.transition = 'none';
-  chip.style.opacity = '0';
-  const chipW = chip.offsetWidth || 200;
-  const chipH = chip.offsetHeight || 74;
-  const st = {
-    phase: 'active',
-    kind: pending.kind,
-    secId: pending.secId, sqId: pending.sqId, sec,
-    ei: pending.kind === 'cell' ? pending.ei : null,
-    card: pending.card, srcEl: pending.card,
-    pointerId: pending.pointerId, touch: pending.touch,
-    chip, chipW, chipH,
-    dx: Math.max(16, Math.min(pending.startX - rect.left, chipW - 16)),
-    dy: Math.max(16, Math.min(pending.startY - rect.top, chipH - 16)),
-    curX: pending.startX, curY: pending.startY,
-    tgtX: pending.startX, tgtY: pending.startY,
-    cardH: rect.height || 64,
-    lastX: pending.startX, lastY: pending.startY,
-    gap: null, gapRow: null, cellGap: null, cellRow: null, cellTarget: null, target: null,
-    rectsDirty: true, lists: null, autoScroll: 0, autoRaf: 0,
-    pageSpacer: null, landedId: null,
-  };
-  st.curX = st.tgtX = pending.startX - st.dx;
-  st.curY = st.tgtY = pending.startY - st.dy;
-  chip.style.left = st.curX + 'px';
-  chip.style.top = st.curY + 'px';
-  chip.classList.remove('is-outside');
-  void chip.offsetWidth;
-  chip.style.transition = 'opacity 150ms ease';
-  chip.style.opacity = '1';
-  pending.card.classList.remove('is-tab-pressed');
-  document.body.classList.add('is-tab-dragging');
-  hideFingeringTooltip();
-  hideFingeringTooltip(true);
-  tabSquareDrag = st;
-  tabDragSourceEl(st);
-  // Источник сразу тускнеет, но остаётся на месте (0.891): тащим саму
-  // вставку, и видно, откуда именно её взяли.
-  tabDragTakeSource(st);
-  if (!tabDragRaf) tabDragRaf = requestAnimationFrame(tabDragFollow);
-  st.rectsDirty = true;
-  // Цель пока не ищем: иначе пустое место открылось бы прямо на старом месте
-  // карточки, и казалось бы, что она никуда не делась.
-  dragSuppressClick();
-}
-
-// Подсветка секции/ряда ставится на разных шагах жеста (сначала ячейка,
-// потом пустое место, потом «мимо») — поэтому снимаем её со ВСЕХ карточек
-// сразу, а не только с последней. Иначе рамка остаётся висеть после броска.
-function tabDragClearHighlights() {
-  document.querySelectorAll('.section-card.is-tab-drop-target')
-    .forEach((el) => el.classList.remove('is-tab-drop-target'));
-  document.querySelectorAll('.square.is-tab-cell-drop-target')
-    .forEach((el) => el.classList.remove('is-tab-cell-drop-target'));
-}
-
-function clearTabDragVisuals(st) {
-  if (tabDragRaf) { cancelAnimationFrame(tabDragRaf); tabDragRaf = 0; }
-  if (st.autoRaf) { cancelAnimationFrame(st.autoRaf); st.autoRaf = 0; }
-  st.autoScroll = 0;
-  tabDragClearRowGap(st);
-  tabDragClearCellLine(st);
-  if (st.cellGap) st.cellGap.style.display = 'none';
-  tabDragRestoreSource(st);
-  if (st.srcEl) st.srcEl.classList.remove('is-tab-pressed', 'is-tab-drag-source');
-  st.card.classList.remove('is-tab-pressed', 'is-tab-drag-source');
-  tabDragClearHighlights();
-  st.gapRow = null;
-  st.cellRow = null;
-  document.body.classList.remove('is-tab-dragging');
-}
-
-// Бросок строки на её же место: порядок квадратов не меняется.
-function tabDropSameRow(src, drop) {
-  if (src.kind !== 'row' || drop.secId !== src.secId) return false;
-  const sec = sections.find((s) => s.id === drop.secId);
-  if (!sec) return false;
-  const ids = sec.squares.map((q) => q && q.id);
-  const without = ids.filter((id) => id !== src.sqId);
-  const nextIds = without.slice();
-  nextIds.splice(Math.max(0, Math.min(drop.index, without.length)), 0, src.sqId);
-  return nextIds.join(',') === ids.join(',');
-}
-
-function endTabSquareDrag(commit) {
-  const st = tabSquareDrag;
-  if (!st || st.phase !== 'active') { tabSquareDrag = null; return; }
-  const drop = commit ? tabDropTarget(st) : null;
-  const landed = st.landedId;
-  const src = { kind: st.kind, secId: st.secId, sqId: st.sqId, ei: st.ei };
-  // Бросок на то же место — ни правки, ни новой отмены.
-  const noop = !drop
-    || (drop.kind === 'cell' && src.kind === 'cell' && drop.secId === src.secId
-        && drop.sqId === src.sqId && drop.ei === src.ei)
-    || (drop.kind === 'row' && tabDropSameRow(src, drop));
-  // Сначала переносим (рендер пересоберёт секции), потом убираем служебную
-  // графику: иначе снятая карточка успевает мигнуть на своём месте.
-  const moved = (!noop && tabMoveCommit(st, drop)) ? true : false;
-  const id = st.landedId || landed;
-  clearTabDragVisuals(st);
-  tabSquareDrag = null;
-  st.chip.style.transition = 'opacity ' + TAB_DRAG_FLY_MS + 'ms ' + TAB_DRAG_EASE;
-  st.chip.style.opacity = '0';
-  const hideChip = () => { if (!tabSquareDrag) st.chip.style.display = 'none'; };
-  setTimeout(hideChip, TAB_DRAG_FLY_MS + 20);
-  if (!moved) return;
-  const card = id ? document.querySelector('.square--tab[data-square="' + id + '"]') : null;
-  const target = card || document.querySelector('.tab-insert--cell.playback-active');
-  if (target && target.animate) {
-    target.animate(
-      [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'translateY(0)' }],
-      { duration: 220, easing: TAB_DRAG_EASE }
-    );
-  }
-}
-
-// 0.888: таб-вставка — адаптер общего жеста (DRAG_KINDS выше). Взятие,
-// подсчёт свободного места, перестройка сетки ряда и сама операция переноса
-// остались прежними (0.695/0.696) — менялся только «спусковой крючок»:
-// pointerdown теперь ловит общее ядро и отдаёт нажатие табу, только если
-// карточка его (ячейка с аккордом до таб-карточек не дотянется).
-function tabDragMatch(target, e) {
-  const cont = document.getElementById('sectionsContainer');
-  if (!cont) return null;
-  // Нажали по всплывающей подсказке с аппликатурой? Кнопки (карандаш ✎,
-  // стрелки вариантов, закреп, сброс, ритм) и перетаскивание тултипа не
-  // трогаем. Сквозное нажатие нужно ТОЛЬКО если под неактивным полем
-  // незакреплённой подсказки реально лежит таб-карточка (.square--tab /
-  // .chord-wrapper--tab), которую собираются перетащить.
-  let pressTarget = target;
-  const inTooltip = pressTarget.closest('#fingering-tooltip, #preview-tooltip');
-  if (inTooltip) {
-    if (pressTarget.closest('button, a, input, select, textarea, [role="button"], .tooltip-edit-btn, .fingering-arrow, .tooltip-pin-btn, .tooltip-reset-btn, .strum-preview-clickable')) {
-      return null;
-    }
-    let underTarget = null;
-    if (typeof document.elementsFromPoint === 'function') {
-      const stack = document.elementsFromPoint(e.clientX, e.clientY);
-      underTarget = stack.find((el) => el && !el.closest('#fingering-tooltip, #preview-tooltip'));
-    } else {
-      const prevPe = inTooltip.style.pointerEvents;
-      inTooltip.style.pointerEvents = 'none';
-      underTarget = document.elementFromPoint(e.clientX, e.clientY);
-      inTooltip.style.pointerEvents = prevPe;
-    }
-    if (!underTarget) return null;
-    const underTab = underTarget.closest && (underTarget.closest('.square--tab') || underTarget.closest('.chord-wrapper--tab[data-ei]'));
-    if (!underTab || !cont.contains(underTab)) return null;
-    hideFingeringTooltip();
-    hideFingeringTooltip(true);
-    pressTarget = underTarget;
-  }
-  if (!cont.contains(pressTarget)) return null;
-  // Кнопки, счётчики и ручки — не повод тащить.
-  if (pressTarget.closest('button, .tab-btn, .del-square-btn, .square-resize-handle, .resize-handle, .repeat-badge, .square-beats-badge, .chord-btn')) return null;
-  const rowCard = pressTarget.closest('.square--tab');
-  const cellCard = rowCard ? null : pressTarget.closest('.chord-wrapper--tab[data-ei]');
-  const card = rowCard || cellCard;
-  if (!card || !cont.contains(card)) return null;
-  const secId = parseInt(card.dataset.sec, 10);
-  const sqId = parseInt(card.dataset.square, 10);
-  if (!Number.isFinite(secId) || !Number.isFinite(sqId)) return null;
-  return {
-    kind: rowCard ? 'row' : 'cell',
-    ei: rowCard ? null : (Number.parseInt(card.dataset.ei, 10) || 0),
-    card, secId, sqId,
-    pressedClass: 'is-tab-pressed',
-  };
-}
-
-function tabDragBegin(pending) {
-  tabSquareDrag = pending;
-  beginTabSquareDrag(pending);
-  return tabSquareDrag;
-}
-
-function tabDragMove(st, x, y) {
-  st.lastX = x;
-  st.lastY = y;
-  st.tgtX = x - st.dx;
-  st.tgtY = y - st.dy;
-  if (!tabDragRaf) tabDragRaf = requestAnimationFrame(tabDragFollow);
-  tabDragTakeSource(st);
-  updateTabDragTarget(st);
-  tabDragAutoScroll(st);
-}
-
-function tabDragEnd(st, commit) {
-  if (tabSquareDrag !== st) return;
-  endTabSquareDrag(!!commit);
-  dragSuppressClick();
-}
-
-// Жест навешивается один раз на всю страницу (см. attachDragGestures).
-function attachTabSquareDragEvents() {
-  if (window.__tabSquareDragReady) return;
-  window.__tabSquareDragReady = true;
-  dragRegisterKind({
-    name: 'tab',
-    active: () => (tabSquareDrag && tabSquareDrag.phase === 'active' ? tabSquareDrag : null),
-    match: tabDragMatch,
-    begin: tabDragBegin,
-    move: tabDragMove,
-    end: tabDragEnd,
-    dirtyTargets: (st) => { st.rectsDirty = true; },
-  });
-}
-// ===== 0.888: ЯЧЕЙКА С АККОРДОМ — ПЕРЕНОС (а не обмен) =====
-//
-// 0.885 меняла две ячейки содержимым. Владелец это отверг: «нужно именно
-// перетаскивание, как у таб-вставок». Поэтому операция та же, что у таба, —
-// ПЕРЕНОС СО СДВИГОМ: аккорд встаёт на новое место, соседи съезжают, пустого
-// места не остаётся; на занятую ячейку — вставка «перед» или «после» по той
-// стороне, куда показывает курсор (линия-указатель на цели). Бросать можно в
-// любой такт любой секции: при другом размере длина пересчитывается в доли
-// нового места, чтобы аккорд звучал столько же.
-//
-// ЧТО ЕДЕТ.
-//   • Сам объект события: имя аккорда, выбранная форма (fingering + строй +
-//     баррэ + пальцы), записанные ноты, свой бой (strumPattern) и — по
-//     решению владельца (0.888, «длина едет целиком») — ДЛИНА клетки. Сумма
-//     долей такта при этом сохраняется: сколько ушло из одного такта, столько
-//     пришло в другой, а такт-источник не схлопывается — на месте аккорда
-//     остаётся пауза той же длины.
-//   • Данные дорожек (chords/voicings/guitarShapes/… по ключу
-//     «секция:квадрат:ячейка») переезжают не вручную, а через
-//     reconcileCellIdentities: адреса ячеек сдвинулись, но тождество объектов
-//     событий сохранилось — снимок до правки переводит старые ключи на новые,
-//     в том числе между секциями.
-//
-// ПОЧЕМУ МЕСТО ИСТОЧНИКА ОСТАЁТСЯ ВИДНЫМ. У таба взятая карточка
-// сворачивается: он меряет место по строчным координатам ряда, и место
-// источника обязано закрыться перед поиском цели. У ячейки модель меняется
-// только при броске, поэтому источник остаётся на месте и просто тускнеет —
-// ровно тот вид, который владельцу и понравился («визуально эффект больше
-// нравится у перетаскивания ячеек»).
-let cellMoveDrag = null;
-let cellMoveRaf = 0;
-
-function cellMoveChipEl() {
-  let chip = document.getElementById('cellMoveChip');
-  if (!chip) {
-    chip = document.createElement('div');
-    chip.id = 'cellMoveChip';
-    chip.className = 'drag-chip';
-    chip.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(chip);
-  }
-  return chip;
-}
-
-function fillCellMoveChip(chip, chord, hint) {
-  chip.innerHTML =
-    `<strong>${escapeHtml(chord || '')}</strong>` +
-    `<span class="drag-chip-hint">${escapeHtml(hint || '')}</span>`;
-}
-
-// Позиция ячейки по её DOM-обёртке. null — для всего, что в жесте ячеек не
-// участвует: таб-ячеек (у них свой адаптер), таб-квадратов, пустых адресов.
+// ── Полезный груз «аккорд»: что считается аккордом и как едет длина ──────
+// Позиция ячейки по её DOM-обёртке. null — для всего, что в переносе не
+// участвует как аккорд: таб-ячеек (у них свой груз), таб-квадратов, пустых
+// адресов.
 function cellMoveResolve(pos) {
   if (!pos) return null;
   const secId = Number(pos.secId), sqId = Number(pos.sqId), ei = Number(pos.ei);
@@ -46509,14 +45666,9 @@ function cellMoveResolve(pos) {
   return { secId, sqId, ei, sec, sq, ev };
 }
 
-function cellMovePosFromCard(card) {
-  if (!card || !card.dataset) return null;
-  return cellMoveResolve({ secId: card.dataset.sec, sqId: card.dataset.square, ei: card.dataset.ei });
-}
-
 // Аккорд, который ячейка ПОКАЗЫВАЕТ (у активной дорожки он может жить не в
 // ev.chord, а в карте дорожки). По нему берём ярлык и решаем, можно ли ячейку
-// тащить: пустая ячейка — цель, но не источник.
+// тащить: пустая ячейка — цель, но не груз.
 function cellMoveDisplayedChord(A) {
   if (!A) return '';
   const shown = window.StruChordMixer
@@ -46550,61 +45702,695 @@ function cellMoveSyncOwnBeats(sq, sec) {
   sq.customBeats = Math.abs(sum - def) < 1e-6 ? null : roundSpan(sum);
 }
 
-// ОДНА операция записи: «аккорд переехал». Возвращает true, если модель
-// действительно изменилась.
-function moveChordCell(from, to) {
-  const A = cellMoveResolve(from);
-  if (!A) return false;
-  const dstSec = sections.find((s) => s && s.id === Number(to && to.secId));
-  const dstSq = dstSec && (dstSec.squares || []).find((q) => q && q.id === Number(to && to.sqId));
-  if (!dstSec || !dstSq || dstSq.type === 'tab' || !Array.isArray(dstSq.events)) return false;
-  const sameSq = A.sec === dstSec && A.sq === dstSq;
-  const requested = Math.max(0, Math.min(Number(to && to.index) || 0, dstSq.events.length));
-  // Бросок на своё же место (или сразу за собой) — не правка: истории и тоста
-  // не будет, как при возврате таба на место.
-  if (sameSq && (requested === A.ei || requested === A.ei + 1)) return false;
-
-  const srcSq = A.sq, srcSec = A.sec, ev = A.ev;
+// Груз переноса: что именно едет. Одна точка расшифровки на все виды — по ней
+// работают и взятие (ярлык), и бросок (запись).
+function dragItemOf(st, sec) {
+  if (!sec || !st) return null;
+  if (st.kind === 'row') {
+    const sq = (sec.squares || []).find((q) => q && q.id === st.sqId && q.type === 'tab');
+    if (!sq) return null;
+    return {
+      kind: 'tab-row', sq,
+      beats: Number(sq.beats) || getGridUnitsPerBar(sec.timeSig || globalTimeSig),
+      notes: JSON.parse(JSON.stringify(sq.notes || [])),
+    };
+  }
+  if (st.kind === 'cell') {
+    const sq = (sec.squares || []).find((q) => q && q.id === st.sqId);
+    const ev = sq && Array.isArray(sq.events) ? sq.events[st.ei] : null;
+    if (!isInlineTabEvent(ev)) return null;
+    return {
+      kind: 'tab-cell', sq, ev,
+      beats: Math.max(1 / 16, Number(ev.span) || 1),
+      notes: JSON.parse(JSON.stringify(ev.tabNotes || [])),
+    };
+  }
+  const A = cellMoveResolve({ secId: st.secId, sqId: st.sqId, ei: st.ei });
+  if (!A) return null;
   const chord = cellMoveDisplayedChord(A);
-  const chordAfter = cellMoveDisplayedChord(cellMoveResolve({ secId: dstSec.id, sqId: dstSq.id, ei: requested }));
-  const spanInDst = cellMoveSpanFor(ev, srcSec, dstSec);
-  const srcTs = srcSec.timeSig || globalTimeSig;
-  const restSpan = Math.max(1, roundSpan(getEventSpanInParentUnits(ev, srcTs)));
-  const before = window.StruChordTracks && typeof window.StruChordTracks.snapshotCellIdentities === 'function'
-    ? window.StruChordTracks.snapshotCellIdentities()
-    : null;
-  const keyBefore = globalKey;
-  let landed = false;
+  if (!chord) return null;   // пустая ячейка — цель, но не груз
+  return { kind: 'chord', sq: A.sq, ev: A.ev, chord, beats: Math.max(1 / 16, Number(A.ev.span) || 1) };
+}
 
-  songStore.dispatch('cell/move', () => {
-    const at = srcSq.events.indexOf(ev);
-    if (at < 0) return;
-    srcSq.events.splice(at, 1);
-    // Такт-источник не схлопывается: пустое место закрывается паузой той же
-    // длины, поэтому сумма долей такта прежняя и сетка не переезжает.
-    if (!srcSq.events.length) srcSq.events.push({ chord: '', span: restSpan, timeSig: null });
-    // Длина едет с аккордом: сначала записываем пересчитанную (для приёмника),
-    // потом вставляем.
-    ev.span = spanInDst;
-    let index = requested;
-    if (sameSq && index > at) index -= 1;
-    index = Math.max(0, Math.min(index, dstSq.events.length));
-    dstSq.events.splice(index, 0, ev);
-    cellMoveSyncOwnBeats(srcSq, srcSec);
-    if (!sameSq) cellMoveSyncOwnBeats(dstSq, dstSec);
-    // Ритм-рулоны привязаны к номеру ячейки: после сдвига окна пересобираем.
-    if (typeof regridSquareRollsToFit === 'function') {
-      try { regridSquareRollsToFit(srcSec, srcSq); } catch (_) { /* не валим */ }
-      if (!sameSq) { try { regridSquareRollsToFit(dstSec, dstSq); } catch (_) { /* не валим */ } }
+// Снять таб-ячейку из ряда: её время возвращается соседу, ряд не «худеет»
+// зря. Тот же приём, что в редакторе таб-вставки при переносе из ячейки.
+function tabDetachInlineCell(sec, sq, ei) {
+  if (!sec || !sq || !Array.isArray(sq.events)) return;
+  const ev = sq.events[ei];
+  if (!ev) return;
+  const oldSpan = Number(ev.span) || 1;
+  if (sq.events.length <= 1) {
+    sq.events[0] = { chord: '', span: oldSpan, timeSig: null };
+    return;
+  }
+  const giveIdx = ei > 0 ? ei - 1 : 1;
+  const give = sq.events[giveIdx];
+  if (give) give.span = Math.round(((Number(give.span) || 0) + oldSpan) * 1e6) / 1e6;
+  sq.events.splice(ei, 1);
+}
+
+// ── Поиск цели (общий) ────────────────────────────────────────────────────
+// Раскладка секций в координатах окна. Кэш не используем: раскладка меняется
+// на каждом шаге жеста (открытое пустое место двигает соседей), и устаревшие
+// координаты уводили цель.
+function dragLayout(st) {
+  st.lists = [...document.querySelectorAll('.section-card')].map((card) => {
+    const list = card.querySelector('.squares-list');
+    const cr = card.getBoundingClientRect();
+    // Пустая секция: квадратов нет вовсе. Список может быть и схлопнут в
+    // ноль, и раздут открытым зазором — в обоих случаях целью считаем саму
+    // карточку. Иначе груз нельзя было бросить в секцию, где не осталось ни
+    // одного квадрата.
+    const empty = !list || !list.querySelector(':scope > .square');
+    let lr = list ? list.getBoundingClientRect() : cr;
+    if (empty) {
+      const padX = 8, padY = 6;
+      lr = { left: cr.left + padX, right: cr.right - padX, top: cr.top + padY, bottom: cr.bottom - padY,
+        width: Math.max(1, cr.width - padX * 2), height: Math.max(1, cr.height - padY * 2),
+        x: cr.left + padX, y: cr.top + padY };
     }
-    // Данные дорожек — по тождеству объектов: ключи пересчитает снимок.
-    if (before && window.StruChordTracks && typeof window.StruChordTracks.reconcileCellIdentities === 'function') {
-      window.StruChordTracks.reconcileCellIdentities(before);
+    return { card, list, cr, lr, empty, secId: parseInt(card.dataset.id, 10) };
+  }).filter((x) => x.list && x.lr);
+  st.rectsDirty = false;
+  return st.lists;
+}
+
+// Куда именно попадёт груз, если бросить между ячейками этого ряда.
+// Возвращает индекс события, ПЕРЕД которым нужно вставить.
+function dragInlineInsertIndex(rowEl, x) {
+  if (!rowEl || rowEl.classList.contains('square--tab')) return null;
+  const inner = rowEl.querySelector('.square-inner');
+  if (!inner) return null;
+  const wraps = [...inner.querySelectorAll(':scope > .chord-wrapper')]
+    .filter((el) => el.getClientRects().length > 0);
+  if (!wraps.length) return null;
+  for (const el of wraps) {
+    const r = el.getBoundingClientRect();
+    if (x < r.left + r.width / 2) {
+      const ei = Number.parseInt(el.dataset.ei, 10);
+      return { inner, rowEl, x: r.left, ei: Number.isFinite(ei) ? ei : 0 };
     }
-    // Запомненный хват привязан к (аккорд, место): старое место его теряет,
-    // у нового он тоже не в тему — форма самой ячейки при этом уехала с ней.
-    dropPreferredFingeringsAt(srcSec.id, srcSq.id, at);
-    dropPreferredFingeringsAt(dstSec.id, dstSq.id, index);
+  }
+  const last = wraps[wraps.length - 1];
+  const r = last.getBoundingClientRect();
+  const ei = Number.parseInt(last.dataset.ei, 10);
+  return { inner, rowEl, x: r.right, ei: (Number.isFinite(ei) ? ei + 1 : wraps.length) };
+}
+
+// Прямое попадание: под курсором ячейка ряда. Так бросок в узкую ячейку не
+// зависит от допусков и от того, где стоит открытое пустое место. У самой
+// кромки ряда не срабатывает — там честнее предложить отдельный такт.
+function dragHitTestAt(st, x, y) {
+  if (typeof document.elementFromPoint !== 'function') return null;
+  let el = null;
+  try { el = document.elementFromPoint(x, y); } catch (_) { return null; }
+  if (!el || !el.closest) return null;
+  if (el.closest('#dragChip, #dragCellGap, .drag-drop-gap, #fingering-tooltip, #preview-tooltip, #chordWheelModal')) return null;
+  const card = el.closest('.chord-wrapper[data-ei]');
+  if (!card || card === st.card) return null;
+  if (card.classList.contains('chord-wrapper--tab') || card.closest('.square--tab')) return null;
+  if (card.classList.contains('is-drag-source')) return null;
+  const sqEl = card.closest('.square');
+  const inner = sqEl && sqEl.querySelector('.square-inner');
+  if (!sqEl || !inner) return null;
+  const rr = sqEl.getBoundingClientRect();
+  if (y < rr.top + DRAG_ROW_EDGE_PX || y > rr.bottom - DRAG_ROW_EDGE_PX) return null;
+  const r = card.getBoundingClientRect();
+  const after = x > r.left + r.width * 0.5;
+  const ei = Number.parseInt(card.dataset.ei, 10);
+  const secId = parseInt(sqEl.dataset.sec, 10);
+  const sqId = parseInt(sqEl.dataset.square, 10);
+  if (!Number.isFinite(ei) || !Number.isFinite(secId) || !Number.isFinite(sqId)) return null;
+  const secCard = sqEl.closest('.section-card');
+  const list = sqEl.parentElement;
+  if (!secCard || !list) return null;
+  return {
+    card: secCard, list, mode: 'cell', secId,
+    inline: { inner, rowEl: sqEl, x: after ? r.right : r.left, ei: ei + (after ? 1 : 0) },
+  };
+}
+
+// Цель под курсором. Геометрию считаем так, будто открытого пустого места нет:
+// оно двигает соседей, и без этой поправки цель «прыгала» сама под курсором
+// (замер 0.696: ряд уезжал вниз на 178 px).
+function dragTargetAt(st, x, y) {
+  const direct = dragHitTestAt(st, x, y);
+  if (direct) return direct;
+  const lists = dragLayout(st);
+  const gapEl = st.gap && st.gap.parentElement ? st.gap : null;
+  const gapRect = gapEl ? gapEl.getBoundingClientRect() : null;
+  const gapH = gapRect ? gapRect.height : 0;
+  const belowGap = (el) => !!gapEl && !!(gapEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const yLog = gapH > 0 && y >= gapRect.bottom ? y - gapH : y;
+  let best = null;
+  for (const L of lists) {
+    const shift = gapH > 0 && belowGap(L.card) ? gapH : 0;
+    const crTop = L.cr.top - shift, crBottom = L.cr.bottom - shift;
+    const lrTop = L.lr.top - shift;
+    let lrBottom = L.lr.bottom - shift;
+    // Зазор стоит ВНУТРИ этого списка — в раскладке «без зазора» список
+    // короче на его высоту. Без поправки карточка с открытым зазором всегда
+    // оказывалась «ближе всех», и курсор у верха ПУСТОЙ секции под ней
+    // выбирал предыдущую.
+    if (gapH > 0 && !shift && !L.empty && gapEl && L.list.contains(gapEl)) lrBottom -= gapH;
+    const inside = x >= L.cr.left - 24 && x <= L.cr.right + 24 && yLog >= crTop - 20 && yLog <= crBottom + 20;
+    const dx = Math.max(L.lr.left - x, 0, x - L.lr.right);
+    const dy = Math.max(lrTop - yLog, 0, yLog - lrBottom);
+    const dist = Math.hypot(dx, dy);
+    if (!inside && dist > 90) continue;
+    if (!best || dist < best.dist) best = Object.assign({}, L, { dist });
+  }
+  if (!best) return null;
+  const rows = [];
+  for (const el of best.list.querySelectorAll(':scope > .square')) {
+    if (el.getClientRects().length === 0) continue;
+    const r = el.getBoundingClientRect();
+    const shift = gapH > 0 && belowGap(el) ? gapH : 0;
+    rows.push({ el, r, top: r.top - shift, bottom: r.bottom - shift });
+  }
+  // 1) Внутрь ряда, между ячейками: у самого края ряда — не считаем, там
+  //    честнее предложить отдельный такт.
+  for (const row of rows) {
+    if (row.el.classList.contains('square--tab')) continue;
+    if (yLog < row.top + DRAG_ROW_EDGE_PX || yLog > row.bottom - DRAG_ROW_EDGE_PX) continue;
+    if (x < row.r.left - 12 || x > row.r.right + 12) continue;
+    const inline = dragInlineInsertIndex(row.el, x);
+    if (inline) return Object.assign({}, best, { mode: 'cell', inline });
+  }
+  // 2) Отдельным тактом — пустое место во всю ширину.
+  let beforeEl = null;
+  for (const row of rows) {
+    if (yLog < row.top + (row.bottom - row.top) / 2) { beforeEl = row.el; break; }
+  }
+  return Object.assign({}, best, { mode: 'row', beforeEl });
+}
+
+// Точное место броска берём по уже показанной метке: что человек видит, то и
+// получит.
+function dragDropTarget(st) {
+  if (st.cellTarget) {
+    const t = st.cellTarget;
+    let ei = t.ei;
+    if (st.kind !== 'row' && st.secId === t.secId && st.sqId === t.sqId && st.ei < ei) ei -= 1;
+    return { kind: 'cell', secId: t.secId, sqId: t.sqId, ei };
+  }
+  if (!st.gap || !st.gap.parentElement) return null;
+  const list = st.gap.parentElement;
+  const card = list.closest('.section-card');
+  if (!card) return null;
+  const secId = parseInt(card.dataset.id, 10);
+  if (!Number.isFinite(secId)) return null;
+  // Идём по ДЕТЯМ списка: зазор сам не .square, и выборка только квадратов
+  // «не замечала» его — место броска уезжало в конец.
+  const beforeIds = [];
+  for (const el of list.children) {
+    if (el === st.gap) break;
+    if (el.classList && el.classList.contains('square')) beforeIds.push(parseInt(el.dataset.square, 10));
+  }
+  const sec = sections.find((s) => s.id === secId);
+  if (!sec) return null;
+  // Груз-строку считаем «уже снятой»; у груза-ячейки квадрат-хозяин остаётся
+  // на месте, поэтому его id не выкидываем.
+  const without = sec.squares.map((q) => q && q.id)
+    .filter((id) => st.kind !== 'row' || id !== st.sqId);
+  let index = 0;
+  for (const id of beforeIds) {
+    if (without.indexOf(id) >= 0) index++;
+  }
+  return { kind: 'row', secId, index };
+}
+
+function dragClearCellLine(st) {
+  if (st.cellGap) { st.cellGap.style.display = 'none'; }
+  if (st.cellRow && st.cellRow !== st.gapRow) st.cellRow.classList.remove('is-drag-cell-target');
+  st.cellRow = null;
+  st.cellTarget = null;
+}
+
+function dragClearRowGap(st) {
+  if (st.gap) { st.gap.remove(); st.gap = null; }
+  if (st.gapRow) { st.gapRow.classList.remove('is-drag-cell-target'); st.gapRow = null; }
+}
+
+function dragPlaceCellLine(st, target) {
+  dragClearRowGap(st);
+  const line = st.cellGap || (st.cellGap = dragCellGapEl());
+  if (st.cellRow && st.cellRow !== target.inline.rowEl) st.cellRow.classList.remove('is-drag-cell-target');
+  st.cellRow = target.inline.rowEl;
+  st.cellRow.classList.add('is-drag-cell-target');
+  st.cellTarget = {
+    secId: target.secId,
+    sqId: parseInt(target.inline.rowEl.dataset.square, 10),
+    ei: target.inline.ei,
+  };
+  const innerRect = target.inline.inner.getBoundingClientRect();
+  line.style.display = 'block';
+  line.style.left = Math.round(target.inline.x) + 'px';
+  line.style.top = Math.round(innerRect.top) + 'px';
+  line.style.height = Math.round(innerRect.height) + 'px';
+}
+
+// 0.699: высота открытого места должна совпадать с тем, что получится после
+// броска, иначе в момент отпускания всё, что ниже, прыгает (замер: 155 → 174).
+// Для таба-ячейки место меряем пробным образцом той же разметки; для аккорда —
+// клоном ряда с одной только нашей ячейкой.
+function dragRowBeatsForProbe(st, sec) {
+  const srcSec = sections.find((s) => s.id === st.secId);
+  if (!srcSec || !sec) return null;
+  if (st.kind !== 'cell') return null;
+  const sq = srcSec.squares.find((q) => q && q.id === st.sqId);
+  const ev = sq && Array.isArray(sq.events) ? sq.events[st.ei] : null;
+  let beats = Math.max(1 / 16, Number(ev && ev.span) || 1);
+  const srcTs = srcSec.timeSig || globalTimeSig;
+  const dstTs = sec.timeSig || globalTimeSig;
+  if (srcTs !== dstTs && typeof tabInsertConvertMeter === 'function') {
+    const conv = tabInsertConvertMeter({ beats, notes: [] }, srcTs, dstTs);
+    if (conv) beats = conv.beats;
+  }
+  const barUnits = getGridUnitsPerBar(dstTs);
+  return Math.max(barUnits, Math.ceil(beats / barUnits - 1e-6) * barUnits);
+}
+
+function dragGapHeight(st, list) {
+  const base = Math.round(st.cardH) || 64;
+  if (!st || st.kind === 'row' || !list) return base;
+  const listW = Math.round(list.getBoundingClientRect().width);
+  if (!(listW > 0)) return base;
+
+  // Аккорд: будущий такт — это ряд с одной ячейкой. Собираем его клоном
+  // настоящего ряда (только наша ячейка, без кнопок и ручек) и меряем вне
+  // экрана: у аккордовой ячейки своя высота, и «на глазок» тут не годится.
+  if (st.kind === 'chord') {
+    const key = 'chord:' + listW;
+    if (st.rowProbe && st.rowProbe.key === key) return st.rowProbe.h;
+    const rowEl = st.rowEl && st.rowEl.isConnected ? st.rowEl : null;
+    if (!rowEl || !st.card) return base;
+    const probe = rowEl.cloneNode(true);
+    probe.removeAttribute('data-square');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none;width:' + listW + 'px;';
+    const ei = String(st.ei);
+    probe.querySelectorAll('.square-inner > .chord-wrapper').forEach((el) => {
+      if (el.dataset.ei !== ei) el.remove();
+    });
+    probe.querySelectorAll('.square-actions-row, button, .square-resize-handle, .resize-handle, .chord-btn')
+      .forEach((el) => el.remove());
+    probe.querySelectorAll('[onclick]').forEach((el) => el.removeAttribute('onclick'));
+    probe.querySelectorAll('.is-drag-source, .is-drag-pressed').forEach((el) => el.classList.remove('is-drag-source', 'is-drag-pressed'));
+    const inner = probe.querySelector('.square-inner');
+    if (!inner) return base;
+    inner.style.gridTemplateColumns = 'repeat(1, minmax(0, 1fr))';
+    inner.querySelectorAll('.chord-wrapper').forEach((el) => { el.style.gridColumn = ''; });
+    document.body.appendChild(probe);
+    const h = Math.round(probe.getBoundingClientRect().height);
+    probe.remove();
+    st.rowProbe = { key, h: h > 0 ? h : base };
+    return st.rowProbe.h;
+  }
+
+  const card = list.closest ? list.closest('.section-card') : null;
+  const secId = card ? parseInt(card.dataset.id, 10) : NaN;
+  const sec = Number.isFinite(secId) ? sections.find((s) => s.id === secId) : null;
+  let pct = 100;
+  if (sec) {
+    const rowBeats = dragRowBeatsForProbe(st, sec);
+    if (rowBeats != null) {
+      const ts = sec.timeSig || globalTimeSig;
+      const fakeSq = { type: 'tab', beats: rowBeats, events: [], customBeats: null };
+      const maxBeats = typeof getSectionMaxVisualBeats === 'function' ? getSectionMaxVisualBeats(sec) : 0;
+      if (maxBeats > 0) pct = getSquareDisplayWidthPercent(fakeSq, ts, maxBeats);
+      // Новая строка может оказаться длиннее всех: тогда она займёт весь ряд.
+      if (!(pct > 0)) pct = 100;
+      pct = Math.max(10, Math.min(100, pct));
+    }
+  }
+  const key = listW + ':' + Math.round(pct * 10) / 10;
+  if (st.rowProbe && st.rowProbe.key === key) return st.rowProbe.h;
+  const tsForProbe = sec ? (sec.timeSig || globalTimeSig) : globalTimeSig;
+  // Образец собираем ТОЙ ЖЕ функцией разметки, что рисует настоящую строку:
+  // у ячейки стан внутри карточки ниже (замер: 102 против 110 px), и клон
+  // ячейки давал высоту на 4 px меньше настоящей.
+  let probeHtml = '';
+  if (sec && typeof renderTabInsertHtml === 'function') {
+    try {
+      probeHtml = renderTabInsertHtml(sec, {
+        id: '__dragGapProbe',
+        type: 'tab',
+        repeat: 1,
+        beats: (dragRowBeatsForProbe(st, sec) || getGridUnitsPerBar(tsForProbe)),
+        notes: Array.isArray(st.notes) ? st.notes : [],
+        events: [],
+        customBeats: null,
+      }, tsForProbe);
+    } catch (e) {
+      probeHtml = '';
+    }
+  }
+  const cellInsert = st.card ? st.card.querySelector('.tab-insert--cell') : null;
+  if (!probeHtml && !cellInsert) return base;
+  const probe = document.createElement('div');
+  probe.className = 'square square--tab';
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none;width:' + listW + 'px;';
+  const inner = document.createElement('div');
+  inner.className = 'square-inner';
+  inner.style.cssText = 'grid-template-columns:repeat(1,minmax(0,1fr));width:' + pct + '%;';
+  if (probeHtml) {
+    inner.innerHTML = probeHtml;
+    inner.querySelectorAll('[onclick]').forEach((el) => el.removeAttribute('onclick'));
+    inner.querySelectorAll('[data-tab-thumb]').forEach((el) => {
+      el.removeAttribute('data-tab-thumb');
+      el.removeAttribute('data-tab-out-fret');
+    });
+  } else {
+    const copy = cellInsert.cloneNode(true);
+    copy.classList.remove('tab-insert--cell', 'is-drag-pressed', 'is-drag-source', 'is-tab-drag-taken', 'playback-active');
+    copy.querySelectorAll('[data-tab-thumb]').forEach((el) => {
+      el.removeAttribute('data-tab-thumb');
+      el.removeAttribute('data-tab-out-fret');
+    });
+    inner.appendChild(copy);
+  }
+  probe.appendChild(inner);
+  document.body.appendChild(probe);
+  const h = Math.round(probe.getBoundingClientRect().height);
+  probe.remove();
+  st.rowProbe = { key, h: h > 0 ? h : base };
+  return st.rowProbe.h;
+}
+
+function dragPlaceGap(st, target) {
+  if (!target) {
+    dragClearRowGap(st);
+    dragClearCellLine(st);
+    dragClearHighlights();
+    return;
+  }
+  dragClearCellLine(st);
+  if (st.gapRow && st.gapRow !== target.card) st.gapRow.classList.remove('is-drag-drop-target');
+  target.card.classList.add('is-drag-drop-target');
+  st.gapRow = target.card;
+  if (!st.gap) {
+    st.gap = document.createElement('div');
+    st.gap.className = 'drag-drop-gap';
+    st.gap.style.height = '0px';
+  }
+  const sameSpot = st.gap.parentElement === target.list &&
+    (st.gap.nextElementSibling || null) === (target.beforeEl || null);
+  if (!sameSpot) {
+    if (target.beforeEl) target.list.insertBefore(st.gap, target.beforeEl);
+    else target.list.appendChild(st.gap);
+  }
+  const h = dragGapHeight(st, target.list) + 'px';
+  if (st.gap.style.height !== h) {
+    requestAnimationFrame(() => {
+      if (dragMove !== st || !st.gap) return;
+      st.gap.style.height = h;
+      st.gap.classList.add('is-open');
+    });
+  } else {
+    st.gap.classList.add('is-open');
+  }
+}
+
+// Подсказка аккорда: что произойдёт, если отпустить здесь.
+function dragChordHint(st, target) {
+  if (!target) return 'мимо — вернётся на место';
+  if (target.mode === 'row') return 'в отдельный такт';
+  const inline = target.inline;
+  if (!inline) return 'в этот такт';
+  const sqId = parseInt(inline.rowEl.dataset.square, 10);
+  const ei = st.cellTarget ? st.cellTarget.ei : inline.ei;
+  const next = cellMoveDisplayedChord(cellMoveResolve({ secId: target.secId, sqId, ei }));
+  const prev = cellMoveDisplayedChord(cellMoveResolve({ secId: target.secId, sqId, ei: ei - 1 }));
+  if (next) return 'перед «' + next + '»';
+  if (prev) return 'за «' + prev + '»';
+  return 'в этот такт';
+}
+
+// Показать цель: линия между ячейками или пустое место строкой — и обновить
+// подпись ярлыка. Одна точка на все виды груза.
+function dragPaintTarget(st) {
+  const target = dragTargetAt(st, st.lastX, st.lastY);
+  st.target = target || null;
+  if (target && target.mode === 'cell') {
+    document.querySelectorAll('.section-card.is-drag-drop-target')
+      .forEach((el) => { if (el !== target.card) el.classList.remove('is-drag-drop-target'); });
+    target.card.classList.add('is-drag-drop-target');
+    dragPlaceCellLine(st, target);
+  } else {
+    dragPlaceGap(st, target);
+  }
+  st.chip.classList.toggle('is-outside', !target);
+  if (st.kind === 'chord') fillDragChip(st.chip, st.kind, { chord: st.chord, hint: dragChordHint(st, target) });
+}
+
+// Источник ОСТАЁТСЯ на месте и тускнеет (0.891 для таба, 0.888 для ячейки):
+// ни высота, ни сетка ряда не меняются, поэтому и координаты цели считаются по
+// неизменной раскладке, и страница не прыгает.
+function dragTakeSource(st) {
+  const src = dragSourceEl(st);
+  if (!src) return;
+  src.classList.add('is-drag-source');
+}
+
+// Уборка за старым рендером: до 0.891 источник таба схлопывался, и на
+// странице, открытой до обновления кода, могла остаться распорка высоты.
+function dragUnlockPageHeight(st) {
+  const sp = st.pageSpacer || document.querySelector('.tab-drag-page-spacer');
+  if (sp && sp.parentElement) sp.remove();
+  st.pageSpacer = null;
+}
+
+function dragSourceEl(st) {
+  if (st.srcEl && st.srcEl.isConnected) return st.srcEl;
+  const sel = st.kind === 'row'
+    ? '.square--tab[data-square="' + st.sqId + '"]'
+    : '.chord-wrapper[data-square="' + st.sqId + '"][data-ei="' + st.ei + '"]';
+  st.srcEl = document.querySelector(sel);
+  return st.srcEl;
+}
+
+function dragRestoreSource(st) {
+  dragUnlockPageHeight(st);
+  st.cellTakenInner = null;
+  st.cellTakenTpl = null;
+  const els = [st.srcEl, st.card].filter(Boolean);
+  for (const el of els) {
+    el.classList.remove('is-drag-source', 'is-drag-pressed', 'is-tab-drag-taken', 'is-tab-drag-source', 'is-cell-move-source');
+    el.style.height = '';
+    el.style.minHeight = '';
+    el.style.marginTop = '';
+    el.style.marginBottom = '';
+    delete el.dataset.tabDragH;
+    const rowEl = el.closest('.square');
+    if (rowEl) rowEl.classList.remove('is-tab-cell-source-taken');
+  }
+}
+
+function dragFollowRaf() {
+  const st = dragMove;
+  if (!st || st.phase !== 'active') { dragRaf = 0; return; }
+  dragFollowTo(st);
+  dragRaf = requestAnimationFrame(dragFollowRaf);
+}
+
+function beginDrag(pending) {
+  if (!pending || pending.phase !== 'pending') return;
+  clearTimeout(pending.pressTimer); pending.pressTimer = 0;
+  clearTimeout(pending.holdTimer); pending.holdTimer = 0;
+  const sec = sections.find((s) => s.id === pending.secId);
+  const item = sec ? dragItemOf(pending, sec) : null;
+  if (!item) { dragMove = null; pending.card.classList.remove('is-drag-pressed'); return; }
+  // Наведение «забыто»: после жеста мышью в прежней ячейке его не будет.
+  currentTooltipWrapper = null;
+  const rect = pending.card.getBoundingClientRect();
+  const rowEl = pending.card.closest('.square');
+  const rowRect = rowEl ? rowEl.getBoundingClientRect() : rect;
+  const chip = dragChipEl();
+  fillDragChip(chip, pending.kind, { chord: item.chord, beats: item.beats, notes: item.notes,
+    ts: sec.timeSig || globalTimeSig, hint: pending.kind === 'chord' ? 'перетащи в другой такт' : '' });
+  chip.style.display = 'flex';
+  chip.style.transition = 'none';
+  chip.style.opacity = '0';
+  const chipW = chip.offsetWidth || (pending.kind === 'chord' ? 140 : 200);
+  const chipH = chip.offsetHeight || (pending.kind === 'chord' ? 52 : 74);
+  const st = {
+    phase: 'active',
+    kind: pending.kind,
+    secId: pending.secId, sqId: pending.sqId, ei: pending.kind === 'row' ? null : pending.ei,
+    sec, card: pending.card, srcEl: pending.card, rowEl,
+    chord: item.chord || '', beats: item.beats, notes: item.notes || [],
+    pointerId: pending.pointerId, touch: pending.touch,
+    chip, chipW, chipH,
+    dx: Math.max(16, Math.min(pending.startX - rect.left, chipW - 16)),
+    dy: Math.max(16, Math.min(pending.startY - rect.top, chipH - 16)),
+    curX: pending.startX, curY: pending.startY,
+    tgtX: pending.startX, tgtY: pending.startY,
+    lastX: pending.startX, lastY: pending.startY,
+    cardH: rect.height || 64, rowH: rowRect.height || 0,
+    gap: null, gapRow: null, cellGap: null, cellRow: null, cellTarget: null, target: null,
+    rectsDirty: true, lists: null, autoScroll: 0, autoRaf: 0,
+    pageSpacer: null, landedId: null,
+  };
+  st.curX = st.tgtX = pending.startX - st.dx;
+  st.curY = st.tgtY = pending.startY - st.dy;
+  chip.style.left = st.curX + 'px';
+  chip.style.top = st.curY + 'px';
+  chip.classList.remove('is-outside');
+  void chip.offsetWidth;
+  chip.style.transition = 'opacity 150ms ease';
+  chip.style.opacity = '1';
+  pending.card.classList.remove('is-drag-pressed');
+  document.body.classList.add('is-drag-moving');
+  hideFingeringTooltip();
+  hideFingeringTooltip(true);
+  dragMove = st;
+  dragSourceEl(st);
+  dragTakeSource(st);
+  if (!dragRaf) dragRaf = requestAnimationFrame(dragFollowRaf);
+  st.rectsDirty = true;
+  // Цель пока не ищем: иначе пустое место открылось бы прямо на старом месте
+  // груза, и казалось бы, что он никуда не делся.
+  dragSuppressClick();
+}
+
+// Подсветка ставится на разных шагах жеста (сначала ячейка, потом пустое
+// место, потом «мимо») — поэтому снимаем её со ВСЕХ карточек сразу.
+function dragClearHighlights() {
+  document.querySelectorAll('.section-card.is-drag-drop-target')
+    .forEach((el) => el.classList.remove('is-drag-drop-target'));
+  document.querySelectorAll('.square.is-drag-cell-target')
+    .forEach((el) => el.classList.remove('is-drag-cell-target'));
+}
+
+function dragClearVisuals(st) {
+  if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
+  if (st.autoRaf) { cancelAnimationFrame(st.autoRaf); st.autoRaf = 0; }
+  st.autoScroll = 0;
+  dragClearRowGap(st);
+  dragClearCellLine(st);
+  if (st.cellGap) st.cellGap.style.display = 'none';
+  dragRestoreSource(st);
+  if (st.srcEl) st.srcEl.classList.remove('is-drag-pressed', 'is-drag-source');
+  st.card.classList.remove('is-drag-pressed', 'is-drag-source');
+  dragClearHighlights();
+  st.gapRow = null;
+  st.cellRow = null;
+  document.body.classList.remove('is-drag-moving');
+}
+
+// Бросок на то же место: ни правки, ни новой записи истории.
+function dragSameRowOrder(st, drop) {
+  if (st.kind !== 'row' || drop.secId !== st.secId) return false;
+  const sec = sections.find((s) => s.id === drop.secId);
+  if (!sec) return false;
+  const ids = sec.squares.map((q) => q && q.id);
+  const without = ids.filter((id) => id !== st.sqId);
+  const nextIds = without.slice();
+  nextIds.splice(Math.max(0, Math.min(drop.index, without.length)), 0, st.sqId);
+  return nextIds.join(',') === ids.join(',');
+}
+
+function dragDropSame(st, drop) {
+  if (!drop) return true;
+  if (drop.kind === 'cell') {
+    if (drop.secId !== st.secId || drop.sqId !== st.sqId) return false;
+    if (st.kind === 'row') return false;
+    return drop.ei === st.ei;
+  }
+  return dragSameRowOrder(st, drop);
+}
+
+// Подпись после броска: говорит, что получилось на самом деле.
+function dragToastText(st, item, drop, chordAfter) {
+  if (item.kind === 'chord') {
+    if (drop.kind === 'row') return '«' + item.chord + '» вынесен в отдельный такт';
+    return chordAfter
+      ? '«' + item.chord + '» встал перед «' + chordAfter + '»'
+      : '«' + item.chord + '» переехал на новое место';
+  }
+  if (drop.kind === 'cell') {
+    const sameRow = st.kind === 'cell' && drop.secId === st.secId && drop.sqId === st.sqId;
+    return sameRow ? 'Таб-ячейка переставлена' : 'Таб-вставка стала ячейкой ряда';
+  }
+  return 'Таб-вставка перемещена';
+}
+
+// ── Запись (одна на все виды груза) ──────────────────────────────────────
+// drop.kind 'cell' — груз встаёт ячейкой ряда (перед drop.ei);
+// drop.kind 'row'  — груз становится отдельным тактом на месте drop.index.
+// Одна команда `drag/move`, одна запись истории.
+function dragMoveCommit(st, drop) {
+  const srcSec = sections.find((s) => s && s.id === st.secId);
+  if (!srcSec || !drop) return false;
+  const dstSec = drop.secId === st.secId ? srcSec : sections.find((s) => s && s.id === drop.secId);
+  if (!dstSec) return false;
+  const srcTs = srcSec.timeSig || globalTimeSig;
+  const dstTs = dstSec.timeSig || globalTimeSig;
+  const item = dragItemOf(st, srcSec);
+  if (!item) return false;
+  const isChord = item.kind === 'chord';
+
+  // Длина груза в единицах приёмника.
+  let beats = item.beats;
+  let notes = item.notes || [];
+  if (!isChord && srcTs !== dstTs) {
+    const conv = tabInsertConvertMeter({ beats, notes }, srcTs, dstTs);
+    if (!conv) {
+      showToast('Нельзя перенести: таб не помещается в размер этой секции');
+      return false;
+    }
+    beats = conv.beats;
+    notes = conv.notes;
+  }
+  const barUnits = getGridUnitsPerBar(dstTs);
+  const rowBeats = isChord ? null : Math.max(barUnits, Math.ceil(beats / barUnits - 1e-6) * barUnits);
+  const cellBeats = Math.max(1 / 16, Math.round(beats * 1e6) / 1e6);
+  // Пауза на месте аккорда: длина в единицах размера такта-источника.
+  const restSpan = item.ev ? Math.max(1, roundSpan(getEventSpanInParentUnits(item.ev, srcTs))) : 1;
+  // Данные дорожек переезжают по тождеству объектов: снимок делается в самом
+  // хранилище — команда `drag/move` объявлена структурной (см. songStore),
+  // поэтому reconcileCellIdentities вызывается ровно один раз, после правки.
+  const keyBefore = globalKey;
+  // «Перед кем встанет» запоминаем ДО правки: после вставки на этом индексе
+  // стоит уже сам груз.
+  const chordAfter = isChord && drop.kind === 'cell'
+    ? cellMoveDisplayedChord(cellMoveResolve({ secId: dstSec.id, sqId: drop.sqId, ei: drop.ei }))
+    : '';
+  let landed = false;
+  let squaresChanged = !isChord;       // таб всегда меняет набор строк/квадратов
+  let srcSqAfter = null, dstSqAfter = null, srcAt = -1, dstAt = -1;
+
+  const takeSource = () => {
+    if (item.kind === 'tab-row') {
+      srcSec.squares = srcSec.squares.filter((q) => q && q.id !== st.sqId);
+      squaresChanged = true;
+      return;
+    }
+    if (item.kind === 'tab-cell') {
+      tabDetachInlineCell(srcSec, item.sq, st.ei);
+      return;
+    }
+    // Аккорд: место источника закрывается паузой той же длины, но только
+    // если такт остаётся пустым — иначе соседи просто съезжают.
+    srcAt = item.sq.events.indexOf(item.ev);
+    if (srcAt < 0) return;
+    item.sq.events.splice(srcAt, 1);
+    if (!item.sq.events.length) item.sq.events.push({ chord: '', span: restSpan, timeSig: null });
+  };
+
+  const afterChordMove = () => {
+    if (!isChord) return;
+    cellMoveSyncOwnBeats(item.sq, srcSec);
+    if (!squaresChanged) {
+      // Ритм-рулоны привязаны к номеру ячейки: после сдвига окна пересобираем.
+      if (typeof regridSquareRollsToFit === 'function') {
+        try { regridSquareRollsToFit(srcSec, item.sq); } catch (_) { /* не валим */ }
+      }
+    }
+    // Запомненный хват привязан к (аккорд, место): старое место его теряет.
+    dropPreferredFingeringsAt(srcSec.id, item.sq.id, srcAt);
     // Автоаккомпанемент разделов (notes-v1) выводится из аккордов —
     // пересчитываем внутри той же записи истории, чтобы отмена вернула и его.
     const secs = srcSec === dstSec ? [srcSec] : [srcSec, dstSec];
@@ -46614,194 +46400,234 @@ function moveChordCell(from, to) {
       });
     }
     // Автотональность — внутри записи: иначе её отложенный снимок стал бы
-    // вторым шагом истории (первый Ctrl+Z выглядел бы «ничего не произошло»).
+    // вторым шагом истории.
     if (keyMode === 'auto') refreshAutoDetectedKey();
-    landed = true;
-  }, { quiet: true, history: 'atomic' });
+  };
+
+  if (drop.kind === 'cell') {
+    const destSq = (dstSec.squares || []).find((q) => q && q.id === drop.sqId && q.type !== 'tab');
+    if (!destSq) return false;
+    const sameSq = st.secId === drop.secId && st.sqId === drop.sqId && st.kind !== 'row';
+    songStore.dispatch('drag/move', () => {
+      if (isChord) {
+        if (sameSq) {
+          // Перестановка внутри того же ряда — двигаем сам объект: длины
+          // соседей не меняются.
+          const [ev] = destSq.events.splice(st.ei, 1);
+          dstAt = Math.max(0, Math.min(drop.ei, destSq.events.length));
+          destSq.events.splice(dstAt, 0, ev);
+          srcSqAfter = destSq; dstSqAfter = destSq;
+        } else {
+          takeSource();
+          item.ev.span = cellMoveSpanFor(item.ev, srcSec, dstSec);
+          dstAt = Math.max(0, Math.min(drop.ei, destSq.events.length));
+          destSq.events.splice(dstAt, 0, item.ev);
+          cellMoveSyncOwnBeats(destSq, dstSec);
+          srcSqAfter = item.sq; dstSqAfter = destSq;
+        }
+        dropPreferredFingeringsAt(dstSec.id, destSq.id, dstAt);
+        afterChordMove();
+        st.landedId = destSq.id;
+        landed = true;
+        return;
+      }
+      if (st.kind === 'cell' && sameSq) {
+        const [ev] = destSq.events.splice(st.ei, 1);
+        dstAt = Math.max(0, Math.min(drop.ei, destSq.events.length));
+        destSq.events.splice(dstAt, 0, ev);
+      } else {
+        takeSource();
+        tabCommitInlineInsertion(destSq, 'before', drop.ei, cellBeats,
+          tabInsertCleanNotes(notes, cellBeats, dstTs), dstTs);
+        cellMoveSyncOwnBeats(srcSec === dstSec ? destSq : destSq, dstSec);
+      }
+      st.landedId = destSq.id;
+      landed = true;
+    }, { quiet: true, history: 'atomic' });
+  } else {
+    songStore.dispatch('drag/move', () => {
+      if (isChord) {
+        takeSource();
+        item.ev.span = cellMoveSpanFor(item.ev, srcSec, dstSec);
+        const square = { id: nextId++, repeat: 1, events: [item.ev], customBeats: null };
+        const at = Math.max(0, Math.min(drop.index, dstSec.squares.length));
+        dstSec.squares.splice(at, 0, square);
+        cellMoveSyncOwnBeats(square, dstSec);
+        squaresChanged = true;
+        dstSqAfter = square;
+        dropPreferredFingeringsAt(dstSec.id, square.id, 0);
+        afterChordMove();
+        st.landedId = square.id;
+        landed = true;
+        return;
+      }
+      // Таб: строка меняет только место (тот же квадрат), ячейка становится
+      // отдельной строкой.
+      const kept = st.kind === 'row' ? srcSec.squares.find((q) => q && q.id === st.sqId) : null;
+      takeSource();
+      let target = kept;
+      if (target) {
+        target.beats = rowBeats;
+        target.notes = tabInsertCleanNotes(notes, rowBeats, dstTs);
+      } else {
+        target = {
+          id: nextId++,
+          type: 'tab',
+          repeat: 1,
+          beats: rowBeats,
+          notes: tabInsertCleanNotes(notes, rowBeats, dstTs),
+          events: [],
+          customBeats: null,
+        };
+      }
+      const at = Math.max(0, Math.min(drop.index, dstSec.squares.length));
+      dstSec.squares.splice(at, 0, target);
+      st.landedId = target.id;
+      landed = true;
+    }, { quiet: true, history: 'atomic' });
+  }
 
   if (!landed) return false;
 
-  const keyChanged = globalKey !== keyBefore;
-  [srcSq, dstSq].forEach((sq, i) => {
-    const sec = i === 0 ? srcSec : dstSec;
-    if (i === 1 && sameSq) return;
-    if (!rerenderSquareInnerDom(sec, sq)) requestRender();
-  });
-  if (keyChanged) {
+  // Перерисовка: если груз-аккорд переехал ячейкой, хватает ряда; во всех
+  // остальных случаях меняется набор квадратов — перерисовываем секцию.
+  let full = false;
+  if (squaresChanged) {
+    if (!rerenderSectionSquaresDom(srcSec)) full = true;
+    if (dstSec !== srcSec && !rerenderSectionSquaresDom(dstSec)) full = true;
+  } else {
+    const pairs = [];
+    if (srcSqAfter) pairs.push({ sec: srcSec, sq: srcSqAfter });
+    if (dstSqAfter && dstSqAfter !== srcSqAfter) pairs.push({ sec: dstSec, sq: dstSqAfter });
+    pairs.forEach((p) => { if (!rerenderSquareInnerDom(p.sec, p.sq)) full = true; });
+  }
+  if (full) requestRender();
+  if (isChord && globalKey !== keyBefore) {
     if (typeof syncAllSectionHeadersDom === 'function') syncAllSectionHeadersDom();
     updateCellsDegrees();
   }
-  if (chord) {
-    showToast(chordAfter
-      ? `«${chord}» встал перед «${chordAfter}»`
-      : `«${chord}» переехал на новое место`);
-  }
+  if (typeof renderSongMap === 'function') renderSongMap();
+  showToast(dragToastText(st, item, drop, chordAfter));
   return true;
 }
 
-// Куда встанет аккорд, если отпустить здесь. Цель — ячейка ряда; сторона —
-// по той половине, куда смотрит курсор (перед/после). Мимо ячеек, на свою
-// ячейку, на таб-квадрат и на всплывающие подсказки — null.
-function cellMoveTargetAt(x, y, st) {
-  if (typeof document.elementFromPoint !== 'function') return null;
-  const el = document.elementFromPoint(x, y);
-  if (!el || !el.closest) return null;
-  if (el.closest('#fingering-tooltip, #preview-tooltip, #chordWheelModal, #cellMoveChip, #tabDragChip, #tabCellGap')) return null;
-  const cont = document.getElementById('sectionsContainer');
-  const card = el.closest('.chord-wrapper[data-ei]');
-  if (!card || !cont || !cont.contains(card)) return null;
-  if (card.classList.contains('chord-wrapper--tab') || card.closest('.square--tab')) return null;
-  if (st && card === st.card) return null;
-  const B = cellMovePosFromCard(card);
-  if (!B) return null;
-  const rect = card.getBoundingClientRect();
-  const after = x > rect.left + rect.width * 0.5;
-  return { secId: B.secId, sqId: B.sqId, index: B.ei + (after ? 1 : 0), card, after, chord: cellMoveDisplayedChord(B) };
-}
-
-function cellMoveClearTarget(st) {
-  if (!st) return;
-  if (st.targetCard) st.targetCard.classList.remove('is-cell-move-target', 'is-cell-move-before', 'is-cell-move-after');
-  st.targetCard = null;
-  st.target = null;
-}
-
-function cellMovePaintTarget(st) {
-  const tgt = cellMoveTargetAt(st.lastX, st.lastY, st);
-  if (!tgt && !st.targetCard) {
-    st.chip.classList.add('is-outside');
-    return;
-  }
-  if (tgt && st.targetCard === tgt.card && st.targetAfter === tgt.after) {
-    st.chip.classList.remove('is-outside');
-    return;
-  }
-  cellMoveClearTarget(st);
-  st.chip.classList.toggle('is-outside', !tgt);
-  if (!tgt) { st.targetAfter = null; return; }
-  st.targetCard = tgt.card;
-  st.targetAfter = tgt.after;
-  st.target = { secId: tgt.secId, sqId: tgt.sqId, index: tgt.index };
-  tgt.card.classList.add('is-cell-move-target');
-  tgt.card.classList.add(tgt.after ? 'is-cell-move-after' : 'is-cell-move-before');
-  fillCellMoveChip(st.chip, st.chord, tgt.chord ? (tgt.after ? `за «${tgt.chord}»` : `перед «${tgt.chord}»`) : 'в пустую ячейку');
-}
-
-function cellMoveFollow() {
-  const st = cellMoveDrag;
-  if (!st || st.phase !== 'active') { cellMoveRaf = 0; return; }
-  dragFollowTo(st);
-  cellMoveRaf = requestAnimationFrame(cellMoveFollow);
-}
-
-function beginCellMove(pending) {
-  const A = cellMovePosFromCard(pending.card);
-  const chord = cellMoveDisplayedChord(A);
-  if (!A || !chord) return null;
-  // Наведение «забыто»: после жеста мышью в прежней ячейке его не будет.
-  currentTooltipWrapper = null;
-  hideFingeringTooltip();
-  hideFingeringTooltip(true);
-  const chip = cellMoveChipEl();
-  fillCellMoveChip(chip, chord, 'перетащи в другой такт');
-  chip.style.display = 'flex';
-  chip.style.transition = 'none';
-  chip.style.opacity = '0';
-  chip.classList.remove('is-outside');
-  const chipW = chip.offsetWidth || 140;
-  const chipH = chip.offsetHeight || 52;
-  const rect = pending.card.getBoundingClientRect();
-  const st = {
-    phase: 'active',
-    kind: 'cell-move',
-    adapter: pending.adapter,
-    src: { secId: A.secId, sqId: A.sqId, ei: A.ei },
-    card: pending.card,
-    chord,
-    chip, chipW, chipH,
-    pointerId: pending.pointerId,
-    touch: pending.touch,
-    dx: Math.max(12, Math.min(pending.startX - rect.left, chipW - 12)),
-    dy: Math.max(12, Math.min(pending.startY - rect.top, chipH - 12)),
-    curX: pending.startX, curY: pending.startY,
-    tgtX: pending.startX, tgtY: pending.startY,
-    lastX: pending.startX, lastY: pending.startY,
-    target: null, targetCard: null, targetAfter: null,
-    autoScroll: 0, autoRaf: 0,
-  };
-  st.curX = st.tgtX = pending.startX - st.dx;
-  st.curY = st.tgtY = pending.startY - st.dy;
-  chip.style.left = st.curX + 'px';
-  chip.style.top = st.curY + 'px';
-  void chip.offsetWidth;
-  chip.style.transition = 'opacity 150ms ease';
-  chip.style.opacity = '1';
-  document.body.classList.add('is-cell-moving');
-  pending.card.classList.remove('is-cell-move-pressed');
-  pending.card.classList.add('is-cell-move-source');
-  cellMoveDrag = st;
+function dragEnd(st, commit) {
+  if (dragMove !== st) return;
+  const drop = commit ? dragDropTarget(st) : null;
+  const noop = dragDropSame(st, drop);
+  const id = st.landedId;
+  // Сначала переносим (рендер пересоберёт секции), потом убираем служебную
+  // графику: иначе снятый груз успевает мигнуть на своём месте.
+  const moved = (!noop && dragMoveCommit(st, drop)) ? true : false;
+  const landedId = st.landedId || id;
+  dragClearVisuals(st);
+  dragMove = null;
+  dragFadeChip(st, () => !!dragMove);
   dragSuppressClick();
-  if (!cellMoveRaf) cellMoveRaf = requestAnimationFrame(cellMoveFollow);
-  return st;
+  if (!moved || st.kind === 'chord') return;
+  // Таб «прилетает» на новое место — короткая подсветка-вспышка.
+  const card = landedId
+    ? document.querySelector('.square--tab[data-square="' + landedId + '"], .chord-wrapper--tab[data-square="' + landedId + '"]')
+    : null;
+  const target = card || document.querySelector('.tab-insert--cell.playback-active');
+  if (target && target.animate) {
+    target.animate(
+      [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 220, easing: DRAG_EASE }
+    );
+  }
 }
 
-function cellMoveUpdate(st, x, y) {
+// Что можно взять. Один матчер на все три вида: таб-строка, таб-ячейка,
+// аккорд. Таб-ячейка и таб-строка узнаются по разметке, аккорд — по данным.
+function dragMatch(target, e) {
+  const cont = document.getElementById('sectionsContainer');
+  if (!cont) return null;
+  // Нажали по всплывающей подсказке с аппликатурой? Кнопки (карандаш ✎,
+  // стрелки вариантов, закреп, сброс, ритм) и перетаскивание тултипа не
+  // трогаем. Сквозное нажатие нужно ТОЛЬКО если под неактивным полем
+  // подсказки реально лежит карточка, которую собираются перетащить.
+  let pressTarget = target;
+  const inTooltip = pressTarget.closest('#fingering-tooltip, #preview-tooltip');
+  if (inTooltip) {
+    if (pressTarget.closest('button, a, input, select, textarea, [role="button"], .tooltip-edit-btn, .fingering-arrow, .tooltip-pin-btn, .tooltip-reset-btn, .strum-preview-clickable')) {
+      return null;
+    }
+    let underTarget = null;
+    if (typeof document.elementsFromPoint === 'function') {
+      const stack = document.elementsFromPoint(e.clientX, e.clientY);
+      underTarget = stack.find((el) => el && !el.closest('#fingering-tooltip, #preview-tooltip'));
+    } else {
+      const prevPe = inTooltip.style.pointerEvents;
+      inTooltip.style.pointerEvents = 'none';
+      underTarget = document.elementFromPoint(e.clientX, e.clientY);
+      inTooltip.style.pointerEvents = prevPe;
+    }
+    if (!underTarget) return null;
+    const underCard = underTarget.closest && underTarget.closest('.square--tab, .chord-wrapper[data-ei]');
+    if (!underCard || !cont.contains(underCard)) return null;
+    hideFingeringTooltip();
+    hideFingeringTooltip(true);
+    pressTarget = underTarget;
+  }
+  if (!cont.contains(pressTarget)) return null;
+  // Кнопки, счётчики и ручки — не повод тащить.
+  if (pressTarget.closest('button, .tab-btn, .del-square-btn, .square-resize-handle, .resize-handle, .repeat-badge, .square-beats-badge, .chord-btn')) return null;
+  const rowCard = pressTarget.closest('.square--tab');
+  const card = rowCard || pressTarget.closest('.chord-wrapper[data-ei]');
+  if (!card || !cont.contains(card)) return null;
+  const secId = parseInt(card.dataset.sec, 10);
+  const sqId = parseInt(card.dataset.square, 10);
+  if (!Number.isFinite(secId) || !Number.isFinite(sqId)) return null;
+  let kind = 'chord';
+  let ei = null;
+  if (rowCard) {
+    kind = 'row';
+  } else {
+    ei = Number.parseInt(card.dataset.ei, 10);
+    if (!Number.isFinite(ei)) return null;
+    if (card.classList.contains('chord-wrapper--tab')) {
+      kind = 'cell';
+    } else {
+      const A = cellMoveResolve({ secId, sqId, ei });
+      if (!A || !cellMoveDisplayedChord(A)) return null;   // пустая ячейка — цель, не груз
+    }
+  }
+  return {
+    kind, ei: kind === 'row' ? null : ei,
+    card, secId, sqId,
+    pressedClass: 'is-drag-pressed',
+  };
+}
+
+function dragMoveUpdate(st, x, y) {
   st.lastX = x;
   st.lastY = y;
   st.tgtX = x - st.dx;
   st.tgtY = y - st.dy;
-  if (!cellMoveRaf) cellMoveRaf = requestAnimationFrame(cellMoveFollow);
-  cellMovePaintTarget(st);
-  dragAutoScroll(st, y, (s) => cellMovePaintTarget(s));
-}
-
-function endCellMove(st, commit) {
-  if (cellMoveDrag !== st) return;
-  cellMoveDrag = null;
-  if (cellMoveRaf) { cancelAnimationFrame(cellMoveRaf); cellMoveRaf = 0; }
-  if (st.autoRaf) { cancelAnimationFrame(st.autoRaf); st.autoRaf = 0; }
-  st.autoScroll = 0;
-  document.body.classList.remove('is-cell-moving');
-  st.card.classList.remove('is-cell-move-source', 'is-cell-move-pressed');
-  // Куда бросаем, запоминаем ДО снятия подсветки: cellMoveClearTarget гасит
-  // и саму цель.
-  const drop = st.target;
-  cellMoveClearTarget(st);
-  dragSuppressClick();
-  dragFadeChip(st, () => !!cellMoveDrag);
-  if (!commit || !drop) return;
-  moveChordCell(st.src, drop);
-}
-
-function cellMoveMatch(target) {
-  const cont = document.getElementById('sectionsContainer');
-  if (!cont || !cont.contains(target)) return null;
-  // Кнопки, ручки длины, меню ритма и счётчики — не повод тащить.
-  if (target.closest('button, .tab-btn, .del-square-btn, .square-resize-handle, .resize-handle, .repeat-badge, .square-beats-badge, .chord-btn')) return null;
-  // Всплывающая подсказка с аппликатурой живёт над ячейкой — её нажатия
-  // (стрелки вариантов, закреп, ритм) наши.
-  if (target.closest('#fingering-tooltip, #preview-tooltip')) return null;
-  const card = target.closest('.chord-wrapper[data-ei]');
-  if (!card || !cont.contains(card)) return null;
-  if (card.classList.contains('chord-wrapper--tab') || card.closest('.square--tab')) return null;
-  const A = cellMovePosFromCard(card);
-  if (!A || !cellMoveDisplayedChord(A)) return null;   // пустая ячейка — цель, не источник
-  return { card, pressedClass: 'is-cell-move-pressed' };
+  if (!dragRaf) dragRaf = requestAnimationFrame(dragFollowRaf);
+  // Посторонний рендер мог пересобрать DOM — метка источника вернётся на место.
+  dragTakeSource(st);
+  dragPaintTarget(st);
+  dragAutoScroll(st, y, (s) => { s.rectsDirty = true; dragPaintTarget(s); });
 }
 
 // Жест навешивается один раз на всю страницу (см. attachDragGestures).
-function attachCellMoveDragEvents() {
-  if (window.__cellMoveDragReady) return;
-  window.__cellMoveDragReady = true;
+function attachMoveEvents() {
+  if (window.__moveEventsReady) return;
+  window.__moveEventsReady = true;
   dragRegisterKind({
-    name: 'cell-move',
-    active: () => (cellMoveDrag && cellMoveDrag.phase === 'active' ? cellMoveDrag : null),
-    match: cellMoveMatch,
-    begin: (pending) => beginCellMove(pending),
-    move: cellMoveUpdate,
-    end: endCellMove,
+    name: 'drag',
+    active: () => (dragMove && dragMove.phase === 'active' ? dragMove : null),
+    match: dragMatch,
+    begin: beginDrag,
+    move: dragMoveUpdate,
+    end: dragEnd,
+    dirtyTargets: (st) => { st.rectsDirty = true; },
   });
 }
+
+
 function removeSquare(sid, sqid) {
   const s = sections.find((s) => s.id === sid);
   if (!s) return;
@@ -66351,12 +66177,10 @@ function fillSectionDragChip(chip, sec) {
 }
 
 function attachDragEvents() {
-  // 0.888: один жест на всю страницу (attachDragGestures) и два вида
-  // содержимого, подключённых к нему адаптерами: таб-вставка (0.695) и
-  // аккордовая ячейка (0.885 → перенос в 0.888). Регистрация адаптеров
-  // задаёт и порядок разбора pointerdown: таб первым, ячейка после.
-  attachTabSquareDragEvents();
-  attachCellMoveDragEvents();
+  // 0.892: перенос содержимого — один адаптер (attachMoveEvents) на общее
+  // ядро жеста (attachDragGestures): таб-строка, таб-ячейка и аккордовая
+  // ячейка ходят по одной логике.
+  attachMoveEvents();
   attachDragGestures();
   const cont = DOM.sectionsContainer;
   document.querySelectorAll('.section-card').forEach((card) => {

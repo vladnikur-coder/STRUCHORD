@@ -78,11 +78,11 @@ const between = (from, to) => {
 // 1. Статика: одно ядро, два адаптера, одна операция
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.891'), 'STRUCHORD.html header is ver 0.891');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v891';"), 'sw.js CACHE_NAME is struchord-v891');
-  assert(README.includes('`0.891`'), 'README header is 0.891');
-  assert(ROADMAP.includes('**0.891**'), 'ROADMAP header is 0.891');
-  assert(CHANGELOG.includes('## 0.891'), 'CHANGELOG has 0.891 entry');
+  assert(HTML.includes('ver 0.892'), 'STRUCHORD.html header is ver 0.892');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v892';"), 'sw.js CACHE_NAME is struchord-v892');
+  assert(README.includes('`0.892`'), 'README header is 0.892');
+  assert(ROADMAP.includes('**0.892**'), 'ROADMAP header is 0.892');
+  assert(CHANGELOG.includes('## 0.892'), 'CHANGELOG has 0.892 entry');
 
   // А. Ядро жеста — одно на оба вида.
   assert(/const DRAG_HOLD_MS = 500;/.test(HTML), 'удержание до «взятия» — 500 мс (одно на все виды)');
@@ -103,88 +103,91 @@ const between = (from, to) => {
   assert(HTML.includes("if (t.closest('.chord-wrapper, .square--tab, .tab-insert'))"),
     'после жеста клик подавляется для обоих видов — одним обработчиком');
 
-  // Б. Адаптеры: таб и ячейка, оба зарегистрированы до навешивания.
-  const tabAttach = between('function attachTabSquareDragEvents()', 'function cellMoveChipEl()');
-  assert(/dragRegisterKind\(\{\s*\n\s*name: 'tab'/.test(tabAttach), 'таб-вставка — адаптер ядра');
-  const cellAttach = between('function attachCellMoveDragEvents()', 'function removeSquare(');
-  assert(/dragRegisterKind\(\{\s*\n\s*name: 'cell-move'/.test(cellAttach), 'ячейка с аккордом — адаптер ядра');
+  // Б. Один адаптер на все три вида груза (0.892: одна логика).
+  const moveAttach = between('function attachMoveEvents()', 'function removeSquare(');
+  assert(/dragRegisterKind\(\{\s*\n\s*name: 'drag'/.test(moveAttach), 'перенос — один адаптер ядра');
+  assert(!HTML.includes('attachTabSquareDragEvents') && !HTML.includes('attachCellMoveDragEvents'),
+    'двух прежних адаптеров (таб и ячейка) больше нет');
   const order = between('function attachDragEvents()', 'const cont = DOM.sectionsContainer;');
-  assert(order.indexOf('attachTabSquareDragEvents();') < order.indexOf('attachCellMoveDragEvents();'),
-    'порядок разбора pointerdown: таб первым (как и было), ячейка после');
-  assert(order.indexOf('attachDragGestures();') > order.indexOf('attachCellMoveDragEvents();'),
-    'ядро навешивается после регистрации адаптеров');
+  assert(order.indexOf('attachMoveEvents();') >= 0, 'адаптер переноса регистрируется');
+  assert(order.indexOf('attachDragGestures();') > order.indexOf('attachMoveEvents();'),
+    'ядро навешивается после регистрации адаптера');
   assert(!HTML.includes('attachCellSwapDragEvents'), 'прежнего отдельного жеста обмена больше нет');
   assert(!HTML.includes('window.__cellSwapDragReady'), 'и его «одноразового» флага тоже');
 
-  // В. Операция: перенос, а не обмен.
-  assert(HTML.includes("songStore.dispatch('cell/move', () => {"), 'перенос — одна команда cell/move');
+  // В. Операция: один перенос и одна команда записи на все виды груза.
+  assert(HTML.includes("songStore.dispatch('drag/move', () => {"), 'перенос — одна команда drag/move');
+  assert(!/songStore\.dispatch\('cell\/move'/.test(HTML), 'прежней команды cell/move больше нет');
+  assert(!/songStore\.dispatch\('square\/tab-move'/.test(HTML), 'и square/tab-move тоже — путь один');
   assert(!/songStore\.dispatch\('cell\/swap'/.test(HTML), 'команды cell/swap в модели больше нет');
   assert(!/swapCellChordContent/.test(HTML), 'и функции обмена содержимым тоже');
-  const moveBody = between("function moveChordCell(from, to)", '// Куда встанет аккорд');
-  assert(/srcSq\.events\.splice\(at, 1\);/.test(moveBody), 'источник отдаёт событие');
-  assert(/dstSq\.events\.splice\(index, 0, ev\);/.test(moveBody), 'приёмник получает его на место со сдвигом');
-  assert(/srcSq\.events\.push\(\{ chord: '', span: restSpan, timeSig: null \}\)/.test(moveBody),
+  assert(/drag\\\/move\|cell/.test(HTML) || /\(drag\\\/move\|/.test(HTML), 'drag/move — структурная правка для данных дорожек');
+  const moveBody = between('function dragMoveCommit(st, drop)', 'function dragEnd(st, commit)');
+  assert(/item\.sq\.events\.splice\(srcAt, 1\);/.test(moveBody), 'источник отдаёт событие');
+  assert(/destSq\.events\.splice\(dstAt, 0, item\.ev\);/.test(moveBody), 'приёмник получает его на место со сдвигом');
+  assert(/item\.sq\.events\.push\(\{ chord: '', span: restSpan, timeSig: null \}\)/.test(moveBody),
     'такт-источник не схлопывается: на месте аккорда остаётся пауза той же длины');
   assert(/quiet: true, history: 'atomic'/.test(moveBody), 'одна запись истории: quiet + atomic');
-  assert(/reconcileCellIdentities\(before\)/.test(moveBody),
-    'данные дорожек переезжают по тождеству объектов (reconcileCellIdentities)');
+  // Снимок тождеств делает само хранилище: команда drag/move объявлена
+  // структурной, поэтому reconcileCellIdentities вызывается один раз и ровно
+  // после правки — двойного сдвига адресов не будет.
+  assert(/drag\\\/move\|cell/.test(between('const trackStructural', 'const trackCellsBefore')),
+    'drag/move — структурная команда для данных дорожек');
+  assert(!/reconcileCellIdentities\(before\)/.test(moveBody),
+    'второй раз тождества не пересчитываются (иначе адреса съедут дважды)');
   assert(!/swapCellMaps/.test(moveBody), 'обмена карт дорожек больше нет');
-  assert(moveBody.includes('dropPreferredFingeringsAt(srcSec.id, srcSq.id, at)'),
-    'запомненный хват старого места сбрасывается');
+  assert(moveBody.includes('dropPreferredFingeringsAt('), 'запомненный хват старого места сбрасывается');
   assert(moveBody.includes('window.StruChordNoteCandidate.refreshManaged(sec)'),
     'автоаккомпанемент пересчитывается внутри той же записи истории');
   assert(moveBody.includes("if (keyMode === 'auto') refreshAutoDetectedKey();"),
     'автотональность — внутри записи (иначе второй шаг истории)');
+  assert(/events: \[item\.ev\]/.test(moveBody), 'аккорд можно бросить отдельным тактом — новый квадрат');
+  assert(/tabCommitInlineInsertion\(destSq/.test(moveBody) && /tabDetachInlineCell\(/.test(HTML),
+    'таб едет тем же путём — по правилам редактора вставки');
 
   // Г. Длина едет целиком и пересчитывается при смене размера.
   const spanFor = between('function cellMoveSpanFor(ev, fromSec, toSec)', 'function cellMoveSyncOwnBeats');
   assert(/if \(ev\.timeSig\) return own;/.test(spanFor), 'своя длина (свой размер клетки) едет как есть');
   assert(/convertSpanBetweenTimeSigs\(own, fromTs, toTs\)/.test(spanFor),
     'при другом размере доля пересчитывается по месту');
-  assert(moveBody.includes('ev.span = spanInDst;'), 'пересчитанная длина записывается переезжающей клетке');
-  assert(/cellMoveSyncOwnBeats\(srcSq, srcSec\)/.test(moveBody) &&
-    /cellMoveSyncOwnBeats\(dstSq, dstSec\)/.test(moveBody),
+  assert(/item\.ev\.span = cellMoveSpanFor\(item\.ev, srcSec, dstSec\);/.test(moveBody),
+    'пересчитанная длина записывается переезжающей клетке');
+  assert(/cellMoveSyncOwnBeats\(item\.sq, srcSec\)/.test(moveBody) &&
+    /cellMoveSyncOwnBeats\(destSq, dstSec\)/.test(moveBody),
     'бейдж «долей в такте» пересчитан по факту у обоих тактов');
 
-  // Д. Вид: общий ярлык, тусклый источник, цель с линией до/после.
-  assert(HTML.includes("chip.className = 'drag-chip';") && HTML.includes("chip.className = 'drag-chip';"),
-    'оба ярлыка помечены общим классом .drag-chip');
+  // Д. Вид: один ярлык, тусклый источник, линия между ячейками, пустое место.
+  assert(HTML.includes("chip.className = 'drag-chip';"), 'ярлык помечен общим классом .drag-chip');
   const chipBase = ruleFrom('.drag-chip', /position:\s*fixed/);
   assert(/z-index:\s*1200/.test(chipBase.text) && /pointer-events:\s*none/.test(chipBase.text),
     'общий ярлык — фиксированный слой, нажатий не ловит');
-  assert(ruleFrom('.chord-wrapper.is-cell-move-pressed', /transform:\s*scale\(0\.985\)/), 'нажатие даёт лёгкий отклик');
-  assert(ruleFrom('.chord-wrapper.is-cell-move-source', /opacity:\s*0\.4/), 'источник остаётся на месте, но приглушён');
-  const tgt = ruleFrom('.chord-wrapper.is-cell-move-target {');
-  assert(/box-shadow:\s*inset/.test(tgt.text), 'цель подсвечена внутри ячейки');
-  const line = ruleFrom('.chord-wrapper.is-cell-move-target::after', /background:\s*var\(--color-accent\)/);
-  assert(/position:\s*absolute/.test(line.text) && /width:\s*0\.1875rem/.test(line.text),
-    'линия-указатель — псевдоэлемент самой цели (не нужен пересчёт координат)');
-  assert(/left:\s*0\.0625rem/.test(ruleFrom('.chord-wrapper.is-cell-move-target.is-cell-move-before::after').text),
-    'линия «перед» — с левого края');
-  assert(/right:\s*0\.0625rem/.test(ruleFrom('.chord-wrapper.is-cell-move-target.is-cell-move-after::after').text),
-    'линия «после» — с правого края');
-  assert(ruleFrom('body.is-cell-moving', /cursor:\s*grabbing/), 'во время жеста — курсор «тащит»');
-  assert(/user-select:\s*none/.test(ruleFrom('body.is-cell-moving').text), 'и текст не выделяется');
-  assert(ruleFrom('#cellMoveChip.is-outside', /opacity:\s*0\.55/), 'на недопустимой цели ярлык гаснет');
+  assert(ruleFrom('.chord-wrapper.is-drag-pressed', /transform:\s*scale\(0\.985\)/), 'нажатие даёт лёгкий отклик');
+  assert(ruleFrom('.chord-wrapper.is-drag-source', /opacity:\s*0\.4/), 'источник остаётся на месте, но приглушён');
+  assert(ruleFrom('.square.is-drag-cell-target > .square-inner', /box-shadow:\s*inset/),
+    'ряд-приёмник подсвечен — цель найдена');
+  const line = ruleFrom('#dragCellGap', /background:\s*var\(--color-accent\)/);
+  assert(/position:\s*fixed/.test(line.text) && /width:\s*3px/.test(line.text),
+    'место вставки между ячейками — та же линия, что у таба');
+  assert(ruleFrom('body.is-drag-moving', /cursor:\s*grabbing/), 'во время жеста — курсор «тащит»');
+  assert(/user-select:\s*none/.test(ruleFrom('body.is-drag-moving').text), 'и текст не выделяется');
+  assert(ruleFrom('#dragChip.is-outside', /opacity:\s*0\.55/), 'на недопустимой цели ярлык гаснет');
+  assert(ruleFrom('.drag-drop-gap', /border:\s*2px dashed/), 'и пустое место — то же, что у таба');
 
-  // Е. Отсев: что ячейка не берёт.
-  const match = between('function cellMoveMatch(target)', 'function attachCellMoveDragEvents()');
-  assert(match.includes("if (card.classList.contains('chord-wrapper--tab') || card.closest('.square--tab')) return null;"),
-    'таб-ячейка и таб-квадрат — не источник ячеечного жеста');
-  assert(/if \(!A \|\| !cellMoveDisplayedChord\(A\)\) return null;/.test(match),
+  // Е. Отсев: что не берётся и что целью не считается.
+  const matchFn = between('function dragMatch(target, e)', 'function dragMoveUpdate');
+  assert(/if \(!A \|\| !cellMoveDisplayedChord\(A\)\) return null;/.test(matchFn),
     'пустая ячейка — цель, но не источник');
-  assert(match.includes("target.closest('button, .tab-btn, .del-square-btn, .square-resize-handle, .resize-handle, .repeat-badge, .square-beats-badge, .chord-btn')"),
+  assert(matchFn.includes("pressTarget.closest('button, .tab-btn, .del-square-btn, .square-resize-handle, .resize-handle, .repeat-badge, .square-beats-badge, .chord-btn')"),
     'жест не начинается с кнопок, счётчиков и ручек длины');
-  const targetAt = between('function cellMoveTargetAt(x, y, st)', 'function cellMoveClearTarget');
-  assert(/if \(st && card === st.card\) return null;/.test(targetAt), 'своя ячейка целью не считается');
-  assert(/x > rect\.left \+ rect\.width \* 0\.5/.test(targetAt),
+  assert(/card === st\.card\) return null;/.test(between('function dragHitTestAt(st, x, y)', 'function dragTargetAt')),
+    'своя ячейка целью не считается');
+  assert(/x > r\.left \+ r\.width \* 0\.5/.test(between('function dragHitTestAt(st, x, y)', 'function dragTargetAt')),
     'сторона вставки — по половине ячейки, куда смотрит курсор');
+  const dropTarget = between('function dragDropTarget(st)', 'function dragClearCellLine');
+  assert(/if \(st\.kind !== 'row' && st\.secId === t\.secId && st\.sqId === t\.sqId && st\.ei < ei\) ei -= 1;/.test(dropTarget),
+    'в своём ряду индекс пересчитывается один раз (груз уже снят)');
 
-  // Ж. Прежний таб-жест не переписан: у него осталась своя модель операции.
-  assert(HTML.includes("songStore.dispatch('square/tab-move'"), 'перенос таб-вставки не переписан');
-  assert(HTML.includes('function tabMoveCommit(') && HTML.includes('function updateTabDragTarget('),
-    'счётчик места в ряду у таба остался прежним');
-  ok('Статика 0.888: одно ядро жеста, два адаптера, одна операция переноса, общий вид');
+  ok('Статика 0.892: одна логика переноса — цель, вид, запись — на все три вида груза');
 }
 
 // =====================================================================
@@ -284,16 +287,30 @@ async function runLive() {
   const cellSel = (sec, sq, ei) => `#sectionsContainer .chord-wrapper[data-sec="${sec}"][data-square="${sq}"][data-ei="${ei}"]`;
   const cellAt = (sec, sq, ei) => doc.querySelector(cellSel(sec, sq, ei));
 
+  // 0.892: переноса-функции на каждый вид больше нет — есть одна запись
+  // `dragMoveCommit(st, drop)`. Обёртка переводит старый «index в массиве с
+  // грузом» в новый «ei в массиве без груза» и повторяет проверку «на то же
+  // место — не правка», как это делает сам жест (dragDropSame).
+  const moveCell = (from, to) => w.eval(`(() => {
+    const st = { kind: 'chord', secId: ${from.secId}, sqId: ${from.sqId}, ei: ${from.ei} };
+    const sameRow = st.secId === ${to.secId} && st.sqId === ${to.sqId};
+    let ei = ${to.index};
+    if (sameRow && ei > st.ei) ei -= 1;
+    const drop = { kind: 'cell', secId: ${to.secId}, sqId: ${to.sqId}, ei };
+    if (dragDropSame(st, drop)) return false;
+    return dragMoveCommit(st, drop);
+  })()`);
+
   await buildSong();
   await sleep(150);
-  assert(w.eval(`typeof moveChordCell === 'function'`), 'функция переноса доступна');
+  assert(w.eval(`typeof dragMoveCommit === 'function'`), 'функция переноса доступна (одна на все виды)');
   assert(doc.querySelectorAll('#sectionsContainer .chord-wrapper').length === 8, 'сетка собралась: 8 ячеек');
 
   // --- 1. Перенос со сдвигом внутри одного такта --------------------------
   {
     assert.deepStrictEqual(eventsOf(0, 0).map((e) => e.chord), ['C', 'F', 'G', 'Am'], 'исходный такт C | F | G | Am');
     // F (ei=1) — в конец такта: после Am (index 4).
-    const res = w.eval('moveChordCell({secId:1,sqId:101,ei:1},{secId:1,sqId:101,index:4})');
+    const res = moveCell({secId:1,sqId:101,ei:1},{secId:1,sqId:101,index:4});
     assert(res === true, 'перенос выполнен');
     const after = eventsOf(0, 0);
     assert.deepStrictEqual(after.map((e) => e.chord), ['C', 'G', 'Am', 'F'], 'стало C | G | Am | F — соседи съехали');
@@ -330,9 +347,9 @@ async function runLive() {
   {
     await buildSong();
     await sleep(150);
-    assert.strictEqual(w.eval('moveChordCell({secId:1,sqId:101,ei:1},{secId:1,sqId:101,index:1})'), false,
+    assert.strictEqual(moveCell({secId:1,sqId:101,ei:1},{secId:1,sqId:101,index:1}), false,
       'index своей же ячейки — «вернул на место», правки нет');
-    assert.strictEqual(w.eval('moveChordCell({secId:1,sqId:101,ei:1},{secId:1,sqId:101,index:2})'), false,
+    assert.strictEqual(moveCell({secId:1,sqId:101,ei:1},{secId:1,sqId:101,index:2}), false,
       'и «сразу за собой» — тоже (порядок не изменился бы)');
     assert.deepStrictEqual(eventsOf(0, 0).map((e) => e.chord), ['C', 'F', 'G', 'Am'], 'модель не тронута');
     ok('Бросок на своё место ничего не меняет и не пишет историю');
@@ -341,7 +358,7 @@ async function runLive() {
   // --- 4. Между тактами: пустая ячейка как цель ---------------------------
   {
     // F (ei=1) — во второй такт перед Dm (index 0).
-    const res = w.eval('moveChordCell({secId:1,sqId:101,ei:1},{secId:1,sqId:102,index:0})');
+    const res = moveCell({secId:1,sqId:101,ei:1},{secId:1,sqId:102,index:0});
     assert(res === true, 'перенос в соседний такт выполнен');
     assert.deepStrictEqual(eventsOf(0, 1).map((e) => e.chord), ['F', 'Dm', ''], 'приёмник: F встал перед Dm, соседи съехали');
     assert.deepStrictEqual(eventsOf(0, 1).map((e) => e.span), [2, 2, 2], 'длины приёмника: 2 | 2 | 2');
@@ -366,7 +383,7 @@ async function runLive() {
     // Второй такт — одна клетка на весь такт: уйдёт она, такт останется паузой.
     w.eval(`sections[0].squares[1].events = [{ chord: 'Dm', span: 4, timeSig: null }]; render();`);
     await sleep(200);
-    const res = w.eval('moveChordCell({secId:1,sqId:102,ei:0},{secId:1,sqId:101,index:0})');
+    const res = moveCell({secId:1,sqId:102,ei:0},{secId:1,sqId:101,index:0});
     assert(res === true, 'единственная клетка такта переехала');
     const left = eventsOf(0, 1);
     assert.deepStrictEqual(left.map((e) => e.chord), [''], 'такт не остался без событий — на месте аккорда пауза');
@@ -382,7 +399,7 @@ async function runLive() {
   // --- 5. Между секциями с разным размером: доля пересчитывается ----------
   {
     // C (span 2 в 4/4) — во вторую секцию (6/8) между Em и Bm.
-    const res = w.eval('moveChordCell({secId:1,sqId:101,ei:0},{secId:2,sqId:201,index:1})');
+    const res = moveCell({secId:1,sqId:101,ei:0},{secId:2,sqId:201,index:1});
     assert(res === true, 'перенос между секциями выполнен');
     assert.deepStrictEqual(eventsOf(1, 0).map((e) => e.chord), ['Em', 'C', 'Bm'], 'C встал между Em и Bm');
     assert.deepStrictEqual(eventsOf(1, 0).map((e) => e.span), [3, 3, 3],
@@ -421,7 +438,7 @@ async function runLive() {
     })()`));
     const before = keysMap();
     assert.strictEqual(before.chords['1:101:1'], 'Fmaj7', 'у дорожки на второй клетке Fmaj7');
-    w.eval('moveChordCell({secId:1,sqId:101,ei:1},{secId:1,sqId:101,index:4})');
+    moveCell({secId:1,sqId:101,ei:1},{secId:1,sqId:101,index:4});
     await sleep(150);
     const after = keysMap();
     assert.deepStrictEqual(eventsOf(0, 0).map((e) => e.chord), ['C', 'G', 'Am', 'F'], 'модель переехала');
@@ -446,44 +463,50 @@ async function runLive() {
 
     pointer(w, src, 'pointerdown');
     await sleep(160);
-    assert(src.classList.contains('is-cell-move-pressed'), 'на нажатии — лёгкий отклик');
+    assert(src.classList.contains('is-drag-pressed'), 'на нажатии — лёгкий отклик');
     await sleep(500);
-    const chip = doc.getElementById('cellMoveChip');
+    const chip = doc.getElementById('dragChip');
     assert(chip, 'ярлык создан');
     assert(chip.classList.contains('drag-chip'), 'и он того же вида, что у таба (.drag-chip)');
     assert(chip.style.display === 'flex', 'после удержания ярлык показан');
     assert(/F/.test(chip.textContent || ''), 'в ярлыке — название взятого аккорда (F)');
-    assert(src.classList.contains('is-cell-move-source'), 'источник остался на месте, но приглушён');
-    assert(doc.body.classList.contains('is-cell-moving'), 'на теле — признак жеста');
-    assert(!doc.querySelector('.chord-wrapper.is-cell-move-target'), 'своя ячейка целью не подсвечена');
+    assert(src.classList.contains('is-drag-source'), 'источник остался на месте, но приглушён');
+    assert(doc.body.classList.contains('is-drag-moving'), 'на теле — признак жеста');
+    assert(!doc.querySelector('.is-drag-cell-target'), 'своя ячейка целью не подсвечена');
 
-    // Курсор — в ЛЕВУЮ половину цели: вставка «перед», а не «после».
+    // Курсор — в ЛЕВУЮ половину цели: вставка «перед», а не «после». Цель и
+    // сторону показывает та же линия, что у таба.
     dropEl = tgt;
-    pointer(w, doc, 'pointermove', { clientX: 60, clientY: 300 });
-    assert(tgt.classList.contains('is-cell-move-target'), 'цель под курсором подсвечена');
-    assert(tgt.classList.contains('is-cell-move-before'), 'левая половина — линия «перед»');
-    const cls = tgt.className;
-    assert(/is-cell-move-(before|after)/.test(cls), 'и показана сторона вставки (линия до/после)');
+    pointer(w, doc, 'pointermove', { clientX: 60, clientY: 40 });
+    const row = tgt.closest('.square');
+    assert(row.classList.contains('is-drag-cell-target'), 'ряд-приёмник подсвечен');
+    const line = doc.getElementById('dragCellGap');
+    assert(line && line.style.display === 'block', 'между ячейками показана линия вставки');
     assert(!chip.classList.contains('is-outside'), 'ярлык не гаснет на цели');
+    assert(/перед/i.test(chip.textContent || ''), 'и подпись говорит, перед кем встанет: ' + (chip.textContent || ''));
+    assert(w.eval('dragMove && dragMove.cellTarget ? dragMove.cellTarget.ei : -1') === 0, 'цель — левая граница ячейки C (ei=0)');
 
-    pointer(w, doc, 'pointermove', { clientX: 160, clientY: 300 });
-    assert(tgt.classList.contains('is-cell-move-after'), 'правая половина — линия «после»');
-    assert(!tgt.classList.contains('is-cell-move-before'), 'и «перед» снят');
+    pointer(w, doc, 'pointermove', { clientX: 160, clientY: 40 });
+    assert(w.eval('dragMove && dragMove.cellTarget ? dragMove.cellTarget.ei : -1') === 1,
+      'правая половина — вставка после C (ei=1)');
+    assert(row.classList.contains('is-drag-cell-target'), 'ряд-приёмник по-прежнему подсвечен');
 
     dropEl = null;
     pointer(w, doc, 'pointermove', { clientX: 320, clientY: 320 });
-    assert(!tgt.classList.contains('is-cell-move-target'), 'ушли с цели — подсветка снята');
+    assert(!row.classList.contains('is-drag-cell-target'), 'ушли с цели — линия и подсветка сняты');
     assert(chip.classList.contains('is-outside'), 'и ярлык погас');
+    assert(line.style.display === 'none', 'линия спрятана');
 
     dropEl = tgt;
-    pointer(w, doc, 'pointermove', { clientX: 60, clientY: 300 });
+    pointer(w, doc, 'pointermove', { clientX: 60, clientY: 40 });
     pointer(w, doc, 'pointerup', { buttons: 0 });
     await sleep(150);
     assert.deepStrictEqual(eventsOf(0, 0).map((e) => e.chord), ['F', 'C', 'G', 'Am'],
       'бросок ПЕРЕНОСИТ: F встал перед C, соседи съехали (не обмен)');
-    assert(!src.classList.contains('is-cell-move-source'), 'приглушение снято');
-    assert(!doc.body.classList.contains('is-cell-moving'), 'признак жеста снят');
-    assert(!doc.querySelector('.chord-wrapper.is-cell-move-target'), 'подсветка цели снята');
+    assert(!src.classList.contains('is-drag-source'), 'приглушение снято');
+    assert(!doc.body.classList.contains('is-drag-moving'), 'признак жеста снят');
+    assert(!doc.querySelector('.is-drag-cell-target'), 'подсветка цели снята');
+    assert(doc.getElementById('dragCellGap').style.display === 'none', 'линия спрятана');
 
     // Клик сразу после жеста не открывает колесо/ручной ввод.
     cellAt(1, 101, 1).dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -514,10 +537,10 @@ async function runLive() {
     const src = cellAt(1, 101, 1);
     pointer(w, src, 'pointerdown');
     await sleep(650);
-    assert(src.classList.contains('is-cell-move-source'), 'жест взялся');
+    assert(src.classList.contains('is-drag-source'), 'жест взялся');
     doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await sleep(120);
-    assert(!src.classList.contains('is-cell-move-source'), 'Esc вернул источник');
+    assert(!src.classList.contains('is-drag-source'), 'Esc вернул источник');
     assert(!doc.body.classList.contains('is-cell-moving'), 'и снял признак жеста');
     assert.deepStrictEqual(eventsOf(0, 0).map((e) => e.chord), before, 'Esc ничего не изменил в модели');
 
@@ -533,8 +556,8 @@ async function runLive() {
     pointer(w, src2, 'pointerdown');
     pointer(w, doc, 'pointermove', { clientX: 240, clientY: 320 });
     await sleep(650);
-    const chip = doc.getElementById('cellMoveChip');
-    assert(chip.style.display !== 'flex' || chip.style.opacity === '0' || !src2.classList.contains('is-cell-move-source'),
+    const chip = doc.getElementById('dragChip');
+    assert(chip.style.display !== 'flex' || chip.style.opacity === '0' || !src2.classList.contains('is-drag-source'),
       'сдвиг до «взятия» жест не начинает');
     assert(!doc.body.classList.contains('is-cell-moving'), 'и признак жеста не ставится');
     pointer(w, doc, 'pointerup', { buttons: 0 });
@@ -558,25 +581,23 @@ async function runLive() {
     await sleep(650);
     dropEl = tabCell;
     pointer(w, doc, 'pointermove', { clientX: 300, clientY: 300 });
-    assert(!tabCell.classList.contains('is-cell-move-target'), 'таб-ячейка целью не подсвечивается');
-    assert(doc.getElementById('cellMoveChip').classList.contains('is-outside'), 'и ярлык гаснет');
+    assert(!tabCell.classList.contains('is-drag-cell-target'), 'таб-ячейка целью не подсвечивается');
+    assert(doc.getElementById('dragChip').classList.contains('is-outside'), 'и ярлык гаснет');
     pointer(w, doc, 'pointerup', { buttons: 0 });
     await sleep(120);
     assert(w.eval(`sections[0].squares[0].events[2].isTab === true`), 'таб-ячейка осталась табом');
 
-    // А таб-жест через то же ядро берётся: держим таб-ячейку — она «взята».
+    // 0.892: таб-ячейку берёт ТОТ ЖЕ адаптер — груз другой, логика одна.
     pointer(w, tabCell, 'pointerdown');
     await sleep(650);
-    assert(w.eval(`!!(tabSquareDrag && tabSquareDrag.phase === 'active')`),
-      'таб-ячейку берёт её собственный адаптер того же ядра');
-    // 0.891: таб больше не убирает источник — он остаётся на месте и тускнеет,
-    // как ячейка с аккордом. Один вид жеста у обоих видов.
-    assert(tabCell.classList.contains('is-tab-drag-source'), 'и таб тускнеет на месте — тот же вид, что у ячейки');
+    assert(w.eval(`!!(dragMove && dragMove.phase === 'active' && dragMove.kind === 'cell')`),
+      'таб-ячейку берёт тот же адаптер переноса (груз — cell)');
+    assert(tabCell.classList.contains('is-drag-source'), 'и таб тускнеет на месте — тот же вид, что у ячейки');
     assert(w.getComputedStyle(tabCell).display !== 'none', 'источник таба остаётся в раскладке');
     doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await sleep(150);
-    assert(w.eval(`tabSquareDrag === null`), 'Esc отменил и таб-жест (ядро общее)');
-    ok('Таб-ячейка идёт своей веткой ядра: ячейка её не берёт, таб-жест работает');
+    assert(w.eval(`dragMove === null`), 'Esc отменил и таб-жест (ядро общее)');
+    ok('Таб-ячейка идёт тем же путём: ячейка её не берёт грузом, таб-жест работает');
   }
 
   assert(!errors.length, 'за весь прогон ошибок не было: ' + errors.join(' | '));

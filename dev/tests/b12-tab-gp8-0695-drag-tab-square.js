@@ -212,12 +212,12 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
       return {
         // 0.891: источник ОСТАЁТСЯ на месте и тускнеет — как ячейка с
         // аккордом. Место в раскладке не закрывается.
-        source: !!document.querySelector('.square--tab.is-tab-drag-source'),
+        source: !!document.querySelector('.square--tab.is-drag-source'),
         sourceH: sq ? Math.round(sq.getBoundingClientRect().height) : -1,
         listH: Math.round(document.querySelector('.squares-list').getBoundingClientRect().height),
-        chip: (getComputedStyle(document.getElementById('tabDragChip') || document.body).display),
-        chipText: (document.getElementById('tabDragChip')?.textContent || '').trim(),
-        bodyClass: document.body.classList.contains('is-tab-dragging'),
+        chip: (getComputedStyle(document.getElementById('dragChip') || document.body).display),
+        chipText: (document.getElementById('dragChip')?.textContent || '').trim(),
+        bodyClass: document.body.classList.contains('is-drag-moving'),
       };
     });
     check('Удержание «берёт» карточку: источник тускнеет на месте, ярлык виден',
@@ -236,11 +236,11 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
     await hold(page, g1.tab, 700);
     await dragTo(page, beforeFirst);
     const gapState = await page.evaluate(() => {
-      const gap = document.querySelector('.tab-drop-gap');
+      const gap = document.querySelector('.drag-drop-gap');
       return {
-        count: document.querySelectorAll('.tab-drop-gap').length,
+        count: document.querySelectorAll('.drag-drop-gap').length,
         height: gap ? Math.round(gap.getBoundingClientRect().height) : 0,
-        target: !!document.querySelector('.section-card.is-tab-drop-target'),
+        target: !!document.querySelector('.section-card.is-drag-drop-target'),
         before: gap?.nextElementSibling?.dataset.square || null,
       };
     });
@@ -250,7 +250,7 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
     await page.mouse.up();
     await wait(700);
     check('Бросок над первым квадратом ставит таб в начало', await order(page), 'T Am F C G');
-    check('Пустое место убрано после броска', await page.evaluate(() => document.querySelectorAll('.tab-drop-gap').length), 0);
+    check('Пустое место убрано после броска', await page.evaluate(() => document.querySelectorAll('.drag-drop-gap').length), 0);
 
     // ── 5. Одно Ctrl+Z возвращает прежний порядок ──────────────────────────
     await page.evaluate(() => undoEdit());
@@ -278,11 +278,11 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
     await page.keyboard.press('Escape');
     await wait(500);
     const afterEsc = await page.evaluate(() => ({
-      gap: document.querySelectorAll('.tab-drop-gap').length,
-      source: document.querySelectorAll('.is-tab-drag-source').length,
+      gap: document.querySelectorAll('.drag-drop-gap').length,
+      source: document.querySelectorAll('.is-drag-source').length,
       sourceH: Math.round(document.querySelector('.square--tab').getBoundingClientRect().height),
-      dragging: document.body.classList.contains('is-tab-dragging'),
-      chip: getComputedStyle(document.getElementById('tabDragChip') || document.body).opacity,
+      dragging: document.body.classList.contains('is-drag-moving'),
+      chip: getComputedStyle(document.getElementById('dragChip') || document.body).opacity,
     }));
     await page.mouse.up();
     await wait(400);
@@ -300,8 +300,8 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
     const dropSecond = await aimRow(page, 1, 1);
     await wait(220);
     const crossGap = await page.evaluate(() => ({
-      target: parseInt(document.querySelector('.section-card.is-tab-drop-target')?.dataset.id || '0', 10),
-      secs: [...document.querySelectorAll('.section-card')].map((c) => c.querySelectorAll('.tab-drop-gap').length),
+      target: parseInt(document.querySelector('.section-card.is-drag-drop-target')?.dataset.id || '0', 10),
+      secs: [...document.querySelectorAll('.section-card')].map((c) => c.querySelectorAll('.drag-drop-gap').length),
     }));
     check('Подсветилась та секция, куда тащим', [crossGap.target > 0, crossGap.secs[1]], [true, 1]);
     await page.mouse.up();
@@ -346,7 +346,7 @@ async function aimRow(page, secIndex, rowIndex, dy = 6) {
     const touchDrop = { x: clampX(gt.secs[0].squares[0].x), y: gt.secs[0].squares[0].top + 6 };
     await touchPage.touchscreen.touchStart(clampX(gt.tab.x), gt.tab.y);
     await wait(700);
-    const touchLifted = await touchPage.evaluate(() => !!document.querySelector('.square--tab.is-tab-drag-source'));
+    const touchLifted = await touchPage.evaluate(() => !!document.querySelector('.square--tab.is-drag-source'));
     for (let i = 1; i <= 10; i++) {
       await touchPage.touchscreen.touchMove(
         clampX(gt.tab.x) + (touchDrop.x - clampX(gt.tab.x)) * (i / 10),

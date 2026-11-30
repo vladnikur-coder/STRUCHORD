@@ -9,7 +9,7 @@
 // владелец выбрал именно этот вид для обоих.
 //
 // Что теперь: ни высота, ни сетка ряда не меняются; источник получает
-// .is-tab-drag-source (opacity .4, saturate .55, pointer-events: none), а
+// .is-drag-source (opacity .4, saturate .55, pointer-events: none), а
 // распорка высоты страницы больше не нужна. Модель меняется только при броске.
 //
 // Проверяется: статика (CSS и код), живой жест на строке и на ячейке,
@@ -46,43 +46,41 @@ const between = (from, to) => {
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.891'), 'STRUCHORD.html header is ver 0.891');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v891';"), 'sw.js CACHE_NAME is struchord-v891');
-  assert(README.includes('`0.891`'), 'README header is 0.891');
-  assert(ROADMAP.includes('**0.891**'), 'ROADMAP header is 0.891');
-  assert(CHANGELOG.includes('## 0.891'), 'CHANGELOG has 0.891 entry');
+  assert(HTML.includes('ver 0.892'), 'STRUCHORD.html header is ver 0.892');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v892';"), 'sw.js CACHE_NAME is struchord-v892');
+  assert(README.includes('`0.892`'), 'README header is 0.892');
+  assert(ROADMAP.includes('**0.892**'), 'ROADMAP header is 0.892');
+  assert(CHANGELOG.includes('## 0.892'), 'CHANGELOG has 0.892 entry');
 
-  // А. Источник только тускнеет: ни высоты, ни сетки.
-  const take = between('function tabDragTakeSource(st)', 'function tabDragUnlockPageHeight');
-  assert(/src\.classList\.add\('is-tab-drag-source'\)/.test(take), 'источник получает класс приглушения');
+  // А. Источник только тускнеет: ни высоты, ни сетки. С 0.892 это один
+  // общий шаг переноса (dragTakeSource) для всех трёх видов груза.
+  const take = between('function dragTakeSource(st)', 'function dragUnlockPageHeight');
+  assert(/src\.classList\.add\('is-drag-source'\)/.test(take), 'источник получает класс приглушения');
   assert(!/style\.height/.test(take) && !/style\.margin/.test(take),
     'высота и поля карточки не трогаются — она остаётся в раскладке');
   assert(!/gridTemplateColumns/.test(take), 'сетка ряда не пересчитывается');
-  assert(!/tabDragReservePage|pageSpacer/.test(take), 'распорка высоты страницы больше не нужна');
+  assert(!/pageSpacer\s*=\s*document/.test(take), 'распорка высоты страницы больше не ставится');
   assert(!HTML.includes('function tabDragReservePage'), 'распорку-функцию убрали: она была нужна только схлопыванию');
-  const restore = between('function tabDragRestoreSource(st)', 'function tabDragFollow');
-  assert(/classList\.remove\('is-tab-drag-source', 'is-tab-drag-taken'\)/.test(restore),
-    'отмена снимает приглушение (и заодно старый класс 0.696, если он остался в DOM)');
+  const restore = between('function dragRestoreSource(st)', 'function dragFollowRaf');
+  assert(/classList\.remove\('is-drag-source'/.test(restore),
+    'отмена снимает приглушение');
   // Высоту/поля восстановление сбрасывает только как уборку за старым
   // рендером (0.696), а сетку ряда не трогает вовсе.
   assert(!/gridTemplateColumns/.test(restore), 'и сетку ряда не «расколдовывает»');
 
-  // Б. CSS: тусклый источник у обоих видов, старых схлопывающих правил нет.
-  const dim = between('.square--tab.is-tab-drag-source,', '/* Ряд-приёмник');
+  // Б. CSS: тусклый источник у всех видов, старых схлопывающих правил нет.
+  const dim = between('.square--tab.is-drag-source,', '/* Ряд-приёмник');
   assert(/opacity:\s*0\.4/.test(dim), 'источник приглушён до 0.4 — как ячейка с аккордом');
   assert(/filter:\s*saturate\(0\.55\)/.test(dim), 'и обесцвечен так же, как у ячейки');
   assert(/pointer-events:\s*none/.test(dim), 'нажатий не ловит');
-  assert(/\.square--tab\.is-tab-drag-source,\s*\n\.chord-wrapper--tab\.is-tab-drag-source/.test(dim),
-    'правило одно для строки и для ячейки');
+  assert(/\.square--tab\.is-drag-source,\s*\n\.chord-wrapper--tab\.is-drag-source,\s*\n\.chord-wrapper\.is-drag-source/.test(dim),
+    'правило одно на все три вида груза');
   assert(!/^\.square--tab\.is-tab-drag-taken \{/m.test(HTML), 'схлопывания строки по высоте больше нет');
   assert(!/^\.chord-wrapper--tab\.is-tab-drag-taken \{ display: none; \}/m.test(HTML),
     'ячейка больше не исчезает из раскладки');
   assert(!/^\.square\.is-tab-cell-source-taken/m.test(HTML), 'и пересчёта дорожек ряда тоже нет');
 
-  // В. Один вид жеста: ячейка с аккордом и таб приглушают источник одинаково.
-  assert(HTML.includes('.chord-wrapper.is-cell-move-source {'), 'у ячейки с аккордом — свой тусклый источник (0.888)');
-  assert(HTML.includes('.chord-wrapper--tab.is-tab-drag-source'), 'у таба — тот же приём (0.891)');
-  ok('Статика 0.891: таб-источник тускнеет на месте, геометрия ряда не меняется');
+  ok('Статика: источник тускнеет на месте, геометрия ряда не меняется');
 }
 
 // =====================================================================
@@ -187,18 +185,18 @@ async function runLive() {
     const listH0 = Math.round(doc.querySelector('#sectionsContainer .squares-list').getBoundingClientRect().height);
     pointer(w, el, 'pointerdown');
     await sleep(700);
-    assert(el.classList.contains('is-tab-drag-source'), 'источник помечен тусклым');
+    assert(el.classList.contains('is-drag-source'), 'источник помечен тусклым');
     assert(!el.classList.contains('is-tab-drag-taken'), 'старого «схлопнуть» больше нет');
     assert(Math.round(el.getBoundingClientRect().height) === h0, 'высота карточки прежняя');
     assert(Math.round(doc.querySelector('#sectionsContainer .squares-list').getBoundingClientRect().height) === listH0,
       'высота ряда прежняя — место источника не закрывалось');
     assert(!doc.querySelector('.tab-drag-page-spacer'), 'распорки высоты страницы нет');
-    assert(doc.body.classList.contains('is-tab-dragging'), 'признак жеста на теле');
+    assert(doc.body.classList.contains('is-drag-moving'), 'признак жеста на теле');
     assert(w.getComputedStyle(el).opacity !== '' , 'приглушение задано стилями');
     doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await sleep(200);
-    assert(!el.classList.contains('is-tab-drag-source') || !el.isConnected, 'Esc снял приглушение');
-    assert(!doc.body.classList.contains('is-tab-dragging'), 'и признак жеста');
+    assert(!el.classList.contains('is-drag-source') || !el.isConnected, 'Esc снял приглушение');
+    assert(!doc.body.classList.contains('is-drag-moving'), 'и признак жеста');
     ok('Строка: взятие только приглушает источник, геометрия не меняется, Esc возвращает вид');
   }
 
@@ -211,7 +209,7 @@ async function runLive() {
     const widths0 = [...row.querySelectorAll('.square-inner > .chord-wrapper')].map((x) => Math.round(x.getBoundingClientRect().width));
     pointer(w, el, 'pointerdown');
     await sleep(700);
-    assert(el.classList.contains('is-tab-drag-source'), 'ячейка-источник тускнеет');
+    assert(el.classList.contains('is-drag-source'), 'ячейка-источник тускнеет');
     assert(w.getComputedStyle(el).display !== 'none', 'и остаётся в раскладке');
     assert(row.querySelector('.square-inner').style.gridTemplateColumns === tpl0, 'сетка ряда не пересчитана');
     const widths1 = [...row.querySelectorAll('.square-inner > .chord-wrapper')].map((x) => Math.round(x.getBoundingClientRect().width));
@@ -219,7 +217,7 @@ async function runLive() {
     assert(!row.classList.contains('is-tab-cell-source-taken'), 'маркера «источник снят» нет');
     doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await sleep(200);
-    assert(!cellTab().classList.contains('is-tab-drag-source'), 'Esc вернул обычный вид');
+    assert(!cellTab().classList.contains('is-drag-source'), 'Esc вернул обычный вид');
     ok('Ячейка: не исчезает и не перестраивает ряд, Esc возвращает вид');
   }
 
@@ -228,7 +226,7 @@ async function runLive() {
     const orders = () => JSON.parse(w.eval('JSON.stringify(sections[0].squares.map(q => q.id))'));
     assert.deepStrictEqual(orders(), [101, 102, 103], 'порядок до переноса: аккорды | таб | аккорды');
     // Сеанс жеста как его видит tabMoveCommit: источник ВСЁ ЕЩЁ в DOM.
-    const res = w.eval(`tabMoveCommit({
+    const res = w.eval(`dragMoveCommit({
       kind: 'row', secId: 1, sqId: 102, ei: null, chip: null, landedId: null
     }, { kind: 'row', secId: 1, index: 0 })`);
     assert(res === true, 'перенос строки выполнен');
@@ -237,7 +235,7 @@ async function runLive() {
     assert(tabBeats === 8, 'длина таба переехала с ним');
 
     // И обратно, чтобы не оставлять модель изменённой.
-    w.eval(`tabMoveCommit({ kind: 'row', secId: 1, sqId: 102, ei: null, chip: null, landedId: null },
+    w.eval(`dragMoveCommit({ kind: 'row', secId: 1, sqId: 102, ei: null, chip: null, landedId: null },
       { kind: 'row', secId: 1, index: 2 })`);
     assert.deepStrictEqual(orders(), [101, 103, 102], 'перенос обратно тоже сработал');
 
@@ -245,7 +243,7 @@ async function runLive() {
     const cellOrder = () => JSON.parse(w.eval(
       'JSON.stringify(sections[1].squares[0].events.map(e => (e.isTab ? "TAB" : e.chord)))'));
     assert.deepStrictEqual(cellOrder(), ['Am', 'TAB', 'G'], 'ряд до перестановки');
-    w.eval(`tabMoveCommit({ kind: 'cell', secId: 2, sqId: 201, ei: 1, chip: null, landedId: null },
+    w.eval(`dragMoveCommit({ kind: 'cell', secId: 2, sqId: 201, ei: 1, chip: null, landedId: null },
       { kind: 'cell', secId: 2, sqId: 201, ei: 0 })`);
     assert.deepStrictEqual(cellOrder(), ['TAB', 'Am', 'G'], 'таб-ячейка переставилась в начало ряда');
     ok('Операция переноса работает как раньше: видимый источник ей не мешает');

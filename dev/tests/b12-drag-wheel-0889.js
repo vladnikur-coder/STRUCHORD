@@ -44,11 +44,11 @@ const between = (from, to) => {
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.891'), 'STRUCHORD.html header is ver 0.891');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v891';"), 'sw.js CACHE_NAME is struchord-v891');
-  assert(README.includes('`0.891`'), 'README header is 0.891');
-  assert(ROADMAP.includes('**0.891**'), 'ROADMAP header is 0.891');
-  assert(CHANGELOG.includes('## 0.891'), 'CHANGELOG has 0.891 entry');
+  assert(HTML.includes('ver 0.892'), 'STRUCHORD.html header is ver 0.892');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v892';"), 'sw.js CACHE_NAME is struchord-v892');
+  assert(README.includes('`0.892`'), 'README header is 0.892');
+  assert(ROADMAP.includes('**0.892**'), 'ROADMAP header is 0.892');
+  assert(CHANGELOG.includes('## 0.892'), 'CHANGELOG has 0.892 entry');
 
   // А. Одна точка закрытия — общая функция ядра.
   const fn = between('function dragCloseChordWheel()', 'function dragBlocked()');
@@ -71,9 +71,10 @@ const between = (from, to) => {
   assert(HTML.indexOf('dragCloseChordWheel();') < HTML.indexOf('pending.adapter.begin(pending);'),
     'круг закрыт до того, как вид начнёт рисовать ярлык');
 
-  // В. Цель под курсором не ищется в самом круге.
-  assert(HTML.includes("el.closest('#fingering-tooltip, #preview-tooltip, #chordWheelModal, #cellMoveChip"),
-    'круг исключён из поиска цели броска');
+  // В. Цель под курсором не ищется в самом круге (0.892: hit-тест общий).
+  const hit = between('function dragHitTestAt(st, x, y)', 'function dragTargetAt');
+  assert(hit.includes('#chordWheelModal'), 'круг исключён из поиска цели броска');
+  assert(hit.includes('document.elementFromPoint'), 'hit-тест спрашивает, что реально под курсором');
   ok('Статика 0.889: круг закрывается в момент взятия, штатным путём, до построения ярлыка');
 }
 
@@ -187,19 +188,19 @@ async function runLive() {
 
     pointer(w, src, 'pointerdown');
     await sleep(160);
-    assert(src.classList.contains('is-cell-move-pressed'), 'на нажатии — только отклик');
+    assert(src.classList.contains('is-drag-pressed'), 'на нажатии — только отклик');
     assert(wheelOpen(), 'до удержания круг ещё открыт: нажатие его не закрывает');
 
     await sleep(520);
     assert(!wheelOpen(), 'на «взятии» круг закрылся');
     assert(!wheel().classList.contains('closing') || true, 'закрытие прошло штатным путём');
-    assert(w.eval(`!!(cellMoveDrag && cellMoveDrag.phase === 'active')`), 'жест при этом взялся');
-    assert(src.classList.contains('is-cell-move-source'), 'источник приглушён');
+    assert(w.eval(`!!(dragMove && dragMove.phase === 'active')`), 'жест при этом взялся');
+    assert(src.classList.contains('is-drag-source'), 'источник приглушён');
 
     // Бросок под курсором работает: круг больше не перехватывает hit-тест.
     dropEl = tgt;
-    pointer(w, doc, 'pointermove', { clientX: 60, clientY: 300 });
-    assert(tgt.classList.contains('is-cell-move-target'), 'цель под курсором находится');
+    pointer(w, doc, 'pointermove', { clientX: 60, clientY: 40 });
+    assert(tgt.closest('.square').classList.contains('is-drag-cell-target'), 'цель под курсором находится');
     pointer(w, doc, 'pointerup', { buttons: 0 });
     await sleep(200);
     assert.deepStrictEqual(chordsOf(0).map((e) => e.chord), ['F', 'C', 'G', 'Am'],
@@ -218,11 +219,11 @@ async function runLive() {
     pointer(w, cell, 'pointerdown');
     await sleep(700);
     assert(!wheelOpen(), 'долгое нажатие на владельце круга закрывает его');
-    assert(w.eval(`!!(cellMoveDrag && cellMoveDrag.phase === 'active')`), 'и берёт жест');
+    assert(w.eval(`!!(dragMove && dragMove.phase === 'active')`), 'и берёт жест');
     doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await sleep(200);
     assert(!wheelOpen(), 'после Esc круг остаётся закрытым');
-    assert(w.eval(`cellMoveDrag === null`), 'жест отменён');
+    assert(w.eval(`dragMove === null`), 'жест отменён');
     ok('Круг на владельце-ячейке закрывается так же, как на любой другой');
   }
 

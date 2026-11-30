@@ -52,10 +52,10 @@ function extractConst(name, endMarker) {
 // 1. Статические инварианты 0.871
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.891'), 'STRUCHORD.html header is ver 0.891');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v891';"), 'sw.js CACHE_NAME is struchord-v891');
-  assert(README.includes('`0.891`'), 'README header is 0.891');
-  assert(ROADMAP.includes('**0.891**'), 'ROADMAP header is 0.891');
+  assert(HTML.includes('ver 0.892'), 'STRUCHORD.html header is ver 0.892');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v892';"), 'sw.js CACHE_NAME is struchord-v892');
+  assert(README.includes('`0.892`'), 'README header is 0.892');
+  assert(ROADMAP.includes('**0.892**'), 'ROADMAP header is 0.892');
   assert(HTML.includes('function b39MigrateRhythmForUke(raw)'), 'rhythm migrator exists');
   assert(HTML.includes('function b39UkePickPresetFor(raw)'), 'nearest ukulele pick preset resolver exists');
   assert(
