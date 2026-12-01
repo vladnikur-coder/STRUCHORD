@@ -16525,7 +16525,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.895</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.896</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -31145,7 +31145,59 @@ function tabDefaultInlineTargetForSection(sec, preferredMode) {
   return `cell:${firstChord.id}:before:0`;
 }
 
+// ── 0.896: таб-ячейка в ряду и окна ритма ────────────────────────────────
+// Окно ритма ячейки живёт в пуле рулонов по НОМЕРУ события: `{roll, anchor}`,
+// начало окна = (смещение ячейки в квадрате − anchor) (rhythmRollWindowFor).
+// Таб-ячейка, которая встаёт в ряд или уходит из него, меняет и номера
+// событий, и смещения соседей. Без переноса окон рисунок «переезжает» на
+// чужую долю, а его прежнее место остаётся без окна и звучит фасадом секции —
+// для владельца это «стёрся ритм» («при переносе таба в ячейку стирается
+// ритм»). Поэтому перед правкой ряда снимаем снимок «событие → (смещение,
+// окно)», а после правки вешаем окна на новые номера с якорем, сдвинутым на
+// столько же, на сколько съехала сама ячейка: окно остаётся на своей доле.
+function rhythmWindowSnapshot(sec, sq) {
+  const st = songRhythmRolls;
+  if (!st || !sec || !sq || !Array.isArray(sq.events)) return null;
+  const rows = [];
+  let off = 0;
+  sq.events.forEach((ev, i) => {
+    rows.push({ ev, off, ref: st.refs.get(rhythmRefKey(sec.id, sq.id, i)) || null });
+    off += Number(ev.span) || 1;
+  });
+  return { st, sec, sq, rows };
+}
+function rhythmWindowRestore(snap) {
+  if (!snap || !snap.st) return;
+  const { st, sec, sq, rows } = snap;
+  const prefix = `${sec.id}:${sq.id}:`;
+  // Сначала снимаем все окна квадрата: индексы после правки уже другие,
+  // а лишние окна на таб-ячейке только путали бы звук.
+  for (const key of Array.from(st.refs.keys())) {
+    if (key.startsWith(prefix)) st.refs.delete(key);
+  }
+  let off = 0;
+  (sq.events || []).forEach((ev, i) => {
+    const prev = rows.find((r) => r.ev === ev);
+    if (prev && prev.ref) {
+      const anchor = Math.round((Number(prev.ref.anchor) || 0) + (off - prev.off)) * 1e6 / 1e6;
+      st.refs.set(rhythmRefKey(sec.id, sq.id, i), { ...prev.ref, anchor });
+    }
+    off += Number(ev.span) || 1;
+  });
+}
 function tabCommitInlineInsertion(destSq, mode, idx, tabSpan, cleanNotes, parentTs, domain) {
+  // 0.896: окна ритма соседей переезжают вместе с ячейками (см. выше).
+  const snap = tabRhythmSnapshotForSquare(destSq);
+  tabCommitInlineInsertionRaw(destSq, mode, idx, tabSpan, cleanNotes, parentTs, domain);
+  rhythmWindowRestore(snap);
+}
+// Секция квадрата — по самому квадрату: путь переноса знает только его.
+function tabRhythmSnapshotForSquare(sq) {
+  if (!sq) return null;
+  const sec = sections.find((s) => Array.isArray(s.squares) && s.squares.includes(sq));
+  return sec ? rhythmWindowSnapshot(sec, sq) : null;
+}
+function tabCommitInlineInsertionRaw(destSq, mode, idx, tabSpan, cleanNotes, parentTs, domain) {
   if (!destSq || !Array.isArray(destSq.events)) return;
   // 0.870: ячейка получает домен своей вставки (гитара полей не пишет).
   const tabEv = { chord: '', span: tabSpan, timeSig: null, isTab: true, tabNotes: cleanNotes,
@@ -31924,6 +31976,9 @@ function openTabInsertEditor(secId, sqId, options) {
         if (!sameSlot || JSON.stringify(editor.draft) !== JSON.stringify(editor.entrySnapshot)) {
           songStore.dispatch('tab/editor-apply', () => {
             if (sameSlot) {
+              // 0.896: смена длины ячейки двигает соседей — их окна ритма
+              // остаются на своих долях (снимок до/после всей правки).
+              const spanSnap = rhythmWindowSnapshot(current.sec, current.sq);
               const oldSpan = Number(current.ev.span) || 1;
               const newSpan = editor.draft.beats;
               const delta = Math.round((newSpan - oldSpan) * 1e6) / 1e6;
@@ -31940,16 +31995,11 @@ function openTabInsertEditor(secId, sqId, options) {
               }
               current.ev.span = newSpan;
               current.ev.tabNotes = cleanNotes;
+              rhythmWindowRestore(spanSnap);
             } else {
-              const oldSpan = Number(current.ev.span) || 1;
-              const srcEvents = current.sq.events;
-              if (srcEvents.length <= 1) {
-                srcEvents[0] = { chord: '', span: oldSpan, timeSig: null };
-              } else {
-                const giveIdx = editor.cellIndex > 0 ? editor.cellIndex - 1 : 1;
-                if (srcEvents[giveIdx]) srcEvents[giveIdx].span = Math.round(((Number(srcEvents[giveIdx].span) || 0) + oldSpan) * 1e6) / 1e6;
-                srcEvents.splice(editor.cellIndex, 1);
-              }
+              // 0.896: снятие ячейки — общим путём, чтобы окна ритма соседей
+              // поехали вместе с ними.
+              tabRemoveInlineCellAt(current.sec, current.sq, editor.cellIndex);
               tabCommitInlineInsertion(destSq, mode || 'before', Number(idxStr) || 0, editor.draft.beats, cleanNotes, curSecTs);
             }
           }, { quiet: true, history: 'atomic' });
@@ -31969,15 +32019,8 @@ function openTabInsertEditor(secId, sqId, options) {
           : editor.draft.beats;
         const rowBeats = tabRowBeatsFor(draftRowBeats, curSecTs);
         songStore.dispatch('tab/editor-apply', () => {
-          const oldSpan = Number(current.ev.span) || 1;
-          const srcEvents = current.sq.events;
-          if (srcEvents.length <= 1) {
-            srcEvents[0] = { chord: '', span: oldSpan, timeSig: null };
-          } else {
-            const giveIdx = editor.cellIndex > 0 ? editor.cellIndex - 1 : 1;
-            if (srcEvents[giveIdx]) srcEvents[giveIdx].span = Math.round(((Number(srcEvents[giveIdx].span) || 0) + oldSpan) * 1e6) / 1e6;
-            srcEvents.splice(editor.cellIndex, 1);
-          }
+          // 0.896: ячейка уходит из ряда — окна ритма соседей едут с ними.
+          tabRemoveInlineCellAt(current.sec, current.sq, editor.cellIndex);
           const newSq = {
             id: Date.now() + Math.floor(Math.random() * 1000),
             type: 'tab',
@@ -46148,19 +46191,28 @@ function dragItemOf(st, sec) {
 
 // Снять таб-ячейку из ряда: её время возвращается соседу, ряд не «худеет»
 // зря. Тот же приём, что в редакторе таб-вставки при переносе из ячейки.
-function tabDetachInlineCell(sec, sq, ei) {
-  if (!sec || !sq || !Array.isArray(sq.events)) return;
+// 0.896: снять ячейку из ряда — освободившаяся длина уходит соседу, а окна
+// ритма едут вместе с ячейками (см. rhythmWindowSnapshot/Restore). Один путь
+// для переноса и редактора вставки: раньше оба снимали ячейку руками, и
+// рисунок соседей «переезжал» на чужую долю.
+function tabRemoveInlineCellAt(sec, sq, ei) {
+  if (!sq || !Array.isArray(sq.events)) return;
   const ev = sq.events[ei];
   if (!ev) return;
+  const snap = rhythmWindowSnapshot(sec, sq);
   const oldSpan = Number(ev.span) || 1;
   if (sq.events.length <= 1) {
     sq.events[0] = { chord: '', span: oldSpan, timeSig: null };
-    return;
+  } else {
+    const giveIdx = ei > 0 ? ei - 1 : 1;
+    const give = sq.events[giveIdx];
+    if (give) give.span = Math.round(((Number(give.span) || 0) + oldSpan) * 1e6) / 1e6;
+    sq.events.splice(ei, 1);
   }
-  const giveIdx = ei > 0 ? ei - 1 : 1;
-  const give = sq.events[giveIdx];
-  if (give) give.span = Math.round(((Number(give.span) || 0) + oldSpan) * 1e6) / 1e6;
-  sq.events.splice(ei, 1);
+  rhythmWindowRestore(snap);
+}
+function tabDetachInlineCell(sec, sq, ei) {
+  tabRemoveInlineCellAt(sec, sq, ei);
 }
 
 // ── Поиск цели (общий) ────────────────────────────────────────────────────

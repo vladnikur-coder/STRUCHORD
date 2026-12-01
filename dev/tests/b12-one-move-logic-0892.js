@@ -49,11 +49,11 @@ const between = (from, to) => {
 // 1. Статика: одна реализация на три вида груза
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.895'), 'STRUCHORD.html header is ver 0.895');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v895';"), 'sw.js CACHE_NAME is struchord-v895');
-  assert(README.includes('`0.895`'), 'README header is 0.895');
-  assert(ROADMAP.includes('**0.895**'), 'ROADMAP header is 0.895');
-  assert(CHANGELOG.includes('## 0.895'), 'CHANGELOG has 0.895 entry');
+  assert(HTML.includes('ver 0.896'), 'STRUCHORD.html header is ver 0.896');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v896';"), 'sw.js CACHE_NAME is struchord-v896');
+  assert(README.includes('`0.896`'), 'README header is 0.896');
+  assert(ROADMAP.includes('**0.896**'), 'ROADMAP header is 0.896');
+  assert(CHANGELOG.includes('## 0.896'), 'CHANGELOG has 0.896 entry');
 
   // А. Один адаптер и одна сессия.
   const attach = between('function attachMoveEvents()', 'function removeSquare(');
