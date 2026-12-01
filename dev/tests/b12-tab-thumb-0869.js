@@ -46,10 +46,10 @@ function extractFn(name) {
 // 1. Статические инварианты 0.871
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.892'), 'STRUCHORD.html header is ver 0.892');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v892';"), 'sw.js CACHE_NAME is struchord-v892');
-  assert(README.includes('`0.892`'), 'README header is 0.892');
-  assert(ROADMAP.includes('**0.892**'), 'ROADMAP header is 0.892');
+  assert(HTML.includes('ver 0.893'), 'STRUCHORD.html header is ver 0.893');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v893';"), 'sw.js CACHE_NAME is struchord-v893');
+  assert(README.includes('`0.893`'), 'README header is 0.893');
+  assert(ROADMAP.includes('**0.893**'), 'ROADMAP header is 0.893');
 
   // А: все такты в одной строке, картинка выбирается по площади.
   assert(
@@ -91,8 +91,10 @@ function extractFn(name) {
     HTML.includes('const inTimeline = !!(cellOpts && cellOpts.inTimeline);'),
     'разметка знает, что карточка в Ленте',
   );
+  // 0.893: к флагу Ленты добавилось место вставки в такте (beatOffset) —
+  // проверяем сам вызов, а не точную строку.
   assert(
-    HTML.includes("renderTabInsertHtml(sec, sq, parentTs, true, { isCell: true, ei, event: ev, inTimeline: true })"),
+    /renderTabInsertHtml\(sec, sq, parentTs, true, \{ isCell: true, ei, event: ev, inTimeline: true, beatOffset: tabBeatOffset \}\)/.test(HTML),
     'Лента по-прежнему помечает карточку как «в Ленте»',
   );
   assert(

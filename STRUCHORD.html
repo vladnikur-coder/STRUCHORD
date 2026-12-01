@@ -5179,6 +5179,23 @@ body.is-resizing .tab-insert > .chord-ticks-step {
 }
 /* Таб — отдельная строка или ячейка внутри квадрата: авто-высота исключает обрезку шести струн. */
 .square--tab .square-inner { grid-auto-rows: auto; }
+/* ===== 0.893: таб-блок — самостоятельная карточка в списке =====
+   Владелец: «между двумя таб-блоками подряд 8 px, у каждого полное
+   скругление углов», и тот же зазор — между таб-блоком и соседним рядом
+   аккордов. Зазор даёт ВЕРХНЕЕ поле: пара «таб→таб» получает ровно 8 px
+   (а не 16 от двух полей), «аккорды→таб» — те же 8. Над первым блоком
+   секции поле не нужно: там уже отступ самой карточки секции. */
+.squares-list > .square--tab { margin-top: 8px; }
+.squares-list > .square--tab.square--first { margin-top: 0; }
+/* Ряд, идущий сразу за таб-блоком, тоже отходит на 8 px — иначе таб-блок
+   прилипал бы к следующему ряду аккордов снизу. Вторая строка — тот же
+   случай во время переноса: между рядами стоит пустое место под бросок
+   (.drag-drop-gap), и без неё зазор на время жеста пропадал бы. */
+.squares-list > .square--tab + .square,
+.squares-list > .square--tab + .drag-drop-gap + .square { margin-top: 8px; }
+/* Полное скругление: у таба все четыре угла, даже в середине списка, где
+   ряды аккордов делят общую карточку и рисуются прямыми углами. */
+.squares-list .square--tab .square-inner { border-radius: 1.125rem; }
 /* 0.878: ряд с таб-вставкой больше не растягивается под alphaTab. Клетка
    стана равна обычной аккордовой (4.5rem), поэтому ряд с вставкой и ряд
    без неё одной высоты. */
@@ -5300,6 +5317,10 @@ body.is-resizing .tab-insert > .chord-ticks-step {
    контраст к фону клетки 7.6:1 в светлой теме и 5.7:1 в тёмной (норма 3:1).
    Толщина приходит из раскладки (1.5 px), здесь — запасное значение. */
 .tab-digits-line { stroke: var(--color-text-secondary); stroke-width: 1.5; opacity: 1; }
+/* 0.893: тактовая черта внутри вставки. Толщина — 1 px, цвет — тот же, что
+   у линии струны: черта обязана читаться как часть стана, а не как рамка.
+   Вертикальные размеры приходят из раскладки (staffTop…staffBottom). */
+.tab-digits-barline { stroke: var(--color-text-secondary); stroke-width: 1; opacity: 1; }
 .tab-digits-halo { fill: var(--tab-digit-halo); }
 .tab-digits-digit {
   fill: var(--color-text-primary);
@@ -16498,7 +16519,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.892</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.893</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -26711,6 +26732,14 @@ const TAB_DIGITS_LENTA_AIR = 1;
 // Ниже этого кегля цифра нечитаема — дальше стан уменьшается пропорционально.
 const TAB_DIGITS_LENTA_READ_MIN = 11;
 const TAB_DIGITS_LENTA_FALLBACK_H = 98;
+// 0.893: «воздух» сверху. В 0.882 поля были симметричны — по 1 px над и под
+// чернилами цифр, — и верхняя цифра прилипала к верхнему краю клетки (а выше
+// неё ещё и плашка секции). Теперь верх стана опускается на эти пиксели, а
+// нижняя линия стоит на месте: воздух уходит наверх, стан читается ниже.
+const TAB_DIGITS_LENTA_TOP_SHIFT = 2.5;
+// Шаг струн в Ленте не уже этого: 19.6 px кегля требуют места, а 15.5 px —
+// граница, ниже которой цифры соседних струн начинают слипаться.
+const TAB_DIGITS_LENTA_GAP_MIN = 15.5;
 
 // Сколько подписей счёта в одной доле: 1 — четверти, 2 — восьмые,
 // 3 — триоли, 4 — шестнадцатые. Считаем по самой мелкой длительности
@@ -26844,9 +26873,17 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     font = Math.max(6, Math.min(byHeight, byGap));
     // Поля сверху и снизу — половина высоты цифры плюс 1 px: первая и
     // последняя цифры видны целиком, а не срезаны краем клетки.
+    // 0.893: свободное место отдаём ВЕРХНЕМУ полю (TAB_DIGITS_LENTA_TOP_SHIFT),
+    // а не делим пополам: верхняя цифра перестаёт прилипать к краю, стан
+    // сдвигается вниз. Нижнюю линию не двигаем, поэтому нижняя цифра цела;
+    // шаг струн при этом не опускается ниже TAB_DIGITS_LENTA_GAP_MIN, если на
+    // это хватает высоты (на низкой клетке телефона сдвига нет вовсе).
     const halfInk = (font * TAB_DIGITS_LENTA_INK) / 2;
-    lineGap = Math.max(3, (height - 2 * (halfInk + TAB_DIGITS_LENTA_AIR)) / span);
-    staffTop = TAB_DIGITS_LENTA_AIR + halfInk;
+    const avail = height - 2 * (halfInk + TAB_DIGITS_LENTA_AIR);
+    const gapFloor = Math.min(span * TAB_DIGITS_LENTA_GAP_MIN, avail);
+    const topShift = Math.max(0, Math.min(TAB_DIGITS_LENTA_TOP_SHIFT, avail - gapFloor));
+    lineGap = Math.max(3, (avail - topShift) / span);
+    staffTop = TAB_DIGITS_LENTA_AIR + halfInk + topShift;
     staffBottom = staffTop + lineGap * span;
   } else {
     // В сетке редактора нижние ~25 % высоты — линейка счёта.
@@ -26966,6 +27003,43 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     .filter((p) => p.label && (p.labelBeat || step >= labelRoom))
     .map((p) => ({ x: p.x, text: p.label, beat: p.labelBeat }));
 
+  // 0.893: тактовые черты ВНУТРИ вставки. Границы тактов берём из размера:
+  // каждая perBar-я доля, отсчитанная от начала такта, в котором стоит
+  // вставка (beatOffset — место вставки внутри такта: 0 у отдельного блока и
+  // у клетки Ленты, своё смещение у ячейки в ряду). Края вставки — не
+  // граница: начало и конец и так видны по карточке, там черты нет.
+  const barlineBeats = [];
+  if (positions.length && spanBeats > 0 && perBar > 0) {
+    const firstK = Math.max(1, Math.ceil((beatOffset + 1e-6) / perBar));
+    for (let k = firstK; k < 512; k += 1) {
+      const b = k * perBar - beatOffset;
+      if (!(b < spanBeats - 1e-6)) break;
+      if (b > 1e-6) barlineBeats.push(b);
+    }
+  }
+  // x черты. В Ленте — ровно момент начала такта: так же, по времени от
+  // левого края клетки, считает свою тактовую черту общая линейка счёта
+  // (renderRhythmTrack), поэтому вертикали совпадают. В сетке редактора шаг
+  // равномерный по номеру ноты, время в пиксели не переводится: черта встаёт
+  // посередине между последней нотой такта и первой нотой следующего.
+  const barlineX = (b) => {
+    if (isLenta) return timeX(b);
+    let prev = -1;
+    let next = -1;
+    positions.forEach((p, i) => {
+      if (p.start < b - 1e-6) prev = i;
+      else if (next < 0) next = i;
+    });
+    const xAt = (i) => (i >= 0 && i < positions.length ? positions[i].x : firstX + i * step);
+    if (prev >= 0 && next >= 0) return (xAt(prev) + xAt(next)) / 2;
+    if (prev >= 0) return xAt(prev) + step / 2; // нот следующего такта нет
+    return xAt(0) - step / 2;                   // ноты начинаются позже черты
+  };
+  const barlines = barlineBeats.map((b) => ({
+    beat: b,
+    x: clampNumberValue(barlineX(b), 2, width - 2),
+  }));
+
   const widest = positions.reduce((max, p) => Math.max(max, p.digits.reduce((m, d) => Math.max(m, d.label.length), 0)), 1);
   const haloW = Math.max(6, Math.min(step * 0.92, 0.62 * fontUsed * widest + 3));
   // В Ленте подложка ровно по чернилам цифры плюс 1 px с каждой стороны —
@@ -26989,6 +27063,7 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     perBar,
     beatOffset,
     stepsPerBeat,
+    barlines,
     positions,
     labels,
     width,
@@ -27036,6 +27111,15 @@ function tabDigitsSvgMarkup(layout) {
     const y = tabDigitsNum(L.staffTop + i * L.lineGap);
     parts.push(`<line class="tab-digits-line" stroke-width="${L.lineW}" x1="0.75" y1="${y}" x2="${tabDigitsNum(w - 0.75)}" y2="${y}"></line>`);
   }
+  // 0.893: тактовые черты — вертикаль на всю высоту струн, тоньше линии
+  // струны (1 px) и её же цвета: такт читается, но не спорит с цифрами.
+  // Рисуются ПЕРЕД подложками: подложка залита фоном клетки, поэтому она
+  // разрывает черту ровно вокруг цифры — нота, попавшая на границу такта,
+  // не превращается в кашу.
+  (L.barlines || []).forEach((bar) => {
+    const bx = tabDigitsNum(bar.x);
+    parts.push(`<line class="tab-digits-barline" stroke-width="1" x1="${bx}" y1="${tabDigitsNum(L.staffTop)}" x2="${bx}" y2="${tabDigitsNum(L.staffBottom)}"></line>`);
+  });
   // 0.883: все цифры стоят центром на своём x — и в Ленте, и в сетке.
   // В Ленте ширина подложки считается по конкретной цифре («12» шире, чем
   // «3»), в сетке — общая на шаг раскладки.
@@ -67972,9 +68056,14 @@ function buildTimelineCell(sec, sq, ev, ei, parentTs, dist, secPass, sqPass, har
   cell.dataset.sqPass = sqPass || 0;
   if (ev.isTab) {
     cell.classList.add('tl-cell--tab');
+    // 0.893: место вставки внутри такта передаём и в Ленте — по нему стан
+    // рисует тактовые черты. Считается той же функцией и с тем же ei, что
+    // смещение для линейки счёта (renderRhythmTrack), поэтому черта стана и
+    // тактовая черта линейки стоят на одной вертикали.
+    const tabBeatOffset = getSquareEventVisualOffsetUnits(sq, ei, parentTs);
     cell.innerHTML = sq.type === 'tab'
-      ? renderTabInsertHtml(sec, sq, parentTs, true, { inTimeline: true })
-      : renderTabInsertHtml(sec, sq, parentTs, true, { isCell: true, ei, event: ev, inTimeline: true });
+      ? renderTabInsertHtml(sec, sq, parentTs, true, { inTimeline: true, beatOffset: tabBeatOffset })
+      : renderTabInsertHtml(sec, sq, parentTs, true, { isCell: true, ei, event: ev, inTimeline: true, beatOffset: tabBeatOffset });
     timelineCellByKey.set(timelineKey(sec.id, sq.id, ei, secPass, sqPass), cell);
     return cell;
   }

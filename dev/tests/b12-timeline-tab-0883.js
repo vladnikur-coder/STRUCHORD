@@ -67,10 +67,10 @@ function cssRule(selector) {
 // 1. Статические инварианты 0.883
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.892'), 'STRUCHORD.html header is ver 0.892');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v892';"), 'sw.js CACHE_NAME is struchord-v892');
-  assert(README.includes('`0.892`'), 'README header is 0.892');
-  assert(ROADMAP.includes('**0.892**'), 'ROADMAP header is 0.892');
+  assert(HTML.includes('ver 0.893'), 'STRUCHORD.html header is ver 0.893');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v893';"), 'sw.js CACHE_NAME is struchord-v893');
+  assert(README.includes('`0.893`'), 'README header is 0.893');
+  assert(ROADMAP.includes('**0.893**'), 'ROADMAP header is 0.893');
   assert(CHANGELOG.includes('## 0.883'), 'CHANGELOG has 0.883 entry');
 
   // А. Никакого неравномерного масштаба: в таб-станции «none» не осталось.
@@ -184,7 +184,10 @@ function cssRule(selector) {
   assert(/TAB_DIGITS_LENTA_READ_MIN = 11/.test(HTML), 'читаемая граница на мелком масштабе — 11 px');
   assert(HTML.includes('const byHeight = clampNumberValue(height * TAB_DIGITS_LENTA_FONT_RATIO'),
     'кегль Ленты считается от высоты клетки');
-  assert(HTML.includes('lineGap = Math.max(3, (height - 2 * (halfInk + TAB_DIGITS_LENTA_AIR)) / span);'),
+  // 0.893: шаг линий по-прежнему считается от высоты чернил цифры, но из
+  // свободного места вычитается верхний сдвиг стана («воздух» сверху).
+  assert(HTML.includes('const avail = height - 2 * (halfInk + TAB_DIGITS_LENTA_AIR);') &&
+    HTML.includes('lineGap = Math.max(3, (avail - topShift) / span);'),
     'шаг линий считается от высоты чернил цифры');
   ok('Статика 0.883: цифра по центру, полей у крайних клеток нет, подложка скруглена, Arial и сетка целы');
 }
@@ -345,18 +348,22 @@ async function runGeometry() {
   const INK = 0.72;   // высота чернил цифры Arial в долях кегля
   assert(font >= 19, `кегль цифры в Ленте ≥ 19 px (получено ${r3(font)})`);
   assert(Math.abs(font - 0.2 * 98) < 0.05, `кегль = 0.20 высоты клетки (${r3(font)} при 98 px)`);
-  assert(Math.abs(geo.lenta.lineGap - 16.38) < 0.05,
-    `шаг струн ≈ 17 px (получено ${r3(geo.lenta.lineGap)})`);
-  assert(geo.lenta.lineGap < 19 && geo.lenta.lineGap > 16,
-    'шаг струн близок к 0.880 (19 px), но с запасом на целые цифры');
+  // 0.893: «воздух» сверху. Верхнее поле выросло на 2.5 px (стан сдвинут
+  // вниз), поэтому шаг струн стал 15.88 px — граница 15.5 px соблюдена.
+  assert(Math.abs(geo.lenta.lineGap - 15.88) < 0.05,
+    `шаг струн ≈ 15.9 px (получено ${r3(geo.lenta.lineGap)})`);
+  assert(geo.lenta.lineGap < 19 && geo.lenta.lineGap >= 15.5,
+    'шаг струн близок к 0.880 (19 px), но не уже 15.5 px');
   // Верхняя и нижняя цифры целиком внутри клетки: считаем по ЧЕРНИЛАМ.
   const inkHalf = (font * INK) / 2;
   const inkTop = geo.lenta.staffTop - inkHalf;
   const inkBottom = geo.lenta.staffBottom + inkHalf;
   assert(inkTop >= 0.5, `верхняя цифра не срезана (чернила от ${r3(inkTop)} px)`);
   assert(inkBottom <= 97.5, `нижняя цифра не срезана (чернила до ${r3(inkBottom)} px)`);
-  assert(Math.abs(inkTop - 1) < 0.05 && Math.abs(98 - inkBottom - 1) < 0.05,
-    'поля сверху и снизу = половина высоты цифры + 1 px воздуха');
+  // 0.893: поля больше несимметричны — наверху воздух, внизу 1 px под
+  // чернилами нижней цифры (нижнюю линию не двигаем).
+  assert(inkTop >= 3 && Math.abs(98 - inkBottom - 1) < 0.05,
+    `воздух сверху ${r3(inkTop)} px, снизу ${r3(98 - inkBottom)} px`);
   assert.strictEqual(geo.lenta.strings, 6, 'у гитары шесть линий');
   assert(geo.lenta.lineW >= 1, `линия струны не тоньше 1 px (${geo.lenta.lineW})`);
   // Цифра не налезает на соседнюю линию: чернила меньше шага.

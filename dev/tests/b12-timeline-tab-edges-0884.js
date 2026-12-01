@@ -79,11 +79,11 @@ function ruleFrom(selectorStart, mustMatch) {
 // 1. Статика: переменные, правила угла, признаки дорожки
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.892'), 'STRUCHORD.html header is ver 0.892');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v892';"), 'sw.js CACHE_NAME is struchord-v892');
-  assert(README.includes('`0.892`'), 'README header is 0.892');
-  assert(ROADMAP.includes('**0.892**'), 'ROADMAP header is 0.892');
-  assert(CHANGELOG.includes('## 0.892'), 'CHANGELOG has 0.892 entry');
+  assert(HTML.includes('ver 0.893'), 'STRUCHORD.html header is ver 0.893');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v893';"), 'sw.js CACHE_NAME is struchord-v893');
+  assert(README.includes('`0.893`'), 'README header is 0.893');
+  assert(ROADMAP.includes('**0.893**'), 'ROADMAP header is 0.893');
+  assert(CHANGELOG.includes('## 0.893'), 'CHANGELOG has 0.893 entry');
 
   // А. Переменные отступа и радиуса — в одном месте.
   const stage = cssRules('.timeline-stage').find((r) => /--tl-edge-tab-pull/.test(r.text));

@@ -82,10 +82,10 @@ const toHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join(''
 // 1. Версия и статические инварианты
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.892'), 'STRUCHORD.html header is ver 0.892');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v892';"), 'sw.js CACHE_NAME is struchord-v892');
-  assert(README.includes('`0.892`'), 'README header is 0.892');
-  assert(ROADMAP.includes('**0.892**'), 'ROADMAP header is 0.892');
+  assert(HTML.includes('ver 0.893'), 'STRUCHORD.html header is ver 0.893');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v893';"), 'sw.js CACHE_NAME is struchord-v893');
+  assert(README.includes('`0.893`'), 'README header is 0.893');
+  assert(ROADMAP.includes('**0.893**'), 'ROADMAP header is 0.893');
   assert(CHANGELOG.includes('## 0.879'), 'CHANGELOG has 0.879 entry');
 
   for (const fn of [
@@ -500,7 +500,11 @@ async function main() {
     w.render();
     await sleep(250);
     assert.strictEqual(JSON.stringify(w.eval('sections')), beforeSections, 'рендер не изменил данные песни');
-    assert(HTML.includes("renderTabInsertHtml(sec, sq, parentTs, true, { inTimeline: true })"), 'Лента на alphaTab');
+    // 0.893: в вызов Ленты добавлено смещение вставки в такте (beatOffset) —
+    // по нему стан рисует тактовые черты. Проверяем сам вызов, а не точную
+    // строку: она теперь длиннее.
+    assert(/renderTabInsertHtml\(sec, sq, parentTs, true, \{ inTimeline: true, beatOffset: tabBeatOffset \}\)/.test(HTML),
+      'Лента рисует стан своими цифрами и получает место вставки в такте');
     assert(HTML.includes("renderTabInsertHtml(sec, editor.draft, ts, false, { engine: 'alphatab' })"), 'окно редактора на alphaTab');
     w.openTabInsertEditor(101, 103);
     await sleep(400);
