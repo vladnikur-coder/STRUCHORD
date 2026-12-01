@@ -44,11 +44,11 @@ const between = (from, to) => {
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.896'), 'STRUCHORD.html header is ver 0.896');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v896';"), 'sw.js CACHE_NAME is struchord-v896');
-  assert(README.includes('`0.896`'), 'README header is 0.896');
-  assert(ROADMAP.includes('**0.896**'), 'ROADMAP header is 0.896');
-  assert(CHANGELOG.includes('## 0.896'), 'CHANGELOG has 0.896 entry');
+  assert(HTML.includes('ver 0.897'), 'STRUCHORD.html header is ver 0.897');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v897';"), 'sw.js CACHE_NAME is struchord-v897');
+  assert(README.includes('`0.897`'), 'README header is 0.897');
+  assert(ROADMAP.includes('**0.897**'), 'ROADMAP header is 0.897');
+  assert(CHANGELOG.includes('## 0.897'), 'CHANGELOG has 0.897 entry');
 
   // А. Одна точка закрытия — общая функция ядра.
   const fn = between('function dragCloseChordWheel()', 'function dragBlocked()');

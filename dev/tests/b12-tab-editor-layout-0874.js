@@ -43,10 +43,10 @@ function cssBlock(selector) {
 // 1. CSS-инварианты раскладки
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.896'), 'STRUCHORD.html header is ver 0.896');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v896';"), 'sw.js CACHE_NAME is struchord-v896');
-  assert(README.includes('`0.896`'), 'README header is 0.896');
-  assert(ROADMAP.includes('**0.896**'), 'ROADMAP header is 0.896');
+  assert(HTML.includes('ver 0.897'), 'STRUCHORD.html header is ver 0.897');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v897';"), 'sw.js CACHE_NAME is struchord-v897');
+  assert(README.includes('`0.897`'), 'README header is 0.897');
+  assert(ROADMAP.includes('**0.897**'), 'ROADMAP header is 0.897');
 
   // 0.875: минимум стана поднят до 220 px, потолка больше нет — стан растёт.
   const vars = cssBlock('.tab-insert-editor {');
@@ -55,7 +55,10 @@ function cssBlock(selector) {
 
   const host = cssBlock('.tab-at-host {');
   assert(host.includes('overflow-y: auto;'), 'стан прокручивается сам');
-  assert(host.includes('flex: 1 1 auto;'), 'стан растёт по свободному месту');
+  // 0.897: базис 0 — высоту стана даёт только свободное место окна, а не
+  // нарисованное содержимое. Иначе при смене масштаба стан прыгает 342↔288 px.
+  assert(host.includes('flex: 1 1 0;'), 'высота стана берётся из окна, а не из содержимого');
+  assert(!host.includes('flex: 1 1 auto;'), 'содержимое стана больше не задаёт его высоту');
   assert(host.includes('min-height: var(--tab-staff-min);'), 'стан не схлопывается в ноль');
 
   const surface = cssBlock('.tab-editor-surface {');
@@ -75,7 +78,14 @@ function cssBlock(selector) {
   const slot = cssBlock('.tab-status-slot {');
   assert(slot.includes('min-height: var(--tab-status-slot);'), 'место под строку статуса зарезервировано');
   assert(slot.includes('max-height:'), 'длинный статус не растягивает окно без предела');
-  assert(HTML.includes('<div class="tab-status-slot">'), 'слот статуса есть в разметке');
+  // 0.897: статус переехал в шапку стана — отдельной полосы над станом нет.
+  assert(HTML.includes('<div class="tab-status-slot tab-status-slot--inline">'),
+    'слот статуса есть в разметке и помечен как «в шапке стана»');
+  const inlineSlot = cssBlock('.tab-status-slot--inline,');
+  assert(inlineSlot.includes('min-height: 1.5rem;'), 'в шапке под статус зарезервировано ≥20 px');
+  assert(HTML.includes('class="tab-at-scroll-hint"'), 'есть индикатор прокрутки стана');
+  const hintCss = cssBlock('.tab-at-scroll-hint {');
+  assert(hintCss.includes('position: absolute;'), 'индикатор прокрутки лежит поверх стана');
 
   assert(HTML.includes('@media (max-height: 760px) {'), 'есть компактный режим низких экранов');
   const compact = HTML.slice(HTML.indexOf('@media (max-height: 760px) {'));

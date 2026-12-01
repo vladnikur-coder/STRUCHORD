@@ -41,10 +41,10 @@ function sha256(text) {
 // 1. Статические инварианты 0.872
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.896'), 'STRUCHORD.html header is ver 0.896');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v896';"), 'sw.js CACHE_NAME is struchord-v896');
-  assert(README.includes('`0.896`'), 'README header is 0.896');
-  assert(ROADMAP.includes('**0.896**'), 'ROADMAP header is 0.896');
+  assert(HTML.includes('ver 0.897'), 'STRUCHORD.html header is ver 0.897');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v897';"), 'sw.js CACHE_NAME is struchord-v897');
+  assert(README.includes('`0.897`'), 'README header is 0.897');
+  assert(ROADMAP.includes('**0.897**'), 'ROADMAP header is 0.897');
 
   assert(HTML.includes('function tabInsertMoveToPart(editor) {'), 'вставка → партия');
   assert(HTML.includes('function tabInsertFillFromPart(editor) {'), 'партия → вставка');

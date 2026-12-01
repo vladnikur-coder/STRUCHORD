@@ -47,10 +47,10 @@ const px = (rem) => Math.round(parseFloat(rem) * 16);
 // 1. Высота стана
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.896'), 'STRUCHORD.html header is ver 0.896');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v896';"), 'sw.js CACHE_NAME is struchord-v896');
-  assert(README.includes('`0.896`'), 'README header is 0.896');
-  assert(ROADMAP.includes('**0.896**'), 'ROADMAP header is 0.896');
+  assert(HTML.includes('ver 0.897'), 'STRUCHORD.html header is ver 0.897');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v897';"), 'sw.js CACHE_NAME is struchord-v897');
+  assert(README.includes('`0.897`'), 'README header is 0.897');
+  assert(ROADMAP.includes('**0.897**'), 'ROADMAP header is 0.897');
 
   const vars = cssBlock('.tab-insert-editor {');
   const m = /--tab-staff-min: clamp\(([\d.]+)rem, ([\d.]+)vh, ([\d.]+)rem\);/.exec(vars);
@@ -79,7 +79,11 @@ const px = (rem) => Math.round(parseFloat(rem) * 16);
     'у .tab-at-host нет минимумов «числом», которые перебивали бы кламп: ' + JSON.stringify(numericMins));
 
   const host = cssBlock('.tab-at-host {');
-  assert(host.includes('flex: 1 1 auto;'), 'стан растёт и забирает свободное место');
+  // 0.897: стан по-прежнему забирает свободное место, но базис 0 — высота
+  // зависит только от окна, а не от нарисованного содержимого (иначе стан
+  // прыгал 342↔288 px при смене масштаба).
+  assert(host.includes('flex: 1 1 0;'), 'стан растёт и забирает свободное место (базис 0)');
+  assert(!host.includes('flex: 1 1 auto;'), 'содержимое стана не задаёт его высоту');
   assert(host.includes('min-height: var(--tab-staff-min);'), 'стан держит минимум из переменной');
   assert(!host.includes('max-height'), 'потолка высоты у стана больше нет');
   assert(host.includes('overflow-y: auto;'), 'длинная вставка прокручивается внутри стана');
