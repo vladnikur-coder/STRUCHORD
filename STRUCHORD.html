@@ -5321,6 +5321,12 @@ body.is-resizing .tab-insert > .chord-ticks-step {
    у линии струны: черта обязана читаться как часть стана, а не как рамка.
    Вертикальные размеры приходят из раскладки (staffTop…staffBottom). */
 .tab-digits-barline { stroke: var(--color-text-secondary); stroke-width: 1; opacity: 1; }
+/* 0.894: засечка доли в линейке счёта блока. Тоньше и бледнее подписи: это
+   опора для глаза, а не счёт. На тактовой доле — чуть выше и заметнее. */
+.tab-digits-tick { stroke: var(--color-text-secondary); stroke-width: 1; opacity: 0.4; }
+.tab-digits-tick.is-bar { opacity: 0.6; }
+/* Номер доли там, где нот нет: подсказка, а не счёт под нотой. */
+.tab-digits-count.is-dim { opacity: 0.5; }
 .tab-digits-halo { fill: var(--tab-digit-halo); }
 .tab-digits-digit {
   fill: var(--color-text-primary);
@@ -16519,7 +16525,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.893</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.894</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -26740,6 +26746,19 @@ const TAB_DIGITS_LENTA_TOP_SHIFT = 2.5;
 // Шаг струн в Ленте не уже этого: 19.6 px кегля требуют места, а 15.5 px —
 // граница, ниже которой цифры соседних струн начинают слипаться.
 const TAB_DIGITS_LENTA_GAP_MIN = 15.5;
+// 0.894: блок редактора расставляет ноты ПО ВРЕМЕНИ (как Лента), поэтому
+// ровный шаг `TAB_DIGITS_STEP_PREF/MIN` здесь больше не раскладка, а только
+// нижняя граница. Между центрами соседних позиций — не меньше
+// TAB_DIGITS_STEP_MIN и не меньше ширины самой широкой цифры пары + 4 px:
+// двузначный «12» шире «1», и по одному левому соседу зазор считать нельзя.
+const TAB_DIGITS_BLOCK_INK_EXTRA = 4;
+// Подписи счёта не ближе этого друг к другу: приглушённый номер доли не
+// ставится, если он налезает на номер соседней ноты (решение владельца).
+const TAB_DIGITS_LABEL_MIN_GAP = 14;
+// Засечка доли в линейке счёта блока — как в линейке Ленты, но своя высота:
+// полоса линейки у блока ниже (0.25 высоты стана), и засечка не должна
+// дотягиваться до подписей.
+const TAB_DIGITS_TICK_H = 6;
 
 // Сколько подписей счёта в одной доле: 1 — четверти, 2 — восьмые,
 // 3 — триоли, 4 — шестнадцатые. Считаем по самой мелкой длительности
@@ -26788,6 +26807,103 @@ function tabDigitsNeed(count, layout) {
 function tabDigitsFontFor(height) {
   const h = Number(height) || 0;
   return Math.max(TAB_DIGITS_FONT_MIN, Math.min(TAB_DIGITS_FONT_MAX, h * TAB_DIGITS_FONT_RATIO));
+}
+
+// 0.894: координаты нот в БЛОКЕ редактора. Владелец: «в блоке ноты стоят на
+// равных расстояниях, поэтому ритм не виден — расставь их по времени, как в
+// Ленте».
+//
+// Идеальный x = левое поле + (start / длина вставки) × ширина полосы. Дальше
+// два ограничения:
+//   • между центрами соседних позиций не меньше minGap = max(18 px, ширины
+//     самой широкой цифры пары + 4 px) — иначе «12» налезает на соседа;
+//   • если цепочка вылезает за правое поле, блок можно расширить до
+//     needWidth (в разметке это minWidth квадрата, не шире ряда), а если и
+//     ряда не хватило — интервалы сжимаются пропорционально, но НЕ ниже
+//     minGap: цифры не налезают даже на самой узкой ручной ширине.
+//
+// Функция чистая: только числа (доли и ширины цифр). Поэтому её и проверяет
+// тест — jsdom не считает раскладку.
+// opts: { starts: number[], halfW: number[], beats, padX, width }
+function tabDigitsBlockPlace(opts) {
+  const o = opts || {};
+  const starts = Array.isArray(o.starts) ? o.starts : [];
+  const halfW = Array.isArray(o.halfW) ? o.halfW : [];
+  const padX = Math.max(0, Number(o.padX) || 0);
+  const spanBeats = Math.max(1e-6, Number(o.beats) || 0);
+  const n = starts.length;
+  if (!n) return { xs: [], gaps: [], needWidth: 0, compressed: false };
+  const half = (i) => Math.max(0, Number(halfW[i]) || 0);
+  // Зазор между позициями i и i+1 — по САМОЙ ШИРОКОЙ цифре пары.
+  const gapAt = (i) => Math.max(
+    TAB_DIGITS_STEP_MIN,
+    Math.max(half(i), half(i + 1)) * 2 + TAB_DIGITS_BLOCK_INK_EXTRA,
+  );
+  // Позиции по времени с проходом слева направо: x_i = max(идеальный, x_{i-1} + minGap).
+  const chain = (width) => {
+    const inner = Math.max(1, width - padX * 2);
+    const xs = [];
+    for (let i = 0; i < n; i += 1) {
+      const ideal = padX + (Math.max(0, Number(starts[i]) || 0) / spanBeats) * inner;
+      // Первая цифра целиком внутри: её чернила не должны лезть за поле.
+      const lo = i === 0 ? Math.max(padX, half(0) + 1) : xs[i - 1] + gapAt(i - 1);
+      xs.push(Math.max(ideal, lo));
+    }
+    const hi = width - Math.max(padX, half(n - 1) + 1);
+    return { xs, hi };
+  };
+  const fits = (width) => {
+    const c = chain(width);
+    return c.xs[n - 1] <= c.hi + 1e-6;
+  };
+  // needWidth — минимальная ширина, при которой цепочка влезает без сжатия.
+  // Нижняя граница — плотная упаковка всех minGap; выше она монотонна
+  // (время растёт медленнее ширины), поэтому годится бисекция.
+  let gapsSum = 0;
+  for (let i = 0; i < n - 1; i += 1) gapsSum += gapAt(i);
+  const wLo = padX * 2 + gapsSum + half(0) + half(n - 1) + 2;
+  const wHi = Math.max(wLo * 2, wLo + 1024);
+  let needWidth = wHi;
+  if (fits(wLo)) {
+    needWidth = wLo;
+  } else if (fits(wHi)) {
+    let lo = wLo;
+    let hi = wHi;
+    for (let k = 0; k < 48 && hi - lo > 0.5; k += 1) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) hi = mid;
+      else lo = mid;
+    }
+    needWidth = hi;
+  }
+  const width = Math.max(1, Number(o.width) || 0);
+  const c = chain(width);
+  let xs = c.xs;
+  const gapsOf = (arr) => {
+    const list = [];
+    for (let i = 0; i < arr.length - 1; i += 1) list.push(arr[i + 1] - arr[i]);
+    return list;
+  };
+  let gaps = gapsOf(xs);
+  let compressed = false;
+  const over = xs[n - 1] - c.hi;
+  if (over > 1e-6) {
+    // Сжатие: убираем «запас» (то, что выше minGap) пропорционально. Если
+    // запаса нет вовсе — интервалы остаются на minGap, цифры не налезают,
+    // а край блока просто обрезает хвост (ручная ширина уже не влезает).
+    compressed = true;
+    let room = 0;
+    for (let i = 0; i < n - 1; i += 1) room += Math.max(0, gaps[i] - gapAt(i));
+    const k = room > 1e-6 ? Math.min(1, over / room) : 0;
+    const next = [xs[0]];
+    for (let i = 0; i < n - 1; i += 1) {
+      const g = Math.max(gapAt(i), gaps[i] - (gaps[i] - gapAt(i)) * k);
+      next.push(next[i] + g);
+    }
+    xs = next;
+    gaps = gapsOf(xs);
+  }
+  return { xs, gaps, needWidth: Math.round(needWidth * 10) / 10, compressed };
 }
 
 // Чистая раскладка стана: ноты → нотовые позиции, позиции → координаты.
@@ -26915,7 +27031,35 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
   // поджимается двузначный лад, чтобы не налезть на соседа.
   const spanBeats = Math.max(1e-6, Number(beats) || 0);
   const timeX = (start) => clampNumberValue((Number(start) || 0) / spanBeats, 0, 1) * width;
+  // 0.894: блок редактора расставляет ноты по времени (см. tabDigitsBlockPlace).
+  // Кегль стана уже посчитан, поэтому ширины цифр берём от него: «12» вдвое
+  // шире «1», и минимальный зазор считается по паре позиций.
+  let blockPlace = null;
+  if (!isLenta && !isCell) {
+    const inkHalf = groups.map((g) => {
+      let widest = 1;
+      g.digits.forEach((d) => {
+        widest = Math.max(widest, String(d.label || d.fret).length);
+      });
+      return (0.62 * widest * font) / 2;
+    });
+    blockPlace = tabDigitsBlockPlace({
+      starts: groups.map((g) => Number(g.start) || 0),
+      beats: spanBeats,
+      halfW: inkHalf,
+      padX,
+      width,
+    });
+  }
   const roomFor = (index) => {
+    if (blockPlace) {
+      // В блоке место — это расстояние до ближайшего соседа по времени.
+      const xs = blockPlace.xs;
+      const left = index > 0 ? xs[index] - xs[index - 1] : Infinity;
+      const right = index < xs.length - 1 ? xs[index + 1] - xs[index] : Infinity;
+      const r = Math.min(left, right);
+      return Number.isFinite(r) ? Math.max(1, r) : Math.max(1, boxW);
+    }
     if (!isLenta) return step;
     const cur = groups[index];
     const next = groups[index + 1];
@@ -26951,7 +27095,11 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     // 0.883: в Ленте цифра стоит ЦЕНТРОМ на своём моменте — так же, как
     // центрирована подпись счёта под ней (`.tl-count` с translateX(-50%)).
     // Левая привязка 0.881 смещала цифру на полширины вправо от тика.
-    const x = isLenta ? timeX(group.start) : firstX + index * step;
+    // 0.894: в блоке редактора x тоже по времени (плюс минимальный зазор);
+    // равномерный шаг остался только у клетки в ряду.
+    const x = isLenta
+      ? timeX(group.start)
+      : (blockPlace ? blockPlace.xs[index] : firstX + index * step);
     // Аккорд (две-три ноты на одной доле) — единственный случай, когда
     // цифры стоят в соседних строках и могут налезть друг на друга. Там
     // поджимаем кегль под расстояние между линиями; одиночная нота в доле
@@ -26997,10 +27145,14 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
 
   // Подписи «и»/«та» уже, чем номер доли, но и у них есть предел: если
   // стан сжали в узкой клетке, дробные подписи соседей налезли бы друг на
-  // друга — в этом случае оставляем только номера долей.
+  // друга — в этом случае оставляем только номера долей. В блоке 0.894
+  // «тесно» — это расстояние до ближайшего соседа, а не средний шаг.
   const labelRoom = countFont * 1.15;
+  const labelStep = blockPlace
+    ? (rooms.length ? Math.min(step, Math.min(...rooms)) : step)
+    : step;
   const labels = isLenta ? [] : positions
-    .filter((p) => p.label && (p.labelBeat || step >= labelRoom))
+    .filter((p) => p.label && (p.labelBeat || labelStep >= labelRoom))
     .map((p) => ({ x: p.x, text: p.label, beat: p.labelBeat }));
 
   // 0.893: тактовые черты ВНУТРИ вставки. Границы тактов берём из размера:
@@ -27019,9 +27171,11 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
   }
   // x черты. В Ленте — ровно момент начала такта: так же, по времени от
   // левого края клетки, считает свою тактовую черту общая линейка счёта
-  // (renderRhythmTrack), поэтому вертикали совпадают. В сетке редактора шаг
-  // равномерный по номеру ноты, время в пиксели не переводится: черта встаёт
-  // посередине между последней нотой такта и первой нотой следующего.
+  // (renderRhythmTrack), поэтому вертикали совпадают.
+  // 0.894: в блоке черта тоже стоит по ВРЕМЕНИ, но не ближе половины
+  // минимального зазора к соседним нотам — окно между серединами соседних
+  // нот (решение владельца). В ячейке ряда — прежнее: посередине между
+  // последней нотой такта и первой нотой следующего, там шаг равномерный.
   const barlineX = (b) => {
     if (isLenta) return timeX(b);
     let prev = -1;
@@ -27030,6 +27184,25 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
       if (p.start < b - 1e-6) prev = i;
       else if (next < 0) next = i;
     });
+    if (blockPlace) {
+      const xsB = blockPlace.xs;
+      const xTime = padX + (b / spanBeats) * boxW;
+      // Окно — между серединами соседних нот: дальше середины черта не уходит.
+      const midPrev = prev >= 0 ? (xsB[prev] + xTime) / 2 : xTime;
+      const midNext = next >= 0 ? (xTime + xsB[next]) / 2 : xTime;
+      let x = clampNumberValue(xTime, Math.min(midPrev, midNext), Math.max(midPrev, midNext));
+      // …но и не ближе половины минимального зазора к ноте: если окно прижало
+      // черту к цифре (нота стоит ровно на границе такта), ставим её посередине
+      // между соседними нотами — как в 0.893.
+      const half = TAB_DIGITS_STEP_MIN / 2;
+      if (prev >= 0 && Math.abs(x - xsB[prev]) < half) {
+        x = (xsB[prev] + (next >= 0 ? xsB[next] : xTime)) / 2;
+      }
+      if (next >= 0 && Math.abs(xsB[next] - x) < half) {
+        x = ((prev >= 0 ? xsB[prev] : xTime) + xsB[next]) / 2;
+      }
+      return x;
+    }
     const xAt = (i) => (i >= 0 && i < positions.length ? positions[i].x : firstX + i * step);
     if (prev >= 0 && next >= 0) return (xAt(prev) + xAt(next)) / 2;
     if (prev >= 0) return xAt(prev) + step / 2; // нот следующего такта нет
@@ -27040,8 +27213,48 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     x: clampNumberValue(barlineX(b), 2, width - 2),
   }));
 
+  // 0.894: линейка счёта блока. Подписи остаются под своими нотами (их центр
+  // равен центру цифры), а к ним добавляются две вещи из линейки Ленты:
+  //   • тонкая засечка на КАЖДОЙ доле — по времени, а не по номеру ноты;
+  //   • приглушённый номер доли там, где нот нет, — если он не налезает на
+  //     соседнюю подпись (центры не ближе TAB_DIGITS_LABEL_MIN_GAP).
+  // Ячейка ряда и Лента не меняются: у них своя линейка.
+  const beatTicks = [];
+  const ghostLabels = [];
+  if (blockPlace) {
+    const beatsTotal = Math.max(1, Math.round(spanBeats));
+    const barOffsetInt = Math.round(beatOffset);
+    const tickTop = rulerTop + 1;
+    for (let b = 0; b <= beatsTotal; b += 1) {
+      beatTicks.push({
+        x: clampNumberValue(padX + (b / spanBeats) * boxW, 0.75, width - 0.75),
+        top: tickTop,
+        h: (b + barOffsetInt) % perBar === 0 ? TAB_DIGITS_TICK_H * 1.5 : TAB_DIGITS_TICK_H,
+        bar: (b + barOffsetInt) % perBar === 0,
+      });
+    }
+    const taken = labels.map((l) => l.x);
+    for (let b = 0; b < beatsTotal; b += 1) {
+      if (positions.some((p) => Math.abs((Number(p.start) || 0) - b) < 1e-6)) continue;
+      const x = padX + (b / spanBeats) * boxW;
+      if (!(x > 1 && x < width - 1)) continue;
+      if (taken.some((tx) => Math.abs(tx - x) < TAB_DIGITS_LABEL_MIN_GAP)) continue;
+      const text = typeof countLabelFor === 'function'
+        ? countLabelFor(b + beatOffset, 0, stepsPerBeat, perBar)
+        : '';
+      if (!text) continue;
+      taken.push(x);
+      ghostLabels.push({ x, text });
+    }
+  }
+
   const widest = positions.reduce((max, p) => Math.max(max, p.digits.reduce((m, d) => Math.max(m, d.label.length), 0)), 1);
-  const haloW = Math.max(6, Math.min(step * 0.92, 0.62 * fontUsed * widest + 3));
+  // Подложка не должна задевать соседнюю позицию: в блоке сосед — не средний
+  // шаг, а ближайшее расстояние по времени.
+  const haloStep = blockPlace
+    ? Math.max(1, rooms.length ? Math.min(step, Math.min(...rooms)) : step)
+    : step;
+  const haloW = Math.max(6, Math.min(haloStep * 0.92, 0.62 * fontUsed * widest + 3));
   // В Ленте подложка ровно по чернилам цифры плюс 1 px с каждой стороны —
   // как в 0.880: линия разрывается вокруг цифры, но соседние линии целы.
   const haloH = isLenta
@@ -27064,8 +27277,14 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     beatOffset,
     stepsPerBeat,
     barlines,
+    beatTicks,
+    ghostLabels,
     positions,
     labels,
+    // 0.894: сколько ширины нужно стану, чтобы ноты встали по времени без
+    // сжатия. По этому числу разметка расширяет блок (не шире ряда).
+    needWidth: blockPlace ? blockPlace.needWidth : 0,
+    compressed: blockPlace ? blockPlace.compressed : false,
     width,
     height,
     padX,
@@ -27120,6 +27339,12 @@ function tabDigitsSvgMarkup(layout) {
     const bx = tabDigitsNum(bar.x);
     parts.push(`<line class="tab-digits-barline" stroke-width="1" x1="${bx}" y1="${tabDigitsNum(L.staffTop)}" x2="${bx}" y2="${tabDigitsNum(L.staffBottom)}"></line>`);
   });
+  // 0.894: засечки долей в линейке счёта блока — тонкие вертикали по времени,
+  // как деления линейки Ленты. Стоят в полосе линейки, выше подписей.
+  (L.beatTicks || []).forEach((t) => {
+    const tx = tabDigitsNum(t.x);
+    parts.push(`<line class="tab-digits-tick${t.bar ? ' is-bar' : ''}" stroke-width="1" x1="${tx}" y1="${tabDigitsNum(t.top)}" x2="${tx}" y2="${tabDigitsNum(t.top + t.h)}"></line>`);
+  });
   // 0.883: все цифры стоят центром на своём x — и в Ленте, и в сетке.
   // В Ленте ширина подложки считается по конкретной цифре («12» шире, чем
   // «3»), в сетке — общая на шаг раскладки.
@@ -27151,6 +27376,11 @@ function tabDigitsSvgMarkup(layout) {
     if (!p.label) return;
     const size = p.labelBeat ? L.beatFont : L.countFont;
     parts.push(`<text class="tab-digits-count${p.labelBeat ? ' is-beat' : ''}" x="${tabDigitsNum(p.x)}" y="${tabDigitsNum(L.rulerBaseline)}" font-size="${tabDigitsNum(size)}" text-anchor="middle">${p.label}</text>`);
+  });
+  // 0.894: номера долей там, где нот нет, — приглушённые и мельче номера
+  // под нотой, чтобы счёт под нотой оставался главным.
+  (L.ghostLabels || []).forEach((g) => {
+    parts.push(`<text class="tab-digits-count is-dim" x="${tabDigitsNum(g.x)}" y="${tabDigitsNum(L.rulerBaseline)}" font-size="${tabDigitsNum(L.countFont)}" text-anchor="middle">${g.text}</text>`);
   });
   return `<svg class="tab-digits-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">${parts.join('')}</svg>`;
 }
@@ -27354,6 +27584,9 @@ function tabDigitsFit(root) {
   });
   // Отдельный блок «в начале секции»: поведение 0.877 — если стан не
   // влезает, квадрат растягивается до нужной ширины (не шире своей строки).
+  // 0.894: «сколько нужно» считает сама раскладка — это ширина, при которой
+  // ноты встают по времени и не ближе минимального зазора друг к другу.
+  // Раньше мерили «18 px на ноту» без учёта времени и двузначных ладов.
   Array.prototype.slice.call(scope.querySelectorAll('.tab-insert--digits[data-tab-positions]')).forEach((card) => {
     if (card.closest('.chord-wrapper--tab')) return;
     const inner = card.closest('.square-inner');
@@ -27361,11 +27594,28 @@ function tabDigitsFit(root) {
     if (!inner || !host) return;
     const cap = host.clientWidth;
     if (!(cap > 0)) return;
-    const n = Math.max(1, Number(card.dataset.tabPositions) || 1);
-    const need = tabDigitsNeed(n, 'block').min;
+    const body = card.querySelector('.tab-insert-body--digits');
+    let need = 0;
+    try {
+      const spec = JSON.parse(decodeURIComponent((body && body.dataset.tabThumb) || ''));
+      if (spec && Array.isArray(spec.n) && spec.n.length) {
+        const needLayout = tabDigitsLayout(
+          spec.n, spec.b, spec.t,
+          tabInsertDomainFrom({ tabInstrument: spec.i, tabTuning: spec.g }),
+          { layout: 'block', width: cap, height: Math.round(body.clientHeight) || 96 },
+        );
+        need = Number(needLayout.needWidth) || 0;
+      }
+    } catch (_) {
+      need = 0;
+    }
+    if (!(need > 0)) need = tabDigitsNeed(Math.max(1, Number(card.dataset.tabPositions) || 1), 'block').min;
     const pct = Number(String(inner.style.width || '').replace('%', '')) || 100;
     const natural = (cap * pct) / 100;
-    const target = Math.min(need, cap);
+    // Ручная ширина (ползунок тактов) сужает блок, но не запрещает рост:
+    // расти можно до ширины ряда, а если и её не хватило — раскладка
+    // сжимает интервалы, не опускаясь ниже минимального зазора.
+    const target = Math.min(cap, Math.max(natural, need));
     if (natural + 0.5 < target) inner.style.minWidth = Math.round(target) + 'px';
     else if (inner.style.minWidth) inner.style.minWidth = '';
   });

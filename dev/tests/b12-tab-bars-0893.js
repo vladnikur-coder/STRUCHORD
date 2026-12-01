@@ -58,11 +58,11 @@ const between = (from, to) => {
 // 1. Статика: где нарисовано, чем покрашено, чем отмерен зазор
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.893'), 'STRUCHORD.html header is ver 0.893');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v893';"), 'sw.js CACHE_NAME is struchord-v893');
-  assert(README.includes('`0.893`'), 'README header is 0.893');
-  assert(ROADMAP.includes('**0.893**'), 'ROADMAP header is 0.893');
-  assert(CHANGELOG.includes('## 0.893'), 'CHANGELOG has 0.893 entry');
+  assert(HTML.includes('ver 0.894'), 'STRUCHORD.html header is ver 0.894');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v894';"), 'sw.js CACHE_NAME is struchord-v894');
+  assert(README.includes('`0.894`'), 'README header is 0.894');
+  assert(ROADMAP.includes('**0.894**'), 'ROADMAP header is 0.894');
+  assert(CHANGELOG.includes('## 0.894'), 'CHANGELOG has 0.894 entry');
 
   const layout = between('function tabDigitsLayout(', 'function tabDigitsNum(');
   // А. Границы тактов считаются от размера, а не от вида карточки.
@@ -253,8 +253,9 @@ async function runGeometry() {
   assert(Math.abs(Number(/y2="([\d.]+)"/.exec(g.barLine)[1]) - g.lentaBottom) < 0.01,
     'низ черты = нижняя струна');
 
-  // В. Сетка редактора: черта посередине между последней нотой такта и первой
-  //    нотой следующего. У «Куклы» это ноты со стартами 3 и 4.
+  // В. Сетка редактора: у «Куклы» нота стоит ровно на границе такта, поэтому
+  //    черта отступает от неё на половину зазора и встаёт ровно посередине
+  //    между нотами со стартами 3 и 4 (0.894: x нот — по времени).
   const blockPos = Array.from(g.blockPos).map(r3);
   const expectedBlockX = (blockPos[4] + blockPos[5]) / 2;
   assert.strictEqual(Array.from(g.blockBars).map(r3).length, 1, 'в блоке одна черта');
@@ -268,10 +269,12 @@ async function runGeometry() {
   const cellPos = Array.from(g.cellMidPos).map(r3);
   assert(Math.abs(Array.from(g.cellMid)[0] - (cellPos[0] + cellPos[1]) / 2) < 0.05,
     'в ячейке ряда черта тоже посередине между нотами соседних тактов');
-  // Д. Нот после границы нет — черта уходит на полшага за последнюю ноту.
+  // Д. Нот после границы нет — черта стоит в точке начала такта по времени.
+  // 0.894: в блоке x нот считается по времени, поэтому граница такта — это
+  // её собственный момент: 8 px поля + 4/8 полосы (400 − 16) = 200.
   assert.strictEqual(Array.from(g.gapOnlyFirst).length, 1, 'граница такта есть, даже если второй такт пуст');
-  assert(Math.abs(Array.from(g.gapOnlyFirst)[0] - (g.gapOnlyLastPos + g.gapOnlyStep / 2)) < 0.05,
-    'при пустом втором такте черта — на полшага за последней нотой');
+  assert(Math.abs(Array.from(g.gapOnlyFirst)[0] - (8 + (4 / 8) * 384)) < 0.05,
+    'при пустом втором такте черта — в точке начала такта по времени');
 
   // Е. «Воздух» сверху не съел ни кегль, ни шаг, ни низ.
   const INK = 0.72;
