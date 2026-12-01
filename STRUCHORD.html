@@ -16525,7 +16525,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.894</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.895</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -23646,6 +23646,21 @@ function formatSquareBars(bars) {
   if (Math.abs(bars - r) < 0.01) return r;
   return Math.round(bars * 100) / 100;
 }
+// 0.895: подпись длины квадрата у бейджа. У таб-строки длина больше не обязана
+// быть целыми тактами (см. tabInsertValidRowBeats): «0.5 такта» читается
+// плохо, поэтому половину/четверть показываем знаком.
+function squareBeatsLabel(bars) {
+  const v = Number(bars);
+  if (!Number.isFinite(v)) return String(formatSquareBars(bars));
+  const frac = Math.round(v * 100) / 100;
+  if (frac > 0 && frac < 1) {
+    if (Math.abs(frac - 0.5) < 1e-6) return '½';
+    if (Math.abs(frac - 0.25) < 1e-6) return '¼';
+    if (Math.abs(frac - 0.75) < 1e-6) return '¾';
+    return String(frac);
+  }
+  return String(formatSquareBars(v));
+}
 
 function getEventSpanInParentUnits(ev, parentTs) {
   const ownTs = getEventOwnTimeSig(ev, parentTs);
@@ -24773,6 +24788,46 @@ function tabInsertValidBeats(beats, parentTs) {
   if (typeof beats !== 'number' || !Number.isFinite(beats)) return false;
   const bars = beats / getGridUnitsPerBar(parentTs);
   return bars >= 1 && bars <= TAB_INSERT_MAX_BARS && Math.abs(bars - Math.round(bars)) < 1e-8;
+}
+// 0.895: длина таб-строки (отдельной строки в списке квадратов).
+//
+// Владелец: «при перемещении таба на отдельную строчку вставка меняет размер:
+// половина такта становится целым тактом». Причина была в правиле «строка —
+// только целыми тактами»: ячейку на 2 доли в 4/4 бросок в пустое место
+// поднимал до 4 долей. Теперь строка может занимать и неполный такт — ровно
+// столько, сколько занимала вставка: от одной доли по сетке 1/16, меньше
+// такта. Целые такты проверяются прежним правилом (верхнего предела у них
+// нет — TAB_INSERT_MAX_BARS = Infinity с 0.883).
+function tabInsertValidRowBeats(beats, parentTs) {
+  if (typeof beats !== 'number' || !Number.isFinite(beats) || beats <= 0) return false;
+  const bar = getGridUnitsPerBar(parentTs);
+  if (!(bar > 0)) return false;
+  if (beats >= bar - 1e-8) return tabInsertValidBeats(beats, parentTs);
+  if (beats < 1 - 1e-8) return false;
+  // 1/16 — самая мелкая доля, которую вообще можно записать в такт.
+  return Math.abs(beats * 16 - Math.round(beats * 16)) < 1e-6;
+}
+// Длина, с которой таб встаёт в отдельную строку: свою длину сохраняем, а
+// негодную (мусор из старого файла, дробь мельче 1/16) доводим до целых
+// тактов прежним правилом — так строка всегда валидна.
+function tabRowBeatsFor(beats, parentTs) {
+  const v = Math.round((Number(beats) || 0) * 1e6) / 1e6;
+  if (tabInsertValidRowBeats(v, parentTs)) return v;
+  const bar = Math.max(1, getGridUnitsPerBar(parentTs));
+  const rounded = Math.max(bar, Math.ceil(v / bar - 1e-6) * bar);
+  return Math.min(rounded, bar * TAB_INSERT_MAX_BARS);
+}
+// 0.895: одна проверка длины для цели любого вида — ячейка живёт в ряду и
+// меряется прежним правилом, отдельная строка — правилом строки.
+function tabValidBeatsFor(beats, parentTs, isCell) {
+  return isCell ? tabInsertValidBeats(beats, parentTs) : tabInsertValidRowBeats(beats, parentTs);
+}
+// На сколько вырасти, если нота не помещается: у ячейки ровно на такт, у
+// строки — до целых тактов (2 доли в 4/4 + такт = 6 → 8: строка на 6 долей
+// невалидна, а неполный такт сам себе длиной быть может).
+function tabGrownBeats(beats, parentTs, isCell) {
+  const extended = Number(beats) + getGridUnitsPerBar(parentTs);
+  return isCell ? extended : tabRowBeatsFor(extended, parentTs);
 }
 // B-12.12: приёмы TAB. Санитайзеры и звук переиспользованы из партий; связь — на принимающей
 // ноте только у tie; H/P, фразировка и слайды — на исходной, как в GP.
@@ -26097,10 +26152,20 @@ function tabInsertCleanNotes(rawNotes, beats, parentTs, domain) {
 // Смена размера сохраняет музыкальную длительность (валюта — знаменатель
 // размера), затем дополняет только хвост до целого такта. Ничего не режем.
 function tabInsertConvertMeter(sq, oldTs, newTs) {
-  if (!tabInsertValidBeats(sq.beats, oldTs) || !Array.isArray(sq.notes)) return null;
+  // 0.895: неполный такт (таб-строка из половины такта) при смене размера
+  // остаётся неполным: длительность в долях не округляется до целого такта,
+  // масштабируется только запись нот — по отношению знаменателей.
+  const subBar = !tabInsertValidBeats(sq.beats, oldTs) && tabInsertValidRowBeats(sq.beats, oldTs);
+  if ((!subBar && !tabInsertValidBeats(sq.beats, oldTs)) || !Array.isArray(sq.notes)) return null;
   const notes = tabInsertCleanNotes(sq.notes, sq.beats, oldTs);
   if (notes.length !== sq.notes.length) return null;
   const ratio = parseTimeSig(newTs).denominator / parseTimeSig(oldTs).denominator;
+  if (subBar) {
+    const beats = Math.round(sq.beats * ratio * 1e6) / 1e6;
+    if (!tabInsertValidRowBeats(beats, newTs)) return null;
+    const scaled = tabInsertCleanNotes(notes.map(n => ({ ...n, start: n.start * ratio, dur: n.dur * ratio })), beats, newTs);
+    return scaled.length === notes.length ? { beats, notes: scaled } : null;
+  }
   const bar = getGridUnitsPerBar(newTs);
   const bars = Math.ceil(sq.beats * ratio / bar - 1e-9);
   if (bars < 1 || bars > TAB_INSERT_MAX_BARS) return null;
@@ -27389,7 +27454,8 @@ function tabDigitsSvgMarkup(layout) {
 function tabDigitsSpanText(beats, beatsPerBar, beatOffset, isCell) {
   const b = Number(beats) || 0;
   const off = Number(beatOffset) || 0;
-  if (isCell && b > 0 && Math.abs(b - Math.round(b)) < 1e-6) {
+  // 0.895: неполный такт подписывается долями — и у строки, и у ячейки.
+  if (b > 0 && b < beatsPerBar - 1e-6 && Math.abs(b - Math.round(b)) < 1e-6) {
     const n = Math.round(b);
     const from = Math.round(off) + 1;
     const to = from + n - 1;
@@ -27652,7 +27718,9 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   const noteWord = count % 10 === 1 && count % 100 !== 11 ? 'нота'
     : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? 'ноты' : 'нот';
   let lenLabel;
-  if (isCell && beats < beatsPerBar - 1e-6) {
+  // 0.895: неполный такт подписывается долями и у строки (не только у ячейки):
+  // «0.5 такта» в шапке вставки читается плохо.
+  if (beats < beatsPerBar - 1e-6) {
     const bFmt = formatSquareBars(beats);
     const beatWord = bFmt === 1 ? 'доля' : (bFmt >= 2 && bFmt <= 4 ? 'доли' : 'долей');
     lenLabel = `${bFmt} ${beatWord}`;
@@ -27968,8 +28036,9 @@ function tabInsertEditNotes(secId, sqId, label, mutate) {
   const end = next.notes.reduce((max, n) => Math.max(max, n.start + tabInsertNoteDuration(n)), 0);
   if (end > next.beats + 1e-8) {
     // При одном переполнении добавляем ровно один такт, не произвольный хвост.
-    const extended = next.beats + getGridUnitsPerBar(ts);
-    if (!tabInsertValidBeats(extended, ts) || end > extended + 1e-8) {
+    // 0.895: у строки неполный такт наращивается до целых тактов.
+    const extended = tabGrownBeats(next.beats, ts, isCell);
+    if (!tabValidBeatsFor(extended, ts, isCell) || end > extended + 1e-8) {
       showToast('Ноты не помещаются: за один раз добавляется один такт'); return false;
     }
     next.beats = extended;
@@ -28047,7 +28116,9 @@ function tabInsertAddNote(secId, sqId) {
 function tabInsertSetBeats(secId, sqId, val) {
   const target = tabInsertTarget(secId, sqId); if (!target) return false;
   const { sec, sq, editor } = target, ts = sec.timeSig || globalTimeSig, beats = Number(val);
-  if (!tabInsertValidBeats(beats, ts)) { showToast('Длина таб-вставки — от 1 до 4 целых тактов'); return false; }
+  // 0.895: длина строки — от одной доли по сетке 1/16, неполный такт больше
+  // не раздувается до целого (верхнего предела нет — он общий, 0.883).
+  if (!tabInsertValidRowBeats(beats, ts)) { showToast('Длина таб-вставки — от 1 доли: неполный такт или целые такты'); return false; }
   const source = editor ? editor.draft : sq;
   const end = tabInsertCleanNotes(source.notes, source.beats, ts).reduce((max, n) => Math.max(max, n.start + tabInsertNoteDuration(n)), 0);
   if (end > beats + 1e-8) { showToast('Нельзя уменьшить длину: за новой границей есть ноты'); return false; }
@@ -30976,8 +31047,10 @@ function tabAtMove(delta) {
   }
   start = Math.round(Math.max(0, start) * 1e9) / 1e9;
   if (start >= st.beats - TAB_AT_EPS) {
-    const extended = st.beats + st.unitsPerBar;
-    if (!tabInsertValidBeats(extended, st.ts)) return;
+    // 0.895: строка на неполный такт растёт до целых тактов, а не встаёт.
+    const isCellDraft = !!(editor && editor.isCell);
+    const extended = tabGrownBeats(st.beats, st.ts, isCellDraft);
+    if (!tabValidBeatsFor(extended, st.ts, isCellDraft)) return;
     start = st.beats;
     if (!tabInsertSetBeats(editor.secId, editor.sqId, extended)) return;
   }
@@ -31461,7 +31534,7 @@ function tabEditorResizeBeats(editor, rawValue) {
   const barsWanted = Math.round((want / unitsPerBar) * 1e6) / 1e6;
   const isWholeBars = Number.isInteger(barsWanted) && want >= unitsPerBar - 1e-6 && want <= TAB_INSERT_MAX_BARS * unitsPerBar + 1e-6;
   if (!isSubBar && !isWholeBars) {
-    showToast('Длина таб-вставки — от 1 доли, целыми тактами');
+    showToast('Длина таб-вставки — от 1 доли: неполный такт или целые такты');
     return false;
   }
   if (!editor.gpBars) {
@@ -31809,7 +31882,8 @@ function openTabInsertEditor(secId, sqId, options) {
       if (!editor.isCell && !wantInline) {
         const pos = Number.isInteger(editor.position) ? editor.position : Number(pTarget);
         const moved = Number.isInteger(pos) && pos !== editor.entryIndex;
-        const rowBeats = Math.max(curBarUnits, Math.ceil(editor.draft.beats / curBarUnits - 1e-6) * curBarUnits);
+        // 0.895: строка сохраняет свою длину — неполный такт остаётся неполным.
+        const rowBeats = tabRowBeatsFor(editor.draft.beats, curSecTs);
         if (JSON.stringify({ ...editor.draft, beats: rowBeats }) !== JSON.stringify(editor.entrySnapshot) || moved) {
           songStore.dispatch('tab/editor-apply', () => {
             current.sq.beats = rowBeats;
@@ -31887,7 +31961,13 @@ function openTabInsertEditor(secId, sqId, options) {
       }
       if (editor.isCell && !wantInline) {
         const pos = Math.max(0, Math.min(current.sec.squares.length, Number(pTarget) || 0));
-        const rowBeats = Math.max(curBarUnits, Math.ceil(editor.draft.beats / curBarUnits - 1e-6) * curBarUnits);
+        // 0.895: ячейка на половину такта встаёт строкой той же длины. Если у
+        // ячейки свой размер (ev.timeSig), черновик записан в его единицах —
+        // переводим в единицы секции.
+        const draftRowBeats = (current.ev && current.ev.timeSig)
+          ? convertSpanBetweenTimeSigs(editor.draft.beats, current.ev.timeSig, curSecTs)
+          : editor.draft.beats;
+        const rowBeats = tabRowBeatsFor(draftRowBeats, curSecTs);
         songStore.dispatch('tab/editor-apply', () => {
           const oldSpan = Number(current.ev.span) || 1;
           const srcEvents = current.sq.events;
@@ -46297,12 +46377,16 @@ function dragRowBeatsForProbe(st, sec) {
   let beats = Math.max(1 / 16, Number(ev && ev.span) || 1);
   const srcTs = srcSec.timeSig || globalTimeSig;
   const dstTs = sec.timeSig || globalTimeSig;
-  if (srcTs !== dstTs && typeof tabInsertConvertMeter === 'function') {
-    const conv = tabInsertConvertMeter({ beats, notes: [] }, srcTs, dstTs);
+  // 0.895: у таб-ячейки может быть свой размер — переводим от него, как в
+  // dragMoveCommit, иначе открытое место под грузом примеряет не тот размер.
+  const srcMeter = (ev && ev.timeSig) ? ev.timeSig : srcTs;
+  if (srcMeter !== dstTs && typeof tabInsertConvertMeter === 'function') {
+    const conv = tabInsertConvertMeter({ beats, notes: [] }, srcMeter, dstTs);
     if (conv) beats = conv.beats;
   }
-  const barUnits = getGridUnitsPerBar(dstTs);
-  return Math.max(barUnits, Math.ceil(beats / barUnits - 1e-6) * barUnits);
+  // 0.895: ту же длину, что запишет dragMoveCommit, — иначе открытое пустое
+  // место примеряет чужой размер и прыгает под грузом.
+  return tabRowBeatsFor(beats, dstTs);
 }
 
 function dragGapHeight(st, list) {
@@ -46669,8 +46753,12 @@ function dragMoveCommit(st, drop) {
   // Длина груза в единицах приёмника.
   let beats = item.beats;
   let notes = item.notes || [];
-  if (!isChord && srcTs !== dstTs) {
-    const conv = tabInsertConvertMeter({ beats, notes }, srcTs, dstTs);
+  // 0.895: у таб-ячейки может быть СВОЙ размер (ev.timeSig) — тогда её span
+  // записан в единицах этого размера, и переводить надо от него, а не от
+  // размера секции.
+  const srcMeter = (!isChord && item.ev && item.ev.timeSig) ? item.ev.timeSig : srcTs;
+  if (!isChord && srcMeter !== dstTs) {
+    const conv = tabInsertConvertMeter({ beats, notes }, srcMeter, dstTs);
     if (!conv) {
       showToast('Нельзя перенести: таб не помещается в размер этой секции');
       return false;
@@ -46678,8 +46766,11 @@ function dragMoveCommit(st, drop) {
     beats = conv.beats;
     notes = conv.notes;
   }
-  const barUnits = getGridUnitsPerBar(dstTs);
-  const rowBeats = isChord ? null : Math.max(barUnits, Math.ceil(beats / barUnits - 1e-6) * barUnits);
+  // 0.895: таб-вставка встаёт на отдельную строку СО СВОЕЙ длиной. Раньше её
+  // поднимали до целого такта приёмника, и ячейка на половину такта после
+  // броска в пустое место становилась целым тактом (жалоба владельца:
+  // «при перемещении таба на отдельную строчку вставка меняет размер»).
+  const rowBeats = isChord ? null : tabRowBeatsFor(beats, dstTs);
   const cellBeats = Math.max(1 / 16, Math.round(beats * 1e6) / 1e6);
   // Пауза на месте аккорда: длина в единицах размера такта-источника.
   const restSpan = item.ev ? Math.max(1, roundSpan(getEventSpanInParentUnits(item.ev, srcTs))) : 1;
@@ -47346,7 +47437,7 @@ function setSquareBeats(sectionId, squareId) {
   const sq = sec.squares.find(s => s.id === squareId);
   if (!sq) return;
   if (sq.type === 'tab') {
-    const bars = prompt('Длина таб-вставки: от 1 до 4 целых тактов', String(sq.beats / getGridUnitsPerBar(sec.timeSig || globalTimeSig)));
+    const bars = prompt('Длина таб-вставки: от 1 доли (половина такта — 0.5)', String(sq.beats / getGridUnitsPerBar(sec.timeSig || globalTimeSig)));
     if (bars !== null) tabInsertSetBeats(sectionId, squareId, Number(bars) * getGridUnitsPerBar(sec.timeSig || globalTimeSig));
     return;
   }
@@ -80658,7 +80749,7 @@ function renderSectionsGrid() {
           ${tabSquareControlsHtml(sec, sq, sqIdx)}
 ` : ''}
           ${sqRepeatHtml}
-          <span class="square-beats-badge" onclick="event.stopPropagation(); setSquareBeats(${sec.id},${sq.id})" title="Изменить количество тактов">${formatSquareBars(sqBeats / beatsPerBar)} такт${formatSquareBars(sqBeats / beatsPerBar) !== 1 ? 'а' : ''}</span>
+          <span class="square-beats-badge" onclick="event.stopPropagation(); setSquareBeats(${sec.id},${sq.id})" title="Изменить количество тактов">${squareBeatsLabel(sqBeats / beatsPerBar)} такт${formatSquareBars(sqBeats / beatsPerBar) !== 1 ? 'а' : ''}</span>
         </div>
       </div>`;
     });
@@ -82054,7 +82145,7 @@ function buildSectionSquaresListHtml(sec) {
           ${tabSquareControlsHtml(sec, sq, sqIdx)}
 ` : ''}
         ${sqRepeatHtml}
-        <span class="square-beats-badge" onclick="event.stopPropagation(); setSquareBeats(${sec.id},${sq.id})" title="Изменить количество тактов">${formatSquareBars(sqBeats / beatsPerBar)} такт${formatSquareBars(sqBeats / beatsPerBar) !== 1 ? 'а' : ''}</span>
+        <span class="square-beats-badge" onclick="event.stopPropagation(); setSquareBeats(${sec.id},${sq.id})" title="Изменить количество тактов">${squareBeatsLabel(sqBeats / beatsPerBar)} такт${formatSquareBars(sqBeats / beatsPerBar) !== 1 ? 'а' : ''}</span>
       </div>
     </div>`;
   });
@@ -83050,8 +83141,13 @@ function attachSquareResizeHandlers() {
           let hitNoteFloor = false;
           const calcTabBeats = (cx) => {
             const rawBeats = (startW + (cx - startXTab)) / pxPerBeat;
-            const wantBars = Math.round(rawBeats / beatsPerBar);
-            const wantBeats = wantBars * beatsPerBar;
+            // 0.895: неполный такт тянется по долям — как длина таб-ячейки в
+            // редакторе вставки; полный и дальше — по целым тактам. Иначе
+            // половину такта нельзя ни получить, ни удержать: тяга
+            // перепрыгивала на целый такт.
+            const wantBeats = rawBeats < beatsPerBar - 1e-6
+              ? Math.max(1, Math.round(rawBeats))
+              : Math.round(rawBeats / beatsPerBar) * beatsPerBar;
             if (wantBeats < minTabBeats - 1e-6 && maxNoteEnd > 0) hitNoteFloor = true;
             return Math.max(minTabBeats, Math.min(maxTabBeats, wantBeats));
           };
@@ -83066,7 +83162,7 @@ function attachSquareResizeHandlers() {
             const badge = sqEl.querySelector('.square-beats-badge');
             if (badge) {
               const b = nextBeats / beatsPerBar;
-              badge.textContent = `${formatSquareBars(b)} такт${formatSquareBars(b) !== 1 ? 'а' : ''}`;
+              badge.textContent = `${squareBeatsLabel(b)} такт${formatSquareBars(b) !== 1 ? 'а' : ''}`;
             }
           };
           const onUpTab = (ev) => {
@@ -86903,7 +86999,9 @@ toggleTimeAndBeats();
         if (!rawSq || typeof rawSq !== 'object' || !Array.isArray(rawSq.events) || rawSq.events.length > SONG_LIMITS.MAX_EVENTS_PER_SQUARE) return null;
         const isTab = rawSq.type === 'tab';
         const parentTs = sec.timeSig || globalTimeSig;
-        if (isTab ? (rawSq.events.length !== 0 || !tabInsertValidBeats(rawSq.beats, parentTs)) : !rawSq.events.length) return null;
+        // 0.895: таб-строка может занимать неполный такт (tabInsertValidRowBeats) —
+        // иначе сохранённая половина такта терялась бы при открытии файла.
+        if (isTab ? (rawSq.events.length !== 0 || !tabInsertValidRowBeats(rawSq.beats, parentTs)) : !rawSq.events.length) return null;
         const sq = {
           id: idFor(rawSq.id),
           ...(isTab ? (() => {
