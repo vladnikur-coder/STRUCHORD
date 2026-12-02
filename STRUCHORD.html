@@ -16628,7 +16628,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.898</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.899</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27276,11 +27276,27 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     // В аккорде цифры стоят на соседних струнах. В Ленте поджимаем по
     // чернилам: при кегле 19.6 и шаге 16.4 они помещаются, аккорд остаётся
     // крупным. В сетке редактора — прежнее правило 0.879 (0.92 промежутка).
-    const stackFit = stack > 1
-      ? (isLenta
-        ? Math.min(1, (lineGap - TAB_DIGITS_LENTA_AIR) / (fontUsed * TAB_DIGITS_LENTA_INK))
-        : Math.min(1, (lineGap * 0.92) / fontUsed))
-      : 1;
+    //
+    // 0.899: поджимаем не «на всякий случай», а по ФАКТИЧЕСКОМУ зазору между
+    // струнами аккорда. Прежнее правило брало один промежуток между струнами
+    // и уменьшало цифры вдвое даже тогда, когда ноты стоят через струну и
+    // места хватает. Владелец открыл «Дожди-Пистолеты»: первый удар интро —
+    // аккорд «3» на струне B и «0» на струне D (через одну), и обе цифры
+    // рисовались вдвое мельче всех остальных — вместо нот читалась клякса.
+    let stackFit = 1;
+    if (stack > 1) {
+      const strings = group.digits.map((d) => Number(d.string)).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+      let gapStrings = 1;
+      if (strings.length > 1) {
+        gapStrings = Infinity;
+        for (let i = 1; i < strings.length; i += 1) gapStrings = Math.min(gapStrings, Math.max(1, strings[i] - strings[i - 1]));
+        if (!Number.isFinite(gapStrings)) gapStrings = 1;
+      }
+      const gapPx = Math.max(1, gapStrings * lineGap);
+      stackFit = isLenta
+        ? Math.min(1, (gapPx - TAB_DIGITS_LENTA_AIR) / (fontUsed * TAB_DIGITS_LENTA_INK))
+        : Math.min(1, (gapPx * 0.92) / fontUsed);
+    }
     const digits = group.digits.slice().sort((a, b) => b.string - a.string).map((d) => {
       // Двузначный лад («12») не должен налезать на соседа по горизонтали:
       // поджимаем кегль ровно под отведённое место, остальные цифры

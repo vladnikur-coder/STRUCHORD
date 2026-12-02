@@ -46,11 +46,11 @@ const between = (from, to) => {
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.898'), 'STRUCHORD.html header is ver 0.898');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v898';"), 'sw.js CACHE_NAME is struchord-v898');
-  assert(README.includes('`0.898`'), 'README header is 0.898');
-  assert(ROADMAP.includes('**0.898**'), 'ROADMAP header is 0.898');
-  assert(CHANGELOG.includes('## 0.898'), 'CHANGELOG has 0.898 entry');
+  assert(HTML.includes('ver 0.899'), 'STRUCHORD.html header is ver 0.899');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v899';"), 'sw.js CACHE_NAME is struchord-v899');
+  assert(README.includes('`0.899`'), 'README header is 0.899');
+  assert(ROADMAP.includes('**0.899**'), 'ROADMAP header is 0.899');
+  assert(CHANGELOG.includes('## 0.899'), 'CHANGELOG has 0.899 entry');
 
   // А. Источник только тускнеет: ни высоты, ни сетки. С 0.892 это один
   // общий шаг переноса (dragTakeSource) для всех трёх видов груза.

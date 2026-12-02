@@ -47,10 +47,10 @@ const px = (rem) => Math.round(parseFloat(rem) * 16);
 // 1. Высота стана
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.898'), 'STRUCHORD.html header is ver 0.898');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v898';"), 'sw.js CACHE_NAME is struchord-v898');
-  assert(README.includes('`0.898`'), 'README header is 0.898');
-  assert(ROADMAP.includes('**0.898**'), 'ROADMAP header is 0.898');
+  assert(HTML.includes('ver 0.899'), 'STRUCHORD.html header is ver 0.899');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v899';"), 'sw.js CACHE_NAME is struchord-v899');
+  assert(README.includes('`0.899`'), 'README header is 0.899');
+  assert(ROADMAP.includes('**0.899**'), 'ROADMAP header is 0.899');
 
   const vars = cssBlock('.tab-insert-editor {');
   const m = /--tab-staff-min: clamp\(([\d.]+)rem, ([\d.]+)vh, ([\d.]+)rem\);/.exec(vars);
