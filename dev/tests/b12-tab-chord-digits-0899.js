@@ -43,11 +43,11 @@ function ok(msg) {
 // 1. Статика: кегль аккорда считается по фактическому зазору
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.899'), 'STRUCHORD.html header is ver 0.899');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v899';"), 'sw.js CACHE_NAME is struchord-v899');
-  assert(README.includes('`0.899`'), 'README header is 0.899');
-  assert(ROADMAP.includes('**0.899**'), 'ROADMAP header is 0.899');
-  assert(CHANGELOG.includes('## 0.899'), 'CHANGELOG has 0.899 entry');
+  assert(HTML.includes('ver 0.900'), 'STRUCHORD.html header is ver 0.900');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v900';"), 'sw.js CACHE_NAME is struchord-v900');
+  assert(README.includes('`0.900`'), 'README header is 0.900');
+  assert(ROADMAP.includes('**0.900**'), 'ROADMAP header is 0.900');
+  assert(CHANGELOG.includes('## 0.900'), 'CHANGELOG has 0.900 entry');
 
   const fn = HTML.slice(HTML.indexOf('function tabDigitsLayout('), HTML.indexOf('function tabDigitsSvgMarkup('));
   assert(fn.includes('gapStrings'), 'зазор между струнами аккорда учитывается');
@@ -180,7 +180,7 @@ async function runLive() {
     const [c1, c2, n1, n2] = res.sizes;
     assert(Math.abs(c1 - n1) < 0.05 && Math.abs(c2 - n1) < 0.05 && Math.abs(n2 - n1) < 0.05,
       `все цифры одного кегля: аккорд ${c1}/${c2}, одиночные ${n1}/${n2}`);
-    assert(res.mark.includes('0.899'), 'стенд собран из 0.899');
+    assert(res.mark.includes('0.900'), 'стенд собран из 0.900');
     ok('Живой стенд 0.899: таб с аккордом рисует все цифры одним кеглем');
   }
 

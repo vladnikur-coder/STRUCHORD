@@ -5240,7 +5240,6 @@ body.is-resizing .tab-insert > .chord-ticks-step {
   background: color-mix(in srgb, var(--color-accent) 8%, var(--color-background-secondary));
 }
 .tab-insert-heading { display: flex; justify-content: space-between; gap: 0.375rem; align-items: center; pointer-events: none; }
-.tab-insert-label { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.08em; color: var(--color-accent); }
 .tab-insert-count, .tab-insert-empty { font-size: 0.6875rem; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab-insert-body { position: relative; height: 5.5rem; flex: 1 1 auto; min-height: 4.75rem; }
 /* 0.692: таб в клетке — готовая картинка alphaTab, вписанная в клетку. */
@@ -16628,7 +16627,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.899</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.900</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27910,9 +27909,11 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // дорогое, а сведения живут в tooltip и aria-label. В отдельном блоке
   // «в начале секции» заголовок остаётся.
   // В Ленте заголовок не нужен никогда: клетка высотой с аккордовую.
+  // 0.900: слова «TAB» в редакторе нет и в отдельном блоке (владелец,
+  // скриншот 2026-12-02) — стан и так таб, а счёт нот и длина остаются.
   const heading = (useDigits && (isCell || inTimeline))
     ? ''
-    : `<div class="tab-insert-heading"><strong class="tab-insert-label">TAB</strong>` +
+    : `<div class="tab-insert-heading">` +
       `<span class="tab-insert-count">${useDigits ? shortText : durationText}</span></div>`;
   return `<div class="${cardClass}" data-sec="${sec.id}" data-square="${sq.id}" data-ei="${ei}"` +
     (useDigits
@@ -28273,10 +28274,16 @@ const TAB_AT_DIGIT_PX_PER_SCALE = 14;
 const TAB_AT_MIN_DIGIT_PX = 16;
 const TAB_AT_TALL_STAFF_PX = 250;
 // Ключ TAB и размер alphaTab рисует музыкальным кеглем Bravura — тем же, что
-// и ноты, поэтому они выходят в 2.5 раза выше цифры лада. В Ленте ключ ≈1.6
-// высоты цифры: уменьшаем только ключ и размер, до 62% их кегля.
-const TAB_AT_STAFF_GLYPH_SCALE = 0.62;
+// и ноты, поэтому они выходят в 2.5 раза выше цифры лада.
+// 0.900: владелец попросил убрать «TAB» из редактора совсем (скриншот
+// 2026-12-02), а знак размера «4/4» перестал быть «на глаз 62%»: его высота
+// подгоняется по замеру к медианной высоте цифр лада, иначе рядом с крупными
+// цифрами он выбивался вдвое мельче. 62% остаётся только там, где геометрии
+// нет вовсе (jsdom, скрытый стан).
+const TAB_AT_METER_FALLBACK_SCALE = 0.62;
+const TAB_AT_METER_FIT_TOLERANCE = 0.08;
 const TAB_AT_CLEF_CODES = [0xe06d, 0xe06e]; // SixStringTabClef / FourStringTabClef
+const TAB_AT_DIGIT_LABEL = /^\d{1,2}$/;
 const TAB_AT_EPS = 1e-8;
 
 function tabAtDigitPx(scale) {
@@ -30460,12 +30467,13 @@ function tabGpTheme(alphaTab, settings) {
   resources.barSeparatorColor=secondary;
   resources.barNumberColor=tertiary;
 }
-// 0.897: ключ TAB и размер — по образцу Ленты. alphaTab рисует их тем же
-// музыкальным кеглем Bravura (в SVG это <text> с SMuFL-кодом в содержимом),
-// поэтому уменьшаем ТОЛЬКО эти два глифа: цифры лада, линии струн и штили
-// не трогаем. Глиф растёт от базовой линии вверх, поэтому после уменьшения
-// возвращаем его центр на прежнее место (замер getBBox — только в браузере;
-// без геометрии шаг выравнивания пропускается).
+// 0.897/0.900: ключ «TAB» и знак размера — служебные глифы стана. alphaTab
+// рисует их музыкальным кеглем Bravura (в SVG это <text> с SMuFL-кодом в
+// содержимом), поэтому трогаем ТОЛЬКО их: цифры лада, линии струн и штили не
+// при чём. Ключ в редакторе скрываем совсем (0.900), а размер подгоняем по
+// замеру: глиф растёт от базовой линии, поэтому после смены кегля возвращаем
+// его центр на прежнее место. Без геометрии (jsdom, скрытый стан) шаг
+// выравнивания пропускается.
 function tabAtStaffGlyphKind(label) {
   if (!label || label.length !== 1) return null;
   const code = label.codePointAt(0);
@@ -30473,33 +30481,82 @@ function tabAtStaffGlyphKind(label) {
   if (code >= 0xe080 && code <= 0xe089) return 'meter'; // TimeSig0…TimeSig9
   return null;
 }
-function tabAtShrinkStaffGlyphs(host) {
-  const root = host || tabAtHostEl;
-  const svg = root && root.querySelector('svg');
-  if (!svg) return 0;
-  let count = 0;
+// 0.900: стан alphaTab может прийти несколькими <svg> (страница/система), и
+// прежний проход брал только первый — во второй системе «TAB» оставался
+// необрезанным и висел огромным. Теперь обходим ВСЕ <svg> хоста.
+function tabAtStaffSvgs(root) {
+  const list = [];
+  if (!root || typeof root.querySelectorAll !== 'function') return list;
+  if (root.tagName && String(root.tagName).toLowerCase() === 'svg') list.push(root);
+  root.querySelectorAll('svg').forEach((svg) => { if (list.indexOf(svg) < 0) list.push(svg); });
+  return list;
+}
+function tabAtGlyphBox(el) {
+  try {
+    if (!el || typeof el.getBBox !== 'function') return null;
+    const box = el.getBBox();
+    if (!box || !Number.isFinite(box.height) || box.height <= 0) return null;
+    return box;
+  } catch (_) { return null; }
+}
+// Медианная высота цифр лада в этом стане — по ней и растягиваем знак размера.
+function tabAtDigitHeightIn(svg) {
+  const heights = [];
   svg.querySelectorAll('text').forEach((text) => {
     const label = (text.textContent || '').trim();
-    if (!tabAtStaffGlyphKind(label)) return;
-    const group = text.parentNode;
-    let before = null;
-    try {
-      if (group && typeof group.getBBox === 'function') before = group.getBBox();
-    } catch (_) { before = null; }
-    text.style.fontSize = Math.round(TAB_AT_STAFF_GLYPH_SCALE * 100) + '%';
-    count += 1;
-    try {
-      if (!before || !group || typeof group.getBBox !== 'function') return;
-      const now = group.getBBox();
-      const dx = (before.x + before.width / 2) - (now.x + now.width / 2);
-      const dy = (before.y + before.height / 2) - (now.y + now.height / 2);
-      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-      if (Math.abs(dx) < 0.2 && Math.abs(dy) < 0.2) return;
-      const base = group.getAttribute('transform') || '';
-      group.setAttribute('transform', (base ? base + ' ' : '') + 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')');
-    } catch (_) {}
+    if (!TAB_AT_DIGIT_LABEL.test(label)) return;
+    const box = tabAtGlyphBox(text) || tabAtGlyphBox(text.parentNode);
+    if (box) heights.push(box.height);
   });
-  return count;
+  if (heights.length < 2) return 0;
+  heights.sort((a, b) => a - b);
+  return heights[Math.floor(heights.length / 2)];
+}
+function tabAtKeepGlyphCenter(el, before) {
+  const now = tabAtGlyphBox(el);
+  if (!before || !now || !el || typeof el.setAttribute !== 'function') return;
+  const dx = (before.x + before.width / 2) - (now.x + now.width / 2);
+  const dy = (before.y + before.height / 2) - (now.y + now.height / 2);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  if (Math.abs(dx) < 0.2 && Math.abs(dy) < 0.2) return;
+  const base = el.getAttribute('transform') || '';
+  el.setAttribute('transform', (base ? base + ' ' : '') + 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')');
+}
+// Ключ «TAB» в редакторе не рисуем, а знак размера ставим в рост цифр лада.
+// Возвращает число тронутых глифов (скрытые ключи + подогнанный размер).
+function tabAtTidyStaffGlyphs(host) {
+  const root = host || tabAtHostEl;
+  let touched = 0;
+  tabAtStaffSvgs(root).forEach((svg) => {
+    const digitH = tabAtDigitHeightIn(svg);
+    svg.querySelectorAll('text').forEach((text) => {
+      const kind = tabAtStaffGlyphKind((text.textContent || '').trim());
+      if (!kind) return;
+      if (kind === 'clef') {
+        if (text.style.display !== 'none') {
+          text.style.display = 'none';
+          if (typeof text.setAttribute === 'function') text.setAttribute('aria-hidden', 'true');
+          touched += 1;
+        }
+        return;
+      }
+      const group = text.parentNode;
+      const before = tabAtGlyphBox(group);
+      const own = tabAtGlyphBox(text);
+      let pct = parseFloat(text.style.fontSize);
+      if (!Number.isFinite(pct) || pct <= 0) pct = 100;
+      let next = Math.round(TAB_AT_METER_FALLBACK_SCALE * 1000) / 10;
+      if (digitH && own) {
+        const k = digitH / own.height;
+        if (Number.isFinite(k) && k > 0) next = Math.max(20, Math.min(400, pct * k));
+      }
+      if (Math.abs(next - pct) < TAB_AT_METER_FIT_TOLERANCE * 100) return;
+      text.style.fontSize = next.toFixed(1) + '%';
+      touched += 1;
+      tabAtKeepGlyphCenter(group, before);
+    });
+  });
+  return touched;
 }
 function tabAtBeatBoundsAt(api, start) {
   const st = tabAtState;
@@ -30876,12 +30933,12 @@ function tabAtRender(editor) {
         tabAtSyncScrollHint();
         tabAtSyncZoomUi(editor);
         tabAtPlaceCursor();
-        tabAtShrinkStaffGlyphs(host);
+        tabAtTidyStaffGlyphs(host);
         // Ключ и размер выравниваются по getBBox: к моменту renderFinished
         // раскладка SVG может быть ещё не посчитана, поэтому повторяем кадром
-        // позже. Повтор безопасен: размер уже 62%, центр не сдвигается.
+        // позже. Повтор безопасен: ключ уже скрыт, размер уже в рост цифры.
         if (typeof window !== 'undefined' && window.requestAnimationFrame) {
-          window.requestAnimationFrame(() => { if (tabAtHostEl === host) tabAtShrinkStaffGlyphs(host); });
+          window.requestAnimationFrame(() => { if (tabAtHostEl === host) tabAtTidyStaffGlyphs(host); });
         }
         tabAtSyncScrollHint();
         if(editor.gpBars)tabGpDecorate(editor);
@@ -36268,7 +36325,6 @@ html.b39-keys-mode .chord-wrapper--tab { display:none !important; }
 .tab-insert.is-foreign:hover { border-color: var(--color-border-medium); }
 html.b39-ukulele-mode .tab-insert--uke,
 html:not(.b39-ukulele-mode) .tab-insert--uke { pointer-events: auto; }
-.tab-insert--uke .tab-insert-label { letter-spacing: 0.06em; }
 /* Строй относится к струнным инструментам, а не активной клавишной дорожке. */
 html.b39-keys-mode #tuningPillLabel, html.b39-keys-mode #tuningPill,
 html.b39-keys-mode #tuningPickerList { display:none !important; }

@@ -47,11 +47,11 @@ function cssBlock(selector) {
 // 1. CSS-инварианты 0.897
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.899'), 'STRUCHORD.html header is ver 0.899');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v899';"), 'sw.js CACHE_NAME is struchord-v899');
-  assert(README.includes('`0.899`'), 'README header is 0.899');
-  assert(ROADMAP.includes('**0.899**'), 'ROADMAP header is 0.899');
-  assert(CHANGELOG.includes('## 0.899'), 'CHANGELOG has 0.899 entry');
+  assert(HTML.includes('ver 0.900'), 'STRUCHORD.html header is ver 0.900');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v900';"), 'sw.js CACHE_NAME is struchord-v900');
+  assert(README.includes('`0.900`'), 'README header is 0.900');
+  assert(ROADMAP.includes('**0.900**'), 'ROADMAP header is 0.900');
+  assert(CHANGELOG.includes('## 0.900'), 'CHANGELOG has 0.900 entry');
 
   // Стан не прыгает: высоту даёт свободное место окна, содержимое — нет.
   const host = cssBlock('.tab-at-host {');
@@ -206,7 +206,7 @@ async function main() {
   }
 
   // -------------------------------------------------------------------
-  // 3. Ключ TAB и размер уменьшены, цифры лада и паузы не тронуты
+  // 3. Ключ TAB скрыт (0.900), размер — в рост цифр лада, цифры и паузы целы
   // -------------------------------------------------------------------
   {
     const ctx = await boot();
@@ -214,22 +214,23 @@ async function main() {
     const box = doc.createElement('div');
     // Так выглядит стан alphaTab: глифы — <text> с SMuFL-кодом в содержимом.
     box.innerHTML = '<svg><g transform="translate(10 20)"><text style="font-size: 100%; stroke: none">&#57453;</text></g>'
-      + '<g transform="translate(30 20)"><text style="font-size: 100%; stroke: none">&#57472;</text></g>'
-      + '<g transform="translate(50 20)"><text style="font-size: 100%; stroke: none">&#57472;</text></g>'
+      + '<g transform="translate(30 20)"><text style="font-size: 62%; stroke: none">&#57472;</text></g>'
+      + '<g transform="translate(50 20)"><text style="font-size: 62%; stroke: none">&#57476;</text></g>'
       + '<g transform="translate(70 20)"><text style="font-size: 100%; stroke: none">7</text></g>'
       + '<g transform="translate(90 20)"><text style="font-size: 100%; stroke: none">&#58595;</text></g></svg>';
     doc.body.appendChild(box);
-    const count = w.eval('tabAtShrinkStaffGlyphs')(box);
+    // jsdom не считает геометрию: работает запасной шаг 62%, ключ скрывается.
+    const count = w.eval('tabAtTidyStaffGlyphs')(box);
     const texts = Array.from(box.querySelectorAll('text'));
-    assert.strictEqual(count, 3, 'уменьшены ключ TAB и два знака размера');
-    assert.strictEqual(texts[0].style.fontSize, '62%', 'ключ TAB — 62% кегля (≈1,6 высоты цифры)');
-    assert.strictEqual(texts[1].style.fontSize, '62%', 'числитель размера уменьшен');
-    assert.strictEqual(texts[2].style.fontSize, '62%', 'знаменатель размера уменьшен');
+    assert.strictEqual(count, 1, 'скрыт ключ TAB');
+    assert.strictEqual(texts[0].style.display, 'none', 'ключ TAB больше не рисуется (0.900)');
+    assert.strictEqual(texts[1].style.fontSize, '62%', 'числитель размера без геометрии — прежние 62%');
+    assert.strictEqual(texts[2].style.fontSize, '62%', 'знаменатель размера без геометрии — прежние 62%');
     assert.strictEqual(texts[3].style.fontSize, '100%', 'цифра лада не тронута');
     assert.strictEqual(texts[4].style.fontSize, '100%', 'глиф паузы не тронут');
     // Цифра лада — обычный текст: вид по образцу Ленты не меняет ввод.
     assert.strictEqual(w.eval('tabAtStaffGlyphKind')('7'), null, 'цифра лада не считается глифом ключа');
-    ok('Ключ TAB и размер уменьшены до 62%, цифры лада и паузы не тронуты');
+    ok('Ключ TAB скрыт, размер остаётся 62%, цифры лада и паузы не тронуты');
     ctx.dom.window.close();
   }
 
