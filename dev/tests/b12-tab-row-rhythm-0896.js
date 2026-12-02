@@ -54,11 +54,11 @@ const between = (from, to) => {
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.901'), 'STRUCHORD.html header is ver 0.901');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v901';"), 'sw.js CACHE_NAME is struchord-v901');
-  assert(README.includes('`0.901`'), 'README header is 0.901');
-  assert(ROADMAP.includes('**0.901**'), 'ROADMAP header is 0.901');
-  assert(CHANGELOG.includes('## 0.901'), 'CHANGELOG has 0.901 entry');
+  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
+  assert(README.includes('`0.902`'), 'README header is 0.902');
+  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
+  assert(CHANGELOG.includes('## 0.902'), 'CHANGELOG has 0.902 entry');
 
   // А. Снимок и перевес окон.
   const snap = between('function rhythmWindowSnapshot(sec, sq) {', 'function tabCommitInlineInsertion(');

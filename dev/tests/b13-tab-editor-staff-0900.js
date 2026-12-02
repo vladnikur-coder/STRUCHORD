@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// 0.900–0.901 · Окно таб-вставки: «TAB» убран, знак размера — в рост цифр лада.
+// 0.900–0.902 · Окно таб-вставки: служебные надписи стана убраны.
 //
 // Владелец прислал два скриншота (2026-12-02) и сказал: «посмотри на размер
 // некоторых цифр, они выбиваются» и «надпись tab в редакторе не нужна».
@@ -22,13 +22,16 @@
 // (8 px против 20 px у лада), поэтому глифовый проход 0.900 его не видел.
 // Теперь он ищется по геометрии: мельче 70% кегля лада и левее первой ноты.
 //
+// 0.902: владелец — «надпись 4/4 не нужна». Знак размера скрывается так же,
+// как ключ: и SMuFL-глиф (0xE080–0xE089), и обычные мелкие цифры слева от
+// первой ноты. Цифры лада и номер такта над станом остаются.
+//
 // Что сделано в 0.900:
 //   - ключ «TAB» в редакторе не рисуем совсем — владелец его не хочет;
-//   - знак размера подгоняется по замеру: его высота доводится до МЕДИАННОЙ
-//     высоты цифр лада в том же стане, центр глифа остаётся на месте;
+//   - знак размера стал читаемым (0.901) и затем убран совсем (0.902);
 //   - проход обходит ВСЕ <svg> хоста, поэтому вторая система больше не
 //     остаётся с огромным «TAB»;
-//   - там, где геометрии нет (jsdom, скрытый стан), остаётся прежний шаг 62%;
+//   - SMuFL-знак размера скрывается и без геометрии (по коду символа);
 //   - из заголовка карточки таба в сетке убрано слово «TAB» (на скриншоте
 //     18:08 оно стоит над станом), счёт нот и длина остались.
 //
@@ -56,17 +59,17 @@ function ok(msg) {
 // 1. Статика: ключ скрыт, размер подгоняется, заголовок без «TAB»
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.901'), 'STRUCHORD.html header is ver 0.901');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v901';"), 'sw.js CACHE_NAME is struchord-v901');
-  assert(README.includes('`0.901`'), 'README header is 0.901');
-  assert(ROADMAP.includes('**0.901**'), 'ROADMAP header is 0.901');
-  assert(CHANGELOG.includes('## 0.901'), 'CHANGELOG has 0.901 entry');
+  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
+  assert(README.includes('`0.902`'), 'README header is 0.902');
+  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
+  assert(CHANGELOG.includes('## 0.902'), 'CHANGELOG has 0.902 entry');
 
   assert(HTML.includes('function tabAtTidyStaffGlyphs('), 'проход по глифам стана на месте');
   assert(!HTML.includes('tabAtShrinkStaffGlyphs'), 'прежний проход «на глаз 62%» убран целиком');
   assert(HTML.includes('function tabAtStaffSvgs('), 'обход всех <svg> хоста вынесен в помощник');
   assert(HTML.includes("root.querySelectorAll('svg')"), 'обход идёт по ВСЕМ <svg>, не по первой');
-  assert(HTML.includes('const TAB_AT_METER_FALLBACK_SCALE = 0.62;'), 'запасной шаг 62% для среды без геометрии');
+  assert(!HTML.includes('TAB_AT_METER_FALLBACK_SCALE'), 'подгонка кегля размера убрана — надпись скрывается');
   assert(HTML.includes('function tabAtFretHeightIn('), 'высота цифр лада измеряется по замеру');
   assert(HTML.includes('function tabAtDigitTextsIn('), 'цифры стана собираются вместе с их рамками');
   assert(HTML.includes('function tabAtIsMeterDigit('), 'крохотные «4/4» отличаются от цифр лада по геометрии');
@@ -79,7 +82,7 @@ function ok(msg) {
   assert(!HTML.includes('<strong class="tab-insert-label">'), 'разметка «TAB» убрана');
   assert(HTML.includes('<span class="tab-insert-count">${useDigits ? shortText : durationText}</span>'),
     'счёт нот и длина в заголовке остались');
-  ok('Статика 0.900–0.901: ключ скрыт, размер подгоняется по цифрам, заголовок без «TAB»');
+  ok('Статика 0.902: ключ и «4/4» скрыты, заголовок карточки без «TAB»');
 }
 
 // =====================================================================
@@ -200,7 +203,7 @@ async function runLive() {
   w.eval(GLYPH_MODEL);
   const tidy = w.eval('tabAtTidyStaffGlyphs');
 
-  // А. Две системы стана: ключ скрыт в обеих, размер подогнан к цифрам.
+  // А. Две системы стана: ключ и «4/4» скрыты в обеих, цифры лада целы.
   {
     const box = doc.createElement('div');
     // Первая система — как в 0.897: ключ уже 62%, вторая — в полный кегль
@@ -222,24 +225,19 @@ async function runLive() {
       // 0 — ключ, 1–2 — SMuFL-знак размера, 3–4 — мелкие «4/4» цифрами,
       // 5 — номер такта над станом (его не трогаем), 6–8 — цифры лада.
       const frets = texts.slice(6);
-      const digitH = parseFloat(w.eval('__boxOf')(frets[0]).height.toFixed(3));
       [1, 2, 3, 4].forEach((k) => {
-        const meter = texts[k];
-        const h = w.eval('__boxOf')(meter).height;
-        assert(Math.abs(h - digitH) < 0.6,
-          'знак размера (' + k + ') в системе ' + (i + 1) + ' в рост цифры лада: '
-          + h.toFixed(2) + ' vs ' + digitH.toFixed(2));
+        assert.strictEqual(texts[k].style.display, 'none',
+          'знак размера (' + k + ') скрыт в системе ' + (i + 1));
       });
-      assert.strictEqual(texts[5].style.fontSize, '10px',
-        'номер такта над станом не растянут (он не левее первой ноты)');
+      assert.notStrictEqual(texts[5].style.display, 'none',
+        'номер такта над станом остался (он не левее первой ноты)');
+      assert.strictEqual(texts[5].style.fontSize, '10px', 'кегль номера такта не тронут');
       frets.forEach((t) => {
+        assert.notStrictEqual(t.style.display, 'none', 'цифра лада осталась видимой');
         assert.strictEqual(t.style.fontSize, '20px', 'кегль цифры лада не тронут');
       });
-      // Центр глифа остался на месте: группе дописан translate.
-      assert(/translate\(/.test(texts[1].parentNode.getAttribute('transform') || ''),
-        'центр знака размера возвращён на место в системе ' + (i + 1));
     });
-    ok('Две системы стана: «TAB» скрыт в обеих, знак размера — в рост цифр лада');
+    ok('Две системы стана: «TAB» и «4/4» скрыты в обеих, цифры лада целы');
 
     // Б. Повтор (renderFinished + кадр) ничего не двигает.
     const before = svgs.map((svg) => Array.from(svg.querySelectorAll('text'))
@@ -249,7 +247,7 @@ async function runLive() {
       .map((t) => t.style.fontSize + '|' + (t.parentNode.getAttribute('transform') || '')).join(','));
     assert.strictEqual(again, 0, 'повторный проход не находит работы');
     assert.deepStrictEqual(after, before, 'повтор не двигает и не масштабирует глифы');
-    ok('Повторный проход идемпотентен: размер и центр не плывут');
+    ok('Повторный проход идемпотентен: ничего не двигается и не масштабируется');
     box.remove();
   }
 
@@ -263,13 +261,19 @@ async function runLive() {
     const touched = tidy(box);
     const texts = Array.from(box.querySelectorAll('text'));
     assert.strictEqual(texts[0].style.display, 'none', 'ключ скрыт и без геометрии');
-    texts.slice(1, 3).forEach((t) => {
-      assert.strictEqual(t.style.fontSize, '62.0%', 'знак размера без геометрии — прежние 62%');
+    texts.slice(1, 3).forEach((t, k) => {
+      assert.strictEqual(t.style.display, 'none',
+        'SMuFL-знак размера скрыт без геометрии (по коду символа), №' + k);
+      assert.strictEqual(t.style.fontSize, '100%', 'кегль при скрытии не меняется');
     });
-    assert.strictEqual(touched, 3, 'тронуты ключ и два знака размера');
+    // Обычные мелкие цифры без геометрии не опознать — их не трогаем.
+    texts.slice(3, 5).forEach((t) => {
+      assert.notStrictEqual(t.style.display, 'none', 'мелкие цифры без замера не скрываются наугад');
+    });
+    assert.strictEqual(touched, 3, 'скрыты ключ и два SMuFL-знака размера');
     w.SVGElement.prototype.getBBox = saved;
     box.remove();
-    ok('Без getBBox: ключ скрыт, размер остаётся 62% — стан не ломается');
+    ok('Без getBBox: ключ и SMuFL-размер скрыты по коду символа, стан не ломается');
   }
 
   // Г. Пустой хост и хост без <svg> — тишина, без исключений.

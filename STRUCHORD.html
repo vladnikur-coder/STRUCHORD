@@ -16627,7 +16627,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.901</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.902</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28273,15 +28273,11 @@ const TAB_AT_AUTO_SCALE_INDEX = 2; // 1.7 — крупный базовый ма
 const TAB_AT_DIGIT_PX_PER_SCALE = 14;
 const TAB_AT_MIN_DIGIT_PX = 16;
 const TAB_AT_TALL_STAFF_PX = 250;
-// Ключ TAB и размер alphaTab рисует музыкальным кеглем Bravura — тем же, что
-// и ноты, поэтому они выходят в 2.5 раза выше цифры лада.
-// 0.900: владелец попросил убрать «TAB» из редактора совсем (скриншот
-// 2026-12-02), а знак размера «4/4» перестал быть «на глаз 62%»: его высота
-// подгоняется по замеру к медианной высоте цифр лада, иначе рядом с крупными
-// цифрами он выбивался вдвое мельче. 62% остаётся только там, где геометрии
-// нет вовсе (jsdom, скрытый стан).
-const TAB_AT_METER_FALLBACK_SCALE = 0.62;
-const TAB_AT_METER_FIT_TOLERANCE = 0.08;
+// Ключ «TAB» и знак размера «4/4» в окне редактора не нужны (владелец,
+// 2026-12-02: «надпись tab в редакторе не нужна», «надпись 4/4 не нужна»).
+// alphaTab рисует их в начале каждой системы сам: ключ — глифом Bravura,
+// размер — обычными цифрами мелким кеглем. Скрываем оба, не трогая цифры
+// лада, линии струн и штили.
 const TAB_AT_CLEF_CODES = [0xe06d, 0xe06e]; // SixStringTabClef / FourStringTabClef
 const TAB_AT_DIGIT_LABEL = /^\d{1,2}$/;
 const TAB_AT_EPS = 1e-8;
@@ -30519,59 +30515,19 @@ function tabAtFretHeightIn(items) {
   const heights = items.map((it) => it.own.height).sort((a, b) => a - b);
   return heights[Math.min(heights.length - 1, Math.floor(heights.length * 0.75))];
 }
-function tabAtKeepGlyphCenter(el, before) {
-  const now = tabAtGlyphBox(el);
-  if (!before || !now || !el || typeof el.setAttribute !== 'function') return;
-  const dx = (before.x + before.width / 2) - (now.x + now.width / 2);
-  const dy = (before.y + before.height / 2) - (now.y + now.height / 2);
-  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-  if (Math.abs(dx) < 0.2 && Math.abs(dy) < 0.2) return;
-  const base = el.getAttribute('transform') || '';
-  el.setAttribute('transform', (base ? base + ' ' : '') + 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')');
-}
-// Подгоняет кегль текста под нужную высоту и возвращает центр на место.
-// Кегль масштабируется в ТОЙ ЖЕ единице, в которой он задан: alphaTab пишет
-// глифы процентами (`font-size: 100%` от музыкального кегля), а обычные цифры
-// может писать пикселями. Без геометрии (getBBox нет) остаётся запасной шаг
-// 62% — только для процентов, пиксели без замера не трогаем.
-function tabAtFitGlyphHeight(text, targetH) {
-  const inline = String((text.style && text.style.fontSize) || '').trim();
-  let unit = '';
-  let current = NaN;
-  if (/%$/.test(inline)) { unit = '%'; current = parseFloat(inline); }
-  else if (/px$/.test(inline)) { unit = 'px'; current = parseFloat(inline); }
-  else {
-    try {
-      const cs = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(text) : null;
-      const px = cs ? parseFloat(cs.fontSize) : NaN;
-      if (Number.isFinite(px) && px > 0) { unit = 'px'; current = px; }
-    } catch (_) {}
-  }
-  if (!Number.isFinite(current) || current <= 0) return false;
-  const own = tabAtGlyphBox(text);
-  let next;
-  if (own && targetH) {
-    const k = targetH / own.height;
-    if (!Number.isFinite(k) || k <= 0) return false;
-    next = Math.max(4, Math.min(400, current * k));
-  } else if (unit === '%') {
-    next = Math.round(TAB_AT_METER_FALLBACK_SCALE * 1000) / 10;
-  } else {
-    return false;
-  }
-  const tolerance = Math.abs(next - current) < Math.max(0.5, current * TAB_AT_METER_FIT_TOLERANCE);
-  if (tolerance) return false;
-  const group = text.parentNode;
-  const before = tabAtGlyphBox(group);
-  text.style.fontSize = (unit === '%' ? next.toFixed(1) : next.toFixed(2)) + unit;
-  tabAtKeepGlyphCenter(group, before);
+// Скрывает служебную надпись стана: и визуально, и из озвучки.
+function tabAtHideStaffText(text) {
+  if (!text || text.style.display === 'none') return false;
+  text.style.display = 'none';
+  if (typeof text.setAttribute === 'function') text.setAttribute('aria-hidden', 'true');
   return true;
 }
-// Ключ «TAB» в редакторе не рисуем, а знак размера «4/4» в начале стана
-// доводим до роста цифр лада: он приходит крохотным (≈8 px против 20 px у
-// лада) и рядом с нотами читается как случайная точка. Работает и для
-// SMuFL-глифов размера, и для обычных цифр — по геометрии, а не по символу.
-// Возвращает число тронутых глифов.
+// В окне редактора убираем служебные надписи стана: ключ «TAB» и знак размера
+// «4/4». Размер приходит двумя путями — SMuFL-глифом и обычными цифрами
+// мелким кеглем, поэтому кроме кода символа смотрим геометрию: служебной
+// считается цифра мельче 70% кегля лада, стоящая левее первой цифры лада.
+// Цифры лада, номер такта над станом, линии струн и штили не трогаем.
+// Возвращает число скрытых надписей.
 function tabAtTidyStaffGlyphs(host) {
   const root = host || tabAtHostEl;
   let touched = 0;
@@ -30585,22 +30541,13 @@ function tabAtTidyStaffGlyphs(host) {
     svg.querySelectorAll('text').forEach((text) => {
       const label = (text.textContent || '').trim();
       const kind = tabAtStaffGlyphKind(label);
-      if (kind === 'clef') {
-        if (text.style.display !== 'none') {
-          text.style.display = 'none';
-          if (typeof text.setAttribute === 'function') text.setAttribute('aria-hidden', 'true');
-          touched += 1;
-        }
-        return;
-      }
-      if (kind === 'meter') {
-        if (tabAtFitGlyphHeight(text, fretH)) touched += 1;
+      if (kind === 'clef' || kind === 'meter') {
+        if (tabAtHideStaffText(text)) touched += 1;
         return;
       }
       const item = digits.find((it) => it.text === text);
       if (!item) return;
-      // Служебная цифра: крохотная и левее первой цифры лада — это «4/4».
-      if (tabAtIsMeterDigit(item, fretH, firstFretX) && tabAtFitGlyphHeight(text, fretH)) touched += 1;
+      if (tabAtIsMeterDigit(item, fretH, firstFretX) && tabAtHideStaffText(text)) touched += 1;
     });
   });
   return touched;

@@ -47,11 +47,11 @@ function cssBlock(selector) {
 // 1. CSS-инварианты 0.897
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.901'), 'STRUCHORD.html header is ver 0.901');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v901';"), 'sw.js CACHE_NAME is struchord-v901');
-  assert(README.includes('`0.901`'), 'README header is 0.901');
-  assert(ROADMAP.includes('**0.901**'), 'ROADMAP header is 0.901');
-  assert(CHANGELOG.includes('## 0.901'), 'CHANGELOG has 0.901 entry');
+  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
+  assert(README.includes('`0.902`'), 'README header is 0.902');
+  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
+  assert(CHANGELOG.includes('## 0.902'), 'CHANGELOG has 0.902 entry');
 
   // Стан не прыгает: высоту даёт свободное место окна, содержимое — нет.
   const host = cssBlock('.tab-at-host {');
@@ -219,18 +219,19 @@ async function main() {
       + '<g transform="translate(70 20)"><text style="font-size: 100%; stroke: none">7</text></g>'
       + '<g transform="translate(90 20)"><text style="font-size: 100%; stroke: none">&#58595;</text></g></svg>';
     doc.body.appendChild(box);
-    // jsdom не считает геометрию: работает запасной шаг 62%, ключ скрывается.
+    // Служебные надписи стана скрываются (0.900 — ключ, 0.902 — размер).
     const count = w.eval('tabAtTidyStaffGlyphs')(box);
     const texts = Array.from(box.querySelectorAll('text'));
-    assert.strictEqual(count, 1, 'скрыт ключ TAB');
+    assert.strictEqual(count, 3, 'скрыты ключ TAB и оба знака размера');
     assert.strictEqual(texts[0].style.display, 'none', 'ключ TAB больше не рисуется (0.900)');
-    assert.strictEqual(texts[1].style.fontSize, '62%', 'числитель размера без геометрии — прежние 62%');
-    assert.strictEqual(texts[2].style.fontSize, '62%', 'знаменатель размера без геометрии — прежние 62%');
+    assert.strictEqual(texts[1].style.display, 'none', 'числитель размера скрыт (0.902)');
+    assert.strictEqual(texts[2].style.display, 'none', 'знаменатель размера скрыт (0.902)');
+    assert.strictEqual(texts[1].style.fontSize, '62%', 'кегль при скрытии не меняется');
     assert.strictEqual(texts[3].style.fontSize, '100%', 'цифра лада не тронута');
     assert.strictEqual(texts[4].style.fontSize, '100%', 'глиф паузы не тронут');
     // Цифра лада — обычный текст: вид по образцу Ленты не меняет ввод.
     assert.strictEqual(w.eval('tabAtStaffGlyphKind')('7'), null, 'цифра лада не считается глифом ключа');
-    ok('Ключ TAB скрыт, размер остаётся 62%, цифры лада и паузы не тронуты');
+    ok('Ключ TAB и знак размера скрыты, цифры лада и паузы не тронуты');
     ctx.dom.window.close();
   }
 
