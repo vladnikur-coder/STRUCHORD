@@ -53,11 +53,11 @@ const TWO_NOTES = [{ start: 0, dur: 1, string: 5, fret: 1 }, { start: 1, dur: 1,
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.900'), 'STRUCHORD.html header is ver 0.900');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v900';"), 'sw.js CACHE_NAME is struchord-v900');
-  assert(README.includes('`0.900`'), 'README header is 0.900');
-  assert(ROADMAP.includes('**0.900**'), 'ROADMAP header is 0.900');
-  assert(CHANGELOG.includes('## 0.900'), 'CHANGELOG has 0.900 entry');
+  assert(HTML.includes('ver 0.901'), 'STRUCHORD.html header is ver 0.901');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v901';"), 'sw.js CACHE_NAME is struchord-v901');
+  assert(README.includes('`0.901`'), 'README header is 0.901');
+  assert(ROADMAP.includes('**0.901**'), 'ROADMAP header is 0.901');
+  assert(CHANGELOG.includes('## 0.901'), 'CHANGELOG has 0.901 entry');
 
   // А. Правило длины строки.
   const rule = between('function tabInsertValidRowBeats(', '// Длина, с которой таб встаёт в отдельную строку');

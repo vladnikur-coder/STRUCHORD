@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// 0.900 · Окно таб-вставки: «TAB» убран, знак размера — в рост цифр лада.
+// 0.900–0.901 · Окно таб-вставки: «TAB» убран, знак размера — в рост цифр лада.
 //
 // Владелец прислал два скриншота (2026-12-02) и сказал: «посмотри на размер
 // некоторых цифр, они выбиваются» и «надпись tab в редакторе не нужна».
@@ -16,6 +16,11 @@
 //      мельче цифр лада;
 //   2) проход брал только ПЕРВУЮ <svg> хоста (`root.querySelector('svg')`),
 //      а alphaTab кладёт систему/страницу отдельной <svg>.
+//
+// 0.901: владелец прислал ещё один снимок — «что это за крохотули 4/4?»:
+// знак размера приходит НЕ SMuFL-глифом, а обычными цифрами мелким кеглем
+// (8 px против 20 px у лада), поэтому глифовый проход 0.900 его не видел.
+// Теперь он ищется по геометрии: мельче 70% кегля лада и левее первой ноты.
 //
 // Что сделано в 0.900:
 //   - ключ «TAB» в редакторе не рисуем совсем — владелец его не хочет;
@@ -51,18 +56,20 @@ function ok(msg) {
 // 1. Статика: ключ скрыт, размер подгоняется, заголовок без «TAB»
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.900'), 'STRUCHORD.html header is ver 0.900');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v900';"), 'sw.js CACHE_NAME is struchord-v900');
-  assert(README.includes('`0.900`'), 'README header is 0.900');
-  assert(ROADMAP.includes('**0.900**'), 'ROADMAP header is 0.900');
-  assert(CHANGELOG.includes('## 0.900'), 'CHANGELOG has 0.900 entry');
+  assert(HTML.includes('ver 0.901'), 'STRUCHORD.html header is ver 0.901');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v901';"), 'sw.js CACHE_NAME is struchord-v901');
+  assert(README.includes('`0.901`'), 'README header is 0.901');
+  assert(ROADMAP.includes('**0.901**'), 'ROADMAP header is 0.901');
+  assert(CHANGELOG.includes('## 0.901'), 'CHANGELOG has 0.901 entry');
 
   assert(HTML.includes('function tabAtTidyStaffGlyphs('), 'проход по глифам стана на месте');
   assert(!HTML.includes('tabAtShrinkStaffGlyphs'), 'прежний проход «на глаз 62%» убран целиком');
   assert(HTML.includes('function tabAtStaffSvgs('), 'обход всех <svg> хоста вынесен в помощник');
   assert(HTML.includes("root.querySelectorAll('svg')"), 'обход идёт по ВСЕМ <svg>, не по первой');
   assert(HTML.includes('const TAB_AT_METER_FALLBACK_SCALE = 0.62;'), 'запасной шаг 62% для среды без геометрии');
-  assert(HTML.includes('function tabAtDigitHeightIn('), 'медианная высота цифр лада измеряется');
+  assert(HTML.includes('function tabAtFretHeightIn('), 'высота цифр лада измеряется по замеру');
+  assert(HTML.includes('function tabAtDigitTextsIn('), 'цифры стана собираются вместе с их рамками');
+  assert(HTML.includes('function tabAtIsMeterDigit('), 'крохотные «4/4» отличаются от цифр лада по геометрии');
   assert(HTML.includes("text.style.display = 'none'"), 'ключ «TAB» скрывается, а не уменьшается');
   assert.strictEqual((HTML.match(/tabAtTidyStaffGlyphs\(host\);/g) || []).length, 2,
     'проход вызывается в renderFinished и повтором в кадре');
@@ -72,7 +79,7 @@ function ok(msg) {
   assert(!HTML.includes('<strong class="tab-insert-label">'), 'разметка «TAB» убрана');
   assert(HTML.includes('<span class="tab-insert-count">${useDigits ? shortText : durationText}</span>'),
     'счёт нот и длина в заголовке остались');
-  ok('Статика 0.900: ключ скрыт, размер подгоняется по цифрам, заголовок без «TAB»');
+  ok('Статика 0.900–0.901: ключ скрыт, размер подгоняется по цифрам, заголовок без «TAB»');
 }
 
 // =====================================================================
@@ -129,6 +136,20 @@ const GLYPH_MODEL = `
     }
     return px;
   };
+  window.__translateOf = function (el) {
+    var dx = 0, dy = 0, node = el;
+    while (node && node.getAttribute) {
+      var tr = node.getAttribute('transform') || '';
+      var k = tr.indexOf('translate(');
+      if (k >= 0) {
+        var body = tr.slice(k + 10).split(')')[0].replace(',', ' ').trim().split(' ');
+        dx += parseFloat(body[0]) || 0;
+        dy += parseFloat(body[1]) || 0;
+      }
+      node = node.parentNode;
+    }
+    return { x: dx, y: dy };
+  };
   window.__boxOf = function (el) {
     var box = null;
     var texts = el.tagName && String(el.tagName).toLowerCase() === 'text'
@@ -140,8 +161,9 @@ const GLYPH_MODEL = `
       var isDigit = /^[0-9]{1,2}$/.test(label);
       var h = px * (isDigit ? 0.72 : 1);
       var w = Math.max(px * 0.6 * Math.max(label.length, 1), 1);
-      var x = parseFloat(t.getAttribute('x') || 0);
-      var y = parseFloat(t.getAttribute('y') || 0) - h;
+      var off = window.__translateOf(t);
+      var x = off.x + parseFloat(t.getAttribute('x') || 0);
+      var y = off.y + parseFloat(t.getAttribute('y') || 0) - h;
       if (!box) box = { x: x, y: y, width: w, height: h };
       else {
         var right = Math.max(box.x + box.width, x + w);
@@ -156,13 +178,16 @@ const GLYPH_MODEL = `
 `;
 
 // Стан alphaTab: ключ (0xE06D), знак размера (0xE080 — TimeSig0), цифры лада.
-function staffSvg(clefSize, digitSize, meterSize) {
+function staffSvg(clefSize, digitSize, meterSize, smallSize) {
   const d = (x, y, label, size) => `<g transform="translate(${x} ${y})">`
     + `<text x="0" y="0" style="font-size: ${size}px">${label}</text></g>`;
   return '<svg>'
     + `<g transform="translate(148 200)"><text x="0" y="0" style="font-size: ${clefSize}">&#57453;</text></g>`
     + `<g transform="translate(250 180)"><text x="0" y="0" style="font-size: ${meterSize || '62%'}">&#57472;</text></g>`
     + `<g transform="translate(250 240)"><text x="0" y="0" style="font-size: ${meterSize || '62%'}">&#57476;</text></g>`
+    + `<g transform="translate(213 137)"><text x="0" y="0" style="font-size: ${smallSize || '10px'}">4</text></g>`
+    + `<g transform="translate(213 199)"><text x="0" y="0" style="font-size: ${smallSize || '10px'}">4</text></g>`
+    + `<g transform="translate(430 96)"><text x="0" y="0" style="font-size: ${smallSize || '10px'}">2</text></g>`
     + d(324, 220, '0', digitSize)
     + d(430, 180, '4', digitSize)
     + d(610, 180, '2', digitSize)
@@ -194,15 +219,20 @@ async function runLive() {
       assert.strictEqual(clef.style.display, 'none', 'ключ «TAB» скрыт в системе ' + (i + 1));
       assert.strictEqual(clef.getAttribute('aria-hidden'), 'true',
         'скрытый ключ убран из озвучки в системе ' + (i + 1));
-      const digits = texts.slice(3);
-      const digitH = parseFloat(w.eval('__boxOf')(digits[0]).height.toFixed(3));
-      [1, 2].forEach((k) => {
+      // 0 — ключ, 1–2 — SMuFL-знак размера, 3–4 — мелкие «4/4» цифрами,
+      // 5 — номер такта над станом (его не трогаем), 6–8 — цифры лада.
+      const frets = texts.slice(6);
+      const digitH = parseFloat(w.eval('__boxOf')(frets[0]).height.toFixed(3));
+      [1, 2, 3, 4].forEach((k) => {
         const meter = texts[k];
         const h = w.eval('__boxOf')(meter).height;
         assert(Math.abs(h - digitH) < 0.6,
-          'знак размера в системе ' + (i + 1) + ' в рост цифры лада: ' + h.toFixed(2) + ' vs ' + digitH.toFixed(2));
+          'знак размера (' + k + ') в системе ' + (i + 1) + ' в рост цифры лада: '
+          + h.toFixed(2) + ' vs ' + digitH.toFixed(2));
       });
-      digits.forEach((t) => {
+      assert.strictEqual(texts[5].style.fontSize, '10px',
+        'номер такта над станом не растянут (он не левее первой ноты)');
+      frets.forEach((t) => {
         assert.strictEqual(t.style.fontSize, '20px', 'кегль цифры лада не тронут');
       });
       // Центр глифа остался на месте: группе дописан translate.

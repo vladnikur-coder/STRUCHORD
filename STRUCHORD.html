@@ -16627,7 +16627,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.900</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.901</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -30499,18 +30499,25 @@ function tabAtGlyphBox(el) {
     return box;
   } catch (_) { return null; }
 }
-// Медианная высота цифр лада в этом стане — по ней и растягиваем знак размера.
-function tabAtDigitHeightIn(svg) {
-  const heights = [];
+// Цифры стана: лад (крупные) и служебные «4/4» в начале стана (крохотные).
+// Кегль лада — верхний квартиль высот: цифр лада в стане всегда большинство
+// (или, на короткой вставке, столько же, сколько знаков размера), поэтому
+// квартиль берёт именно их, а не мелкие служебные.
+function tabAtDigitTextsIn(svg) {
+  const items = [];
   svg.querySelectorAll('text').forEach((text) => {
     const label = (text.textContent || '').trim();
     if (!TAB_AT_DIGIT_LABEL.test(label)) return;
-    const box = tabAtGlyphBox(text) || tabAtGlyphBox(text.parentNode);
-    if (box) heights.push(box.height);
+    const own = tabAtGlyphBox(text) || tabAtGlyphBox(text.parentNode);
+    if (!own) return;
+    items.push({ text, own });
   });
-  if (heights.length < 2) return 0;
-  heights.sort((a, b) => a - b);
-  return heights[Math.floor(heights.length / 2)];
+  return items;
+}
+function tabAtFretHeightIn(items) {
+  if (!items || items.length < 2) return 0;
+  const heights = items.map((it) => it.own.height).sort((a, b) => a - b);
+  return heights[Math.min(heights.length - 1, Math.floor(heights.length * 0.75))];
 }
 function tabAtKeepGlyphCenter(el, before) {
   const now = tabAtGlyphBox(el);
@@ -30522,16 +30529,62 @@ function tabAtKeepGlyphCenter(el, before) {
   const base = el.getAttribute('transform') || '';
   el.setAttribute('transform', (base ? base + ' ' : '') + 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')');
 }
-// Ключ «TAB» в редакторе не рисуем, а знак размера ставим в рост цифр лада.
-// Возвращает число тронутых глифов (скрытые ключи + подогнанный размер).
+// Подгоняет кегль текста под нужную высоту и возвращает центр на место.
+// Кегль масштабируется в ТОЙ ЖЕ единице, в которой он задан: alphaTab пишет
+// глифы процентами (`font-size: 100%` от музыкального кегля), а обычные цифры
+// может писать пикселями. Без геометрии (getBBox нет) остаётся запасной шаг
+// 62% — только для процентов, пиксели без замера не трогаем.
+function tabAtFitGlyphHeight(text, targetH) {
+  const inline = String((text.style && text.style.fontSize) || '').trim();
+  let unit = '';
+  let current = NaN;
+  if (/%$/.test(inline)) { unit = '%'; current = parseFloat(inline); }
+  else if (/px$/.test(inline)) { unit = 'px'; current = parseFloat(inline); }
+  else {
+    try {
+      const cs = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(text) : null;
+      const px = cs ? parseFloat(cs.fontSize) : NaN;
+      if (Number.isFinite(px) && px > 0) { unit = 'px'; current = px; }
+    } catch (_) {}
+  }
+  if (!Number.isFinite(current) || current <= 0) return false;
+  const own = tabAtGlyphBox(text);
+  let next;
+  if (own && targetH) {
+    const k = targetH / own.height;
+    if (!Number.isFinite(k) || k <= 0) return false;
+    next = Math.max(4, Math.min(400, current * k));
+  } else if (unit === '%') {
+    next = Math.round(TAB_AT_METER_FALLBACK_SCALE * 1000) / 10;
+  } else {
+    return false;
+  }
+  const tolerance = Math.abs(next - current) < Math.max(0.5, current * TAB_AT_METER_FIT_TOLERANCE);
+  if (tolerance) return false;
+  const group = text.parentNode;
+  const before = tabAtGlyphBox(group);
+  text.style.fontSize = (unit === '%' ? next.toFixed(1) : next.toFixed(2)) + unit;
+  tabAtKeepGlyphCenter(group, before);
+  return true;
+}
+// Ключ «TAB» в редакторе не рисуем, а знак размера «4/4» в начале стана
+// доводим до роста цифр лада: он приходит крохотным (≈8 px против 20 px у
+// лада) и рядом с нотами читается как случайная точка. Работает и для
+// SMuFL-глифов размера, и для обычных цифр — по геометрии, а не по символу.
+// Возвращает число тронутых глифов.
 function tabAtTidyStaffGlyphs(host) {
   const root = host || tabAtHostEl;
   let touched = 0;
   tabAtStaffSvgs(root).forEach((svg) => {
-    const digitH = tabAtDigitHeightIn(svg);
+    const digits = tabAtDigitTextsIn(svg);
+    const fretH = tabAtFretHeightIn(digits);
+    let firstFretX = Infinity;
+    digits.forEach((it) => {
+      if (fretH && it.own.height >= fretH * 0.7) firstFretX = Math.min(firstFretX, it.own.x);
+    });
     svg.querySelectorAll('text').forEach((text) => {
-      const kind = tabAtStaffGlyphKind((text.textContent || '').trim());
-      if (!kind) return;
+      const label = (text.textContent || '').trim();
+      const kind = tabAtStaffGlyphKind(label);
       if (kind === 'clef') {
         if (text.style.display !== 'none') {
           text.style.display = 'none';
@@ -30540,23 +30593,23 @@ function tabAtTidyStaffGlyphs(host) {
         }
         return;
       }
-      const group = text.parentNode;
-      const before = tabAtGlyphBox(group);
-      const own = tabAtGlyphBox(text);
-      let pct = parseFloat(text.style.fontSize);
-      if (!Number.isFinite(pct) || pct <= 0) pct = 100;
-      let next = Math.round(TAB_AT_METER_FALLBACK_SCALE * 1000) / 10;
-      if (digitH && own) {
-        const k = digitH / own.height;
-        if (Number.isFinite(k) && k > 0) next = Math.max(20, Math.min(400, pct * k));
+      if (kind === 'meter') {
+        if (tabAtFitGlyphHeight(text, fretH)) touched += 1;
+        return;
       }
-      if (Math.abs(next - pct) < TAB_AT_METER_FIT_TOLERANCE * 100) return;
-      text.style.fontSize = next.toFixed(1) + '%';
-      touched += 1;
-      tabAtKeepGlyphCenter(group, before);
+      const item = digits.find((it) => it.text === text);
+      if (!item) return;
+      // Служебная цифра: крохотная и левее первой цифры лада — это «4/4».
+      if (tabAtIsMeterDigit(item, fretH, firstFretX) && tabAtFitGlyphHeight(text, fretH)) touched += 1;
     });
   });
   return touched;
+}
+// «4/4» мельче цифр лада и стоит левее первой ноты; цифры лада не трогаем.
+function tabAtIsMeterDigit(item, fretH, firstFretX) {
+  if (!item || !item.own || !fretH) return false;
+  if (item.own.height >= fretH * 0.7) return false;
+  return Number.isFinite(firstFretX) && item.own.x < firstFretX - 2;
 }
 function tabAtBeatBoundsAt(api, start) {
   const st = tabAtState;
