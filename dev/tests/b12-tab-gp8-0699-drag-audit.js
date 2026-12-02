@@ -93,10 +93,10 @@ async function glide(page, to, steps = 10) {
 
 const dragState = (page) => page.evaluate(() => ({
   phase: tabSquareDrag && tabSquareDrag.phase,
-  taken: document.querySelectorAll('.is-tab-drag-taken').length,
+  taken: document.querySelectorAll('.is-drag-source').length,
   spacer: document.querySelectorAll('.tab-drag-page-spacer').length,
-  draggingBody: document.body.classList.contains('is-tab-dragging'),
-  gap: document.querySelectorAll('.tab-drop-gap').length,
+  draggingBody: document.body.classList.contains('is-drag-moving'),
+  gap: document.querySelectorAll('.drag-drop-gap').length,
 }));
 
 (async () => {
@@ -263,7 +263,7 @@ const dragState = (page) => page.evaluate(() => ({
     await glide(page, { x: 640, y: target6.t + 3 });
     const mode6 = await page.evaluate(() => (tabSquareDrag && tabSquareDrag.target ? tabSquareDrag.target.mode : null));
     const gap6 = await page.evaluate(() => {
-      const g = document.querySelector('.tab-drop-gap');
+      const g = document.querySelector('.drag-drop-gap');
       return g ? g.getBoundingClientRect().height : null;
     });
     await page.screenshot({ path: path.join(OUT_DIR, '01-gap-before-drop.png') });
@@ -421,7 +421,7 @@ const dragState = (page) => page.evaluate(() => ({
     await wait(320);
     const phone11 = await ph.evaluate(() => ({
       mode: tabSquareDrag && tabSquareDrag.target ? tabSquareDrag.target.mode : null,
-      gap: (() => { const g = document.querySelector('.tab-drop-gap'); return g ? g.getBoundingClientRect().height : null; })(),
+      gap: (() => { const g = document.querySelector('.drag-drop-gap'); return g ? g.getBoundingClientRect().height : null; })(),
     }));
     await ph.screenshot({ path: path.join(OUT_DIR, '03-phone-gap-390.png') });
     await ph.touchscreen.touchEnd();
