@@ -2,9 +2,11 @@
 /**
  * 0.903 · Приёмка окна «Таб-вставка» и блока в реальном Chromium.
  *
- * Песня — реконструкция интро «Звери — Дожди-Пистолеты» (один блок, 4 такта,
- * 31 нота); отдельно — «Кукла Колдуна» (2 такта), 1 такт, 8 тактов и ячейка
- * ряда «2 доли × 4 шестнадцатых» с двузначными ладами.
+ * Песня — интро «Звери — Дожди-Пистолеты» (один блок, 4 такта, 31 нота):
+ * раздел 0 загружает РЕАЛЬНЫЙ файл владельца из uploads/ через обычный импорт
+ * приложения и сверяет ноты с реконструкцией DOZHDI (совпадает 31/31);
+ * разделы 1–2 работают с реконструкцией: «Кукла Колдуна» (2 такта), 1 такт,
+ * 8 тактов и ячейка ряда «2 доли × 4 шестнадцатых» с двузначными ладами.
  *
  * Проверяется (решения владельца R8, 2026-12-03):
  *   1. «Авто» после открытия: вся вставка без прокрутки при цифрах ≥ 14 px,
@@ -200,6 +202,62 @@ function checkScaleRule(id, m) {
   check(`[${id}] стан не скрыт (вуаль снята)`, !m.veil && m.veilCss !== 'hidden', { veil: m.veil });
 }
 
+// Проверки блока в карточке (svg.tab-digits-svg): номера долей по времени,
+// «та» видна, подложки без щелей 0…6 px, первая цифра ≥ ½ + 4 px от края,
+// три тактовые черты. vw — ширина окна (на узком блоке ноты подпихиваются
+// минимальным зазором 0.894, поэтому «по времени» проверяется только на широком).
+function checkCard(id, vw, card) {
+  const strict = /1280x900/.test(id);
+if (card.error) {
+    check(`[${id}] блок в карточке нарисован`, false, card);
+  } else {
+    // Ось времени — по засечкам долей: первая засечка = padLeft (= ½ первой
+    // цифры + 4 px), последняя = width − padRight. Края — от чернил: ≥ 4 px от рамки.
+    const padLeft = Math.min(...card.ticks);
+    const padRight = card.width - Math.max(...card.ticks);
+    const boxW = Math.max(...card.ticks) - padLeft;
+    const inkLeft = Math.min(...card.digits.map((d) => d.x - d.w / 2));
+    const inkRight = card.width - Math.max(...card.digits.map((d) => d.x + d.w / 2));
+    // Номера долей такта 1 — на своих долях: beat b → padLeft + ((b−1)/16)·boxW.
+    // Одна строка линейки: bbox «и/та» (12 px) на 2 px ниже номеров (13,5 px) — допуск 6 px.
+    const rowY = Math.min(...card.counts.map((c) => c.y));
+    const ruler = card.counts.filter((c) => c.y < rowY + 6).slice().sort((a, b) => a.x - b.x);
+    const ghost = (b) => {
+      const x = padLeft + ((b - 1) / 16) * boxW;
+      return ruler.filter((c) => c.text === String(b) && c.dim && Math.abs(c.x - x) < 1.5);
+    };
+    // Номер доли БЕЗ ноты («3» такта 1) — всегда строго по времени, 13 px.
+    const g3 = ghost(3);
+    check(`[${id}] такт 1: «3» (без ноты) на своей доле (x≈${Math.round(padLeft + (2 / 16) * boxW)}), 13 px`, g3.length === 1 && Math.abs(g3[0].size - 13.5) < 0.05,
+      { hit: g3.map((h) => ({ x: h.x, size: h.size })) });
+    if (vw >= 1200) {
+      // На широком блоке ноты не подпихиваются зазором — и номера ПОД нотами тоже по времени.
+      [1, 2, 3, 4].forEach((b) => {
+        const x = padLeft + ((b - 1) / 16) * boxW;
+        const hit = ruler.filter((c) => c.text === String(b) && Math.abs(c.x - x) < 1.5);
+        check(`[${id}] такт 1: номер «${b}» на своей доле (x≈${Math.round(x)}), 13 px`, hit.length === 1 && Math.abs(hit[0].size - 13.5) < 0.05,
+          { hit: hit.map((h) => ({ x: h.x, size: h.size, dim: h.dim })) });
+      });
+    } else {
+      // На узком блоке номера под нотами следуют за нотами (мин. зазор 18 px, 0.894) — но все на месте.
+      check(`[${id}] такт 1: все четыре номера на месте, кегль 13 px`, [1, 2, 3, 4].every((b) => ruler.filter((c) => c.text === String(b) && Math.abs(c.size - 13.5) < 0.05).length >= 1),
+        { texts: ruler.map((c) => c.text).join(' ') });
+    }
+    const ta = ruler.filter((c) => c.text === 'та');
+    check(`[${id}] «та» такта 1 видна (ничего не скрыто)`, ta.length >= 1 && ruler.length >= 17, { ta: ta.map((t) => t.x), labels: ruler.length });
+    check(`[${id}] чернила подписей линейки не пересекаются`, card.overlaps.length === 0, card.overlaps);
+    check(`[${id}] подложки: нет щелей 0…6 px (пары «1·3», «0·1» слиты)`, card.smallGaps.length === 0, { smallGaps: card.smallGaps, minPositive: card.minPositive, halos: card.halos, digits: card.digits.length });
+    check(`[${id}] первая цифра ≥ ½ + 4 px от края (центр ≥ 10, чернила ≥ 4 px)`, inkLeft >= 4 - 0.6 && padLeft >= 10 - 0.6 && Math.min(...card.digits.map((d) => d.x)) >= padLeft - 0.6,
+      { axis: Math.round(padLeft * 10) / 10, firstCentre: Math.round(Math.min(...card.digits.map((d) => d.x)) * 10) / 10, inkLeft: Math.round(inkLeft * 10) / 10 });
+    check(`[${id}] три тактовые черты у своих точек (±18 px)`, card.barlines.length === 3 && card.barlines.every((x, i) => Math.abs(x - (padLeft + ((i + 1) * 4 / 16) * boxW)) <= 18.5),
+      { barlines: card.barlines.map((x) => Math.round(x)), expected: [1, 2, 3].map((i) => Math.round(padLeft + (i * 4 / 16) * boxW)) });
+    // То же в тёмной теме — числа совпадают со светлой.
+    if (strict) {
+      check(`[${id}] первая позиция на x≈10,2 (= ½·12 + 4), подложек 28`, Math.abs(padLeft - 10.2) < 0.6 && card.halos === 28, { padLeft, halos: card.halos });
+    }
+  }
+}
+
 (async () => {
   const execPath = process.env.PUPPETEER_EXECUTABLE_PATH || (fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : undefined);
   const browser = await puppeteer.launch({
@@ -207,9 +265,6 @@ function checkScaleRule(id, m) {
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
   });
   try {
-    // ---------------------------------------------------------------
-    // 1. «Дожди-Пистолеты»: матрица размеров × тема
-    // ---------------------------------------------------------------
     const VIEWPORTS = [
       { id: '1280x900', w: 1280, h: 900, themes: ['light', 'dark'], minStaffPct: 40, minStaff: 220 },
       { id: '1366x680', w: 1366, h: 680, themes: ['light', 'dark'], minStaffPct: null, minStaff: 220 },
@@ -217,6 +272,122 @@ function checkScaleRule(id, m) {
       { id: '390x844', w: 390, h: 844, themes: ['light'], minStaffPct: null, minStaff: 150, touch: true, mobile: true },
       { id: '844x390', w: 844, h: 390, themes: ['light'], minStaffPct: null, minStaff: 200, touch: true, mobile: true },
     ];
+
+    // ---------------------------------------------------------------
+    // 0. Реальные файлы владельца (uploads/): импорт как из окна «Открыть»
+    // ---------------------------------------------------------------
+    const UPLOADS = path.join(__dirname, '..', '..', 'uploads');
+    const REAL = {
+      dozhdi: 'Звери - Дожди-Пистолеты.struchord.json',
+      kukla: 'Шороль и Кут - Кукла Колдуна.struchord.json',
+    };
+    const realText = {};
+    for (const k of Object.keys(REAL)) {
+      const f = path.join(UPLOADS, REAL[k]);
+      realText[k] = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
+    }
+    // Ноты реального файла против реконструкции DOZHDI (start, string, fret).
+    const asSet = (notes) => notes.map((n) => [n.start, n.string, n.fret].join(':')).sort().join('|');
+    if (realText.dozhdi) {
+      const real = JSON.parse(realText.dozhdi);
+      const sq = real.sections[0].squares[0];
+      check('[real-dozhdi] файл: интро — один таб-блок, 16 долей, 31 нота', sq.type === 'tab' && sq.beats === 16 && sq.notes.length === 31 && real.sections[0].squares.length === 1,
+        { type: sq.type, beats: sq.beats, notes: sq.notes.length, squares: real.sections[0].squares.length, repeat: sq.repeat, customBeats: sq.customBeats, tuning: real.tuning, ts: real.globalTimeSig });
+      check('[real-dozhdi] ноты файла совпадают с реконструкцией DOZHDI (31/31)', asSet(sq.notes) === asSet(DOZHDI.map(([start, string, fret]) => ({ start, string, fret }))),
+        { durs: [...new Set(sq.notes.map((n) => n.dur))], dots: sq.notes.filter((n) => n.dots).length });
+    } else {
+      info('[real-dozhdi] файла нет в uploads/ — проверяется только реконструкция', REAL.dozhdi);
+    }
+    if (realText.kukla) {
+      const real = JSON.parse(realText.kukla);
+      const tabSquares = real.sections.reduce((a, s) => a + (s.squares || []).filter((q) => q.type === 'tab' || (q.events || []).some((e) => e.isTab)).length, 0);
+      info('[real-kukla] в файле таб-вставок нет — только аккорды и фонограмма; 2-тактовая вставка добавляется в разделе 0b', { sections: real.sections.length, tabSquares });
+    }
+
+    const importReal = async (page, key) => {
+      const name = REAL[key];
+      const ok = await page.evaluate(async (n) => {
+        const r = await fetch('/uploads/' + encodeURI(n));
+        if (!r.ok) return { error: r.status };
+        const text = await r.text();
+        window.importSong(new File([text], n, { type: 'application/json' }));
+        return { size: text.length };
+      }, name);
+      if (ok.error) return ok;
+      await page.waitForFunction(() => typeof sections !== 'undefined' && sections.length > 0, { timeout: 60000 });
+      await wait(900);
+      return ok;
+    };
+
+    // 0a. «Дожди-Пистолеты» из файла: 1280×900 и 1366×680 — приёмка владельца.
+    if (realText.dozhdi) {
+      for (const vp of VIEWPORTS.slice(0, 2)) {
+        const id = `real-dozhdi-${vp.id}-light`;
+        const page = await newPage(browser, vp.w, vp.h, 'light');
+        const imp = await importReal(page, 'dozhdi');
+        check(`[${id}] файл импортирован через «Открыть» (importSong)`, !imp.error, imp);
+        const song = await page.evaluate(() => ({ squares: sections[0].squares.length, type: sections[0].squares[0].type, notes: sections[0].squares[0].notes.length, beats: sections[0].squares[0].beats }));
+        check(`[${id}] первый квадрат секции — таб-блок на 16 долей, 31 нота`, song.type === 'tab' && song.notes === 31 && song.beats === 16, song);
+        const card = await page.evaluate(CARD_MEASURE);
+        checkCard(id, vp.w, card);
+        const cardEl = await page.$('.tab-insert:not(.tab-insert--lenta)');
+        if (cardEl) await cardEl.screenshot({ path: path.join(OUT, `card-real-dozhdi-${vp.id}-light.png`) });
+        const settled = await openEditor(page);
+        check(`[${id}] подбор «Авто» сошёся`, settled, null);
+        const m = await page.evaluate(EDITOR_MEASURE);
+        info(`[${id}] масштаб`, { scale: m.scale, digitsPx: m.digitsPx, area: m.hostClient, content: m.hostScroll, staffPct: m.staffPct, hint: m.hint && m.hint.visible, scroll: m.overflowY });
+        checkScaleRule(id, m);
+        if (vp.h >= 800) check(`[${id}] стан ≥ 40 % высоты окна`, m.staffPct >= 39.5, { staffPct: m.staffPct });
+        else check(`[${id}] на 680 px стан 40–45 % окна`, m.staffPct >= 39.5 && m.staffPct <= 45.5, { staffPct: m.staffPct });
+        check(`[${id}] стан ≥ ${vp.minStaff} px`, m.hostClient[1] >= vp.minStaff, { staff: m.hostClient[1] });
+        check(`[${id}] ошибок в консоли нет`, page.__errors.length === 0, page.__errors.slice(0, 3));
+        await page.screenshot({ path: path.join(OUT, `editor-${id}.png`), fullPage: false });
+        await page.close();
+      }
+    }
+
+    // 0b. «Кукла Колдуна» из файла + 2-тактовая таб-вставка: наибольший влезающий шаг.
+    if (realText.kukla) {
+      const id = 'real-kukla-2bars-1280x900-light';
+      const page = await newPage(browser, 1280, 900, 'light');
+      const imp = await importReal(page, 'kukla');
+      check(`[${id}] файл импортирован через «Открыть» (importSong)`, !imp.error, imp);
+      const before = await page.evaluate(() => ({ sections: sections.length, tabs: sections.reduce((a, s) => a + s.squares.filter((q) => q.type === 'tab').length, 0) }));
+      check(`[${id}] в песне владельца таб-вставок нет (только аккорды)`, before.tabs === 0, before);
+      await page.evaluate(({ notes, beats }) => {
+        const sec = sections[0];
+        sec.squares.push({ id: nextId++, type: 'tab', repeat: 1, beats, customBeats: null, events: [], notes: notes.map(([start, string, fret]) => ({ start, dur: 0.5, string, fret })) });
+        render();
+      }, { notes: KUKLA, beats: 8 });
+      await wait(900);
+      await page.evaluate(() => { const sec = sections[0]; const sq = sec.squares[sec.squares.length - 1]; openTabInsertEditor(sec.id, sq.id); });
+      await page.waitForFunction(() => !!document.querySelector('.tab-at-host svg'), { timeout: 30000 });
+      const settled = await waitSettled(page, 20000);
+      check(`[${id}] подбор «Авто» сошёся`, settled, null);
+      const m = await page.evaluate(EDITOR_MEASURE);
+      info(`[${id}] масштаб`, { scale: m.scale, digitsPx: m.digitsPx, content: m.hostScroll[1], area: m.hostClient[1] });
+      checkScaleRule(id, m);
+      const idx = m.scaleIndex;
+      if (idx > 0) {
+        await page.evaluate(() => tabAtZoom(tabInsertEditorState, 1));
+        await wait(1800);
+        const up = await page.evaluate(EDITOR_MEASURE);
+        check(`[${id}] шаг крупнее (${up.scale}) уже не влезает — значит, выбран самый крупный`, up.overflowY === true, { up: up.scale, content: up.hostScroll[1] });
+      } else {
+        check(`[${id}] выбран самый крупный шаг списка (2.1)`, Math.abs(m.scale - 2.1) < 1e-9, { scale: m.scale });
+      }
+      await page.evaluate(() => tabAtZoom(tabInsertEditorState, 'auto'));
+      const back = await waitSettled(page, 20000);
+      const m2 = await page.evaluate(EDITOR_MEASURE);
+      check(`[${id}] «Авто» возвращает тот же шаг и без прокрутки`, back && m2.scaleIndex === idx && !m2.overflowY && !m2.manual, { scaleIndex: m2.scaleIndex, expected: idx, overflowY: m2.overflowY, manual: m2.manual });
+      check(`[${id}] ошибок в консоли нет`, page.__errors.length === 0, page.__errors.slice(0, 3));
+      await page.screenshot({ path: path.join(OUT, `editor-${id}.png`), fullPage: false });
+      await page.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 1. «Дожди-Пистолеты»: матрица размеров × тема
+    // ---------------------------------------------------------------
     for (const vp of VIEWPORTS) {
       for (const theme of vp.themes) {
         const id = `dozhdi-${vp.id}-${theme}`;
@@ -239,55 +410,7 @@ function checkScaleRule(id, m) {
         if (vp.id === '1366x680') {
           check(`[${id}] на 680 px стан 40–45 % окна`, m.staffPct >= 39.5 && m.staffPct <= 45.5, { staffPct: m.staffPct });
         }
-        // Блок в карточке: такт 1, подложки, края, черты (проверяем на 1280×900 и 1366×680).
-        if (card.error) {
-          check(`[${id}] блок в карточке нарисован`, false, card);
-        } else {
-          // Ось времени — по засечкам долей: первая засечка = padLeft (= ½ первой
-          // цифры + 4 px), последняя = width − padRight. Края — от чернил: ≥ 4 px от рамки.
-          const padLeft = Math.min(...card.ticks);
-          const padRight = card.width - Math.max(...card.ticks);
-          const boxW = Math.max(...card.ticks) - padLeft;
-          const inkLeft = Math.min(...card.digits.map((d) => d.x - d.w / 2));
-          const inkRight = card.width - Math.max(...card.digits.map((d) => d.x + d.w / 2));
-          // Номера долей такта 1 — на своих долях: beat b → padLeft + ((b−1)/16)·boxW.
-          // Одна строка линейки: bbox «и/та» (12 px) на 2 px ниже номеров (13,5 px) — допуск 6 px.
-          const rowY = Math.min(...card.counts.map((c) => c.y));
-          const ruler = card.counts.filter((c) => c.y < rowY + 6).slice().sort((a, b) => a.x - b.x);
-          const ghost = (b) => {
-            const x = padLeft + ((b - 1) / 16) * boxW;
-            return ruler.filter((c) => c.text === String(b) && c.dim && Math.abs(c.x - x) < 1.5);
-          };
-          // Номер доли БЕЗ ноты («3» такта 1) — всегда строго по времени, 13 px.
-          const g3 = ghost(3);
-          check(`[${id}] такт 1: «3» (без ноты) на своей доле (x≈${Math.round(padLeft + (2 / 16) * boxW)}), 13 px`, g3.length === 1 && Math.abs(g3[0].size - 13.5) < 0.05,
-            { hit: g3.map((h) => ({ x: h.x, size: h.size })) });
-          if (vp.w >= 1200) {
-            // На широком блоке ноты не подпихиваются зазором — и номера ПОД нотами тоже по времени.
-            [1, 2, 3, 4].forEach((b) => {
-              const x = padLeft + ((b - 1) / 16) * boxW;
-              const hit = ruler.filter((c) => c.text === String(b) && Math.abs(c.x - x) < 1.5);
-              check(`[${id}] такт 1: номер «${b}» на своей доле (x≈${Math.round(x)}), 13 px`, hit.length === 1 && Math.abs(hit[0].size - 13.5) < 0.05,
-                { hit: hit.map((h) => ({ x: h.x, size: h.size, dim: h.dim })) });
-            });
-          } else {
-            // На узком блоке номера под нотами следуют за нотами (мин. зазор 18 px, 0.894) — но все на месте.
-            check(`[${id}] такт 1: все четыре номера на месте, кегль 13 px`, [1, 2, 3, 4].every((b) => ruler.filter((c) => c.text === String(b) && Math.abs(c.size - 13.5) < 0.05).length >= 1),
-              { texts: ruler.map((c) => c.text).join(' ') });
-          }
-          const ta = ruler.filter((c) => c.text === 'та');
-          check(`[${id}] «та» такта 1 видна (ничего не скрыто)`, ta.length >= 1 && ruler.length >= 17, { ta: ta.map((t) => t.x), labels: ruler.length });
-          check(`[${id}] чернила подписей линейки не пересекаются`, card.overlaps.length === 0, card.overlaps);
-          check(`[${id}] подложки: нет щелей 0…6 px (пары «1·3», «0·1» слиты)`, card.smallGaps.length === 0, { smallGaps: card.smallGaps, minPositive: card.minPositive, halos: card.halos, digits: card.digits.length });
-          check(`[${id}] первая цифра ≥ ½ + 4 px от края (центр ≥ 10, чернила ≥ 4 px)`, inkLeft >= 4 - 0.6 && padLeft >= 10 - 0.6 && Math.min(...card.digits.map((d) => d.x)) >= padLeft - 0.6,
-            { axis: Math.round(padLeft * 10) / 10, firstCentre: Math.round(Math.min(...card.digits.map((d) => d.x)) * 10) / 10, inkLeft: Math.round(inkLeft * 10) / 10 });
-          check(`[${id}] три тактовые черты у своих точек (±18 px)`, card.barlines.length === 3 && card.barlines.every((x, i) => Math.abs(x - (padLeft + ((i + 1) * 4 / 16) * boxW)) <= 18.5),
-            { barlines: card.barlines.map((x) => Math.round(x)), expected: [1, 2, 3].map((i) => Math.round(padLeft + (i * 4 / 16) * boxW)) });
-          // То же в тёмной теме — числа совпадают со светлой.
-          if (vp.id === '1280x900') {
-            check(`[${id}] первая позиция на x≈10,2 (= ½·12 + 4), подложек 28`, Math.abs(padLeft - 10.2) < 0.6 && card.halos === 28, { padLeft, halos: card.halos });
-          }
-        }
+        checkCard(id, vp.w, card);
         check(`[${id}] ошибок в консоли нет`, page.__errors.length === 0, page.__errors.slice(0, 3));
         await page.screenshot({ path: path.join(OUT, `editor-${id}.png`), fullPage: false });
         await page.close();
