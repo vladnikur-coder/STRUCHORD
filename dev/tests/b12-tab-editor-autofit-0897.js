@@ -47,11 +47,11 @@ function cssBlock(selector) {
 // 1. CSS-инварианты 0.897
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
-  assert(README.includes('`0.902`'), 'README header is 0.902');
-  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
-  assert(CHANGELOG.includes('## 0.902'), 'CHANGELOG has 0.902 entry');
+  assert(HTML.includes('ver 0.903'), 'STRUCHORD.html header is ver 0.903');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v903';"), 'sw.js CACHE_NAME is struchord-v903');
+  assert(README.includes('`0.903`'), 'README header is 0.903');
+  assert(ROADMAP.includes('**0.903**'), 'ROADMAP header is 0.903');
+  assert(CHANGELOG.includes('## 0.903'), 'CHANGELOG has 0.903 entry');
 
   // Стан не прыгает: высоту даёт свободное место окна, содержимое — нет.
   const host = cssBlock('.tab-at-host {');
@@ -85,7 +85,10 @@ function cssBlock(selector) {
 
   // Правило подбора масштаба и порог читаемости на месте.
   assert(HTML.includes('const TAB_AT_MIN_DIGIT_PX = 16;'), 'порог 16 px для цифры лада задан константой');
-  assert(HTML.includes('const TAB_AT_TALL_STAFF_PX = 250;'), 'порог «высокого стана» 250 px задан константой');
+  // 0.903: порог «высокого стана» 250 px больше не нужен — правило безусловное
+  // (до 14 px ради «всё влезло», иначе откат на ≥ 16 px и прокрутка).
+  assert(!HTML.includes('TAB_AT_TALL_STAFF_PX'), '0.903: порог «высокого стана» убран — правило одно для любой высоты');
+  assert(HTML.includes('const TAB_AT_FIT_MIN_DIGIT_PX = 14;'), '0.903: предел поиска «всё влезло» — 14 px');
   assert(HTML.includes('function tabAtAutoFitStep('), 'правило шага вынесено в чистую функцию');
   assert(!HTML.includes('function tabAtFitWidth('), 'подгонка только по ширине больше не используется');
   ok('CSS 0.897: стан не прыгает, статус в шапке, индикатор прокрутки, «Приёмы» в общей полосе');
@@ -180,28 +183,46 @@ async function main() {
     assert.strictEqual(r.index, 3, 'не влезло: ровно один шаг вниз');
     assert.strictEqual(r.stop, false, 'после шага подбор продолжается');
 
-    // Высокий стан: до 16 px ужимаемся, дальше — нет, включаем прокрутку.
+    // 0.903 (решение владельца): ради «всё влезло без прокрутки» ужимаемся
+    // до 14 px — то есть и с 1.2 (16,8 px) ещё на шаг вниз, до 1.05 (14,7 px).
     const readable = w.eval('tabAtReadableScaleIndex')();
-    assert(Math.abs(scales[readable] - 1.2) < 1e-9, 'самый мелкий читаемый шаг — 1.2 (цифра 16,8 px)');
+    assert(Math.abs(scales[readable] - 1.2) < 1e-9, 'самый крупный шаг с цифрой ≥ 16 px — 1.2 (16,8 px)');
+    const fitMin = w.eval('tabAtScaleIndexForDigitPx')(14);
+    assert(Math.abs(scales[fitMin] - 1.05) < 1e-9, 'самый мелкий шаг поиска «всё влезло» — 1.05 (14,7 px ≥ 14)');
+    assert.strictEqual(fitMin, readable + 1, 'между 16 px и 14 px — ровно один шаг');
     r = step(readable, { overflowX: false, overflowY: true, hostHeight: 342 });
-    assert.strictEqual(r.index, readable, 'на высоком стане ниже 1.2 не опускаемся');
-    assert.strictEqual(r.stop, true, 'на высоком стане подбор останавливается');
+    assert.strictEqual(r.index, readable + 1, 'не влезло на 1.2 — шаг вниз до 14 px');
+    assert.strictEqual(r.stop, false, 'подбор продолжается');
+
+    // Не влезло и при 14 px — откат на 1.2 (16,8 px) и явная прокрутка.
+    r = step(fitMin, { overflowX: false, overflowY: true, hostHeight: 342 });
+    assert.strictEqual(r.index, readable, 'после 14 px — откат на самый крупный шаг с цифрой ≥ 16 px');
+    assert.strictEqual(r.stop, true, 'откат — конец подбора');
     assert.strictEqual(r.scroll, true, 'и включает индикатор прокрутки');
+    // Если мы уже мельче 1.2 (ручной зум, смена длины) — тот же откат.
+    r = step(fitMin + 2, { overflowX: false, overflowY: true, hostHeight: 342 });
+    assert.strictEqual(r.index, readable, 'с более мелкого шага откат идёт на 1.2, а не вверх на один');
 
     // Не влезает по ширине — ужимаемся и ниже порога: ширина одного такта важнее.
     r = step(readable, { overflowX: true, overflowY: true, hostHeight: 342 });
     assert.strictEqual(r.index, readable + 1, 'ради ширины шагаем ниже 16 px');
     assert.strictEqual(r.stop, false, 'подбор ширины продолжается');
+    r = step(fitMin, { overflowX: true, overflowY: true, hostHeight: 342 });
+    assert.strictEqual(r.index, fitMin + 1, 'ради ширины шагаем ниже 14 px без отката');
 
-    // Низкий стан (220 px на 1366×680) — порога читаемости нет, ужимаемся дальше.
-    r = step(readable, { overflowX: false, overflowY: true, hostHeight: 220 });
-    assert.strictEqual(r.index, readable + 1, 'на низком стане шагаем дальше ради высоты');
+    // Высота стана больше не влияет (0.897: на низком 220 px шли дальше).
+    const tall = step(readable, { overflowX: false, overflowY: true, hostHeight: 342 });
+    const low = step(readable, { overflowX: false, overflowY: true, hostHeight: 220 });
+    assert.deepStrictEqual(low, tall, 'низкий и высокий стан — одно правило');
 
     // Последний шаг списка — дальше некуда, прокрутка обязана быть видна.
     r = step(scales.length - 1, { overflowX: false, overflowY: true, hostHeight: 342 });
-    assert.strictEqual(r.index, scales.length - 1, 'на последнем шаге масштаб не меняется');
+    assert.strictEqual(r.index, readable, '0.903: и с последнего шага — откат на 1.2 (16,8 px), а не мельочь');
     assert.strictEqual(r.scroll, true, 'на последнем шаге прокрутка включена');
-    ok('Правило авто-масштаба: шаг вниз по одному, порог 16 px на высоком стане, ужимание по ширине с прокруткой');
+    r = step(scales.length - 1, { overflowX: true, overflowY: true, hostHeight: 342 });
+    assert.strictEqual(r.index, scales.length - 1, 'по ширине на последнем шаге масштаб не меняется');
+    assert.strictEqual(r.scroll, true, 'и прокрутка включена');
+    ok('Правило авто-масштаба: шаг вниз по одному до 14 px, откат на 16 px с прокруткой, ужимание по ширине');
     ctx.dom.window.close();
   }
 

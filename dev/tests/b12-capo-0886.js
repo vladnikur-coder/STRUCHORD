@@ -67,11 +67,11 @@ function ruleFrom(selectorStart, mustMatch) {
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
-  assert(README.includes('`0.902`'), 'README header is 0.902');
-  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
-  assert(CHANGELOG.includes('## 0.902'), 'CHANGELOG has 0.902 entry');
+  assert(HTML.includes('ver 0.903'), 'STRUCHORD.html header is ver 0.903');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v903';"), 'sw.js CACHE_NAME is struchord-v903');
+  assert(README.includes('`0.903`'), 'README header is 0.903');
+  assert(ROADMAP.includes('**0.903**'), 'ROADMAP header is 0.903');
+  assert(CHANGELOG.includes('## 0.903'), 'CHANGELOG has 0.903 entry');
 
   // А. Плашка стоит рядом со строем, в одной панели песни-свойств.
   const tuningPillAt = HTML.indexOf('id="tuningPill"');

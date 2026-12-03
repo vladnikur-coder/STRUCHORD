@@ -26,6 +26,13 @@
 // Не тронуто: ячейка в ряду (шаг равномерный), Лента (x по времени), кегль
 // цифр, толщина и цвет линий, высота блока, шаг струн, формат данных.
 //
+// 0.903 (решения владельца R8) обновили в этом стенде три вещи, остальное
+// — как было: номера долей без ноты ставятся ВСЕГДА (правило скрытия «ближе
+// 14 px» убрано; конфликт с «и/та» разводит tabDigitsRulerPlace — сдвиг ≤ 8 px,
+// затем кегль ≥ 9 px, чернила не пересекаются); края блока — не ближе ½ цифры
+// + 4 px (поля padLeft/padRight, ось времени от них); подложки цифр с щелью
+// < 6 px слиты. Подробно — b12-tab-editor-autofit-0903.js.
+//
 // Запуск: node dev/tests/b12-tab-block-rhythm-0894.js
 
 const fs = require('fs');
@@ -64,32 +71,42 @@ const OWNER_NOTES = [
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
-  assert(README.includes('`0.902`'), 'README header is 0.902');
-  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
-  assert(CHANGELOG.includes('## 0.902'), 'CHANGELOG has 0.902 entry');
+  assert(HTML.includes('ver 0.903'), 'STRUCHORD.html header is ver 0.903');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v903';"), 'sw.js CACHE_NAME is struchord-v903');
+  assert(README.includes('`0.903`'), 'README header is 0.903');
+  assert(ROADMAP.includes('**0.903**'), 'ROADMAP header is 0.903');
+  assert(CHANGELOG.includes('## 0.903'), 'CHANGELOG has 0.903 entry');
 
   // А. Чистая функция раскладки и её константы.
   assert(HTML.includes('function tabDigitsBlockPlace(opts)'), 'расстановка по времени — отдельная чистая функция');
   assert(/const TAB_DIGITS_BLOCK_INK_EXTRA = 4;/.test(HTML), 'запас поверх ширины цифры — 4 px');
-  assert(/const TAB_DIGITS_LABEL_MIN_GAP = 14;/.test(HTML), 'подписи не ближе 14 px');
+  // 0.903: зазор 14 px больше не прячет номера долей; вместо него — константы
+  // краёв, слияния подложек и разводки линейки.
+  assert(!/const TAB_DIGITS_LABEL_MIN_GAP/.test(HTML), '0.903: константы «не ближе 14 px» в коде больше нет (осталось только упоминание в комментарии 0.894)');
+  assert(/const TAB_DIGITS_BLOCK_EDGE_AIR = 4;/.test(HTML), '0.903: воздух края блока — 4 px');
+  assert(/const TAB_DIGITS_HALO_MIN_GAP = 6;/.test(HTML), '0.903: подложки с щелью < 6 px сливаются');
+  assert(/const TAB_DIGITS_LABEL_SHIFT_MAX = 8;/.test(HTML), '0.903: сдвиг «и/та» от номера доли ≤ 8 px');
+  assert(/const TAB_DIGITS_LABEL_FONT_MIN = 9;/.test(HTML), '0.903: кегль подписи не ниже 9 px');
   assert(/const TAB_DIGITS_TICK_H = 6;/.test(HTML), 'засечка доли — своя высота');
   const place = between('function tabDigitsBlockPlace(opts)', '// Чистая раскладка стана:');
-  assert(/const ideal = padX \+ \(Math\.max\(0, Number\(starts\[i\]\) \|\| 0\) \/ spanBeats\) \* inner;/.test(place),
-    'идеальный x — по времени от левого поля');
-  assert(/const lo = i === 0 \? Math\.max\(padX, half\(0\) \+ 1\) : xs\[i - 1\] \+ gapAt\(i - 1\);/.test(place),
-    'проход слева направо: x_i = max(идеальный, x_{i−1} + minGap)');
+  assert(/const ideal = padLeft \+ \(Math\.max\(0, Number\(starts\[i\]\) \|\| 0\) \/ spanBeats\) \* inner;/.test(place),
+    'идеальный x — по времени от левого поля (0.903: padLeft)');
+  assert(/const lo = i === 0 \? padLeft : xs\[i - 1\] \+ gapAt\(i - 1\);/.test(place),
+    'проход слева направо: x_i = max(идеальный, x_{i−1} + minGap), первая — на левом поле');
+  assert(/const padLeft = Math\.max\(padX, half\(0\) \+ TAB_DIGITS_BLOCK_EDGE_AIR\);/.test(place) &&
+    /const padRight = Math\.max\(padX, half\(n - 1\) \+ TAB_DIGITS_BLOCK_EDGE_AIR\);/.test(place),
+    '0.903: поля краёв — ½ ширины крайней цифры + 4 px, но не меньше padX');
   assert(/Math\.max\(half\(i\), half\(i \+ 1\)\) \* 2 \+ TAB_DIGITS_BLOCK_INK_EXTRA/.test(place),
     'minGap считается по самой широкой цифре пары');
   assert(/const k = room > 1e-6 \? Math\.min\(1, over \/ room\) : 0;/.test(place),
     'сжатие — пропорционально запасу, но не ниже minGap');
-  assert(/return \{ xs, gaps, needWidth: Math\.round\(needWidth \* 10\) \/ 10, compressed \};/.test(place),
-    'функция отдаёт координаты, зазоры, нужную ширину и признак сжатия');
+  assert(/return \{ xs, gaps, needWidth: Math\.ceil\(needWidth - 1e-9\), compressed, padLeft, padRight \};/.test(place),
+    'функция отдаёт координаты, зазоры, нужную ширину (вверх до целого px — 0.903), признак сжатия и поля краёв');
 
   // Б. Только блок: ячейка и Лента идут прежними путями.
   const layout = between('function tabDigitsLayout(', 'function tabDigitsNum(');
-  assert(/let blockPlace = null;\n  if \(!isLenta && !isCell\) \{/.test(layout), 'по времени считает только блок');
+  assert(/let blockPlace = null;[\s\S]{0,400}?if \(!isLenta && !isCell\) \{/.test(layout), 'по времени считает только блок (между объявлением и веткой — поля краёв 0.903)');
+  assert(/let padLeft = padX;\n  let padRight = padX;/.test(layout), '0.903: у клетки и Ленты поля краёв — прежний padX');
   assert(/const x = isLenta\n      \? timeX\(group\.start\)\n      : \(blockPlace \? blockPlace\.xs\[index\] : firstX \+ index \* step\);/.test(layout),
     'ячейка ряда по-прежнему на равномерном шаге');
 
@@ -98,8 +115,9 @@ const OWNER_NOTES = [
     'засечки и приглушённые номера собираются в раскладке');
   assert(/if \(blockPlace\) \{\n    const beatsTotal = Math\.max\(1, Math\.round\(spanBeats\)\);/.test(layout),
     'линейка блока живёт только в режиме block');
-  assert(/if \(taken\.some\(\(tx\) => Math\.abs\(tx - x\) < TAB_DIGITS_LABEL_MIN_GAP\)\) continue;/.test(layout),
-    'приглушённый номер не ставится, если налезает на соседнюю подпись');
+  assert(!/const taken = labels\.map/.test(layout), '0.903: списка «занятых» подписей нет — номер доли не пропускается');
+  assert(/const settled = tabDigitsRulerPlace\(\{/.test(layout), '0.903: номера долей и подписи разводит tabDigitsRulerPlace');
+  assert(/ghostLabels\.push\(\.\.\.settled\.marks\);/.test(layout), 'номера долей без нот попадают в линейку все');
   const markup = between('function tabDigitsSvgMarkup(', 'function tabDigitsSpanText(');
   assert(/class="tab-digits-tick/.test(markup), 'засечка доли рисуется в SVG');
   assert(/class="tab-digits-count is-dim"/.test(markup), 'приглушённый номер доли рисуется в SVG');
@@ -113,7 +131,7 @@ const OWNER_NOTES = [
   assert(/const target = Math\.min\(cap, Math\.max\(natural, need\)\);/.test(fit),
     'блок растёт не шире ряда и не сужается ниже своей ширины');
 
-  ok('Статика 0.894: время в блоке, minGap, рост и сжатие, засечки и приглушённые номера; ячейка и Лента целы');
+  ok('Статика 0.894/0.903: время в блоке, minGap, рост и сжатие, края padLeft/padRight, номера долей всегда; ячейка и Лента целы');
 }
 
 // =====================================================================
@@ -204,11 +222,11 @@ async function runNumbers() {
       const strip = (L) => ({
         xs: L.positions.map((p) => p.x),
         starts: L.positions.map((p) => p.start),
-        labels: L.labels.map((l) => ({ x: l.x, text: l.text })),
-        ghosts: L.ghostLabels.map((l) => ({ x: l.x, text: l.text })),
+        labels: L.labels.map((l) => ({ x: l.x, text: l.text, font: l.font })),
+        ghosts: L.ghostLabels.map((l) => ({ x: l.x, text: l.text, font: l.font })),
         ticks: L.beatTicks.map((t) => t.x),
         bars: L.barlines.map((b) => b.x),
-        font: L.font, padX: L.padX, width: L.width, step: L.step,
+        font: L.font, padX: L.padX, padLeft: L.padLeft, padRight: L.padRight, width: L.width, step: L.step,
         needWidth: L.needWidth, compressed: L.compressed, empty: L.empty,
         digits: L.positions.map((p) => p.digits.map((d) => ({ label: d.label, font: d.font, w: d.w }))),
       });
@@ -243,11 +261,12 @@ async function runNumbers() {
   // А. Пропорциональность: «Кукла Колдуна», блок 8 долей в 500 px.
   {
     const A = g.block;
-    const boxW = A.width - A.padX * 2;
+    // 0.903: ось времени — между полями краёв (padLeft/padRight ≥ padX).
+    const boxW = A.width - A.padLeft - A.padRight;
     const rows = [];
     let pushed = 0;
     A.starts.forEach((start, i) => {
-      const ideal = A.padX + (start / 8) * boxW;
+      const ideal = A.padLeft + (start / 8) * boxW;
       rows.push([start, ideal, A.xs[i]]);
       if (Math.abs(A.xs[i] - ideal) > 1) pushed += 1;
     });
@@ -258,7 +277,8 @@ async function runNumbers() {
     // Все ноты, кроме первой (её сдвинуло поле), стоят ровно по времени:
     // минимальный зазор 18 px здесь не срабатывает.
     assert.strictEqual(pushed, 0, 'все позиции «Куклы» стоят ровно по времени (±1 px)');
-    assert.strictEqual(r2(A.xs[0]), r2(A.padX), 'первая нота — на левом поле');
+    assert.strictEqual(r2(A.xs[0]), r2(A.padLeft), 'первая нота — на левом поле (padLeft)');
+    assert(A.padLeft >= A.padX - 1e-9 && A.padRight >= A.padX - 1e-9, '0.903: поля краёв не уже обычного поля');
     assert(Math.abs((A.xs[1] - A.xs[0]) - boxW / 8) < 0.01, 'доля «1 → 2» — ровно 1/8 полосы');
     assert(Math.abs((A.xs[2] - A.xs[1]) - boxW / 16) < 0.01, 'доля «2 → 2и» — половина этого, 1/16 полосы');
     assert(A.xs[2] - A.xs[1] < A.xs[1] - A.xs[0], 'расстояние до «и» меньше, чем до следующей доли — ритм виден');
@@ -298,16 +318,18 @@ async function runNumbers() {
     const A = g.s16exact;
     assert.strictEqual(A.compressed, false, 'на needWidth сжатия уже нет');
     const halfLast = 0.62 * A.digits[A.digits.length - 1][0].label.length * A.font / 2;
-    assert(A.xs[A.xs.length - 1] + halfLast <= A.width - A.padX + 0.6,
-      'на needWidth последняя цифра целиком внутри правого поля');
-    assert(A.xs[0] - halfLast >= -0.6, 'и первая тоже — слева');
+    const halfFirstA = 0.62 * A.digits[0].reduce((m, d) => Math.max(m, d.label.length), 1) * A.digits[0][0].font / 2;
+    // 0.903: крайние цифры — не ближе ½ чернил + 4 px от края стана.
+    assert(A.xs[A.xs.length - 1] + halfLast <= A.width - 4 + 0.6,
+      'на needWidth последняя цифра целиком внутри правого поля (½ + 4 px)');
+    assert(A.xs[0] - halfFirstA >= 4 - 0.6, 'и первая — слева (½ + 4 px)');
+    assert(Math.abs(A.padRight - Math.max(A.padX, halfLast + 4)) < 0.6, 'правое поле = max(padX, ½ крайней + 4)');
     // Широкий блок: снова чистая пропорциональность и никакого сжатия.
     const W = g.s16wide;
-    const boxW = W.width - W.padX * 2;
-    const halfFirst = 0.62 * W.digits[0][0].label.length * W.font / 2;
+    const boxW = W.width - W.padLeft - W.padRight;
     W.starts.forEach((start, i) => {
-      // Первая цифра целиком внутри поля: её центр не ближе половины чернил + 1.
-      const ideal = Math.max(W.padX + (start / 4) * boxW, i === 0 ? Math.max(W.padX, halfFirst + 1) : 0);
+      // Первая цифра — на левом поле края (padLeft), остальные — по времени.
+      const ideal = Math.max(W.padLeft + (start / 4) * boxW, i === 0 ? W.padLeft : 0);
       if (Math.abs(W.xs[i] - ideal) > 1) {
         assert(false, `16-е в 1200 px: позиция ${i} — ${r2(W.xs[i])} вместо ${r2(ideal)}`);
       }
@@ -318,18 +340,18 @@ async function runNumbers() {
   // Г. Сжатие: интервалы не ниже minGap, цепочка упирается ровно в правое поле.
   {
     const A = g.blockNarrow;
-    const halfLast = 0.62 * A.digits[A.digits.length - 1][0].label.length * A.font / 2;
-    const hi = A.width - Math.max(A.padX, halfLast + 1);
+    // 0.903: правая граница цепочки — width − padRight.
+    const hi = A.width - A.padRight;
     assert(Math.abs(A.xs[A.xs.length - 1] - hi) < 0.6,
       `сжатая цепочка кончается у правого поля (${r2(A.xs[A.xs.length - 1])} против ${r2(hi)})`);
-    assert(A.xs[0] >= A.padX - 1e-6, 'начало цепочки не уехало за левое поле');
+    assert(A.xs[0] >= A.padLeft - 1e-6, 'начало цепочки не уехало за левое поле');
     ok('Сжатие: «Кукла» в 200 px — интервалы не ниже minGap, последняя позиция у правого поля');
   }
 
   // Д. Одна позиция и пустая вставка.
   {
     assert.strictEqual(g.single.xs.length, 1, 'одна нота — одна позиция');
-    assert.strictEqual(r2(g.single.xs[0]), r2(g.single.padX), 'одиночная нота стоит на левом поле');
+    assert.strictEqual(r2(g.single.xs[0]), r2(g.single.padLeft), 'одиночная нота стоит на левом поле (padLeft)');
     assert.strictEqual(g.single.compressed, false, 'одной ноте сжимать нечего');
     const ghosts = Array.from(g.single.ghosts, (l) => String(l.text));
     assert.deepStrictEqual(ghosts, ['2', '3', '4'], 'в линейке остались номера долей без нот');
@@ -344,21 +366,29 @@ async function runNumbers() {
   {
     const A = g.block;
     assert.strictEqual(A.ticks.length, 9, 'на 8 долей — 9 засечек (от начала до конца)');
-    const boxW = A.width - A.padX * 2;
+    const boxW = A.width - A.padLeft - A.padRight;
     A.ticks.forEach((x, i) => {
-      assert(Math.abs(x - (A.padX + (i / 8) * boxW)) < 0.6, `засечка ${i} — по времени`);
+      assert(Math.abs(x - (A.padLeft + (i / 8) * boxW)) < 0.6, `засечка ${i} — по времени от padLeft`);
     });
-    // Приглушённые номера — только там, где нет нот.
-    const ghostBeats = A.ghosts.map((l) => Math.round(((l.x - A.padX) / boxW) * 8));
+    // 0.903: номер доли без ноты стоит на КАЖДОЙ доле без ноты — ничего не скрыто.
+    const ghostBeats = Array.from(A.ghosts, (l) => Math.round(((l.x - A.padLeft) / boxW) * 8));
+    const expectedGhosts = [];
+    for (let b = 0; b < 8; b += 1) if (!A.starts.some((s) => Math.abs(s - b) < 1e-6)) expectedGhosts.push(b);
+    assert.deepStrictEqual(ghostBeats.sort((a, b) => a - b), expectedGhosts,
+      'приглушённые номера — ровно на всех долях без нот (0.903: ни один не спрятан)');
     A.ghosts.forEach((l) => {
-      assert(!A.starts.some((s) => Math.abs(s - Math.round(((l.x - A.padX) / boxW) * 8)) < 1e-6),
-        'приглушённый номер не стоит на доле, где есть нота');
+      assert(Math.abs(l.font - 13.5) < 0.01 || l.font >= 9, `номер доли без ноты — полным кеглем (${l.font}), не мельче 9`);
     });
     assert(ghostBeats.length >= 1, 'в «Кукле» есть доли без нот — они подписаны');
-    const all = A.labels.concat(A.ghosts).map((l) => l.x).sort((a, b) => a - b);
+    // 0.903: подписи не пересекаются чернилами (оценка ширины — как в раскладке),
+    // либо та, что меньше, стоит на полу кегля 9 px.
+    const all = A.labels.concat(A.ghosts).slice().sort((a, b) => a.x - b.x);
+    const half = (l) => (String(l.text).length * 0.62 * l.font) / 2;
     for (let i = 1; i < all.length; i += 1) {
-      assert(all[i] - all[i - 1] >= 14 - 1e-6,
-        `подписи не налезают: ${r2(all[i] - all[i - 1])} px`);
+      const dx = all[i].x - all[i - 1].x;
+      const need = half(all[i]) + half(all[i - 1]) + 3;
+      assert(dx >= need - 0.6 || all[i].font === 9 || all[i - 1].font === 9,
+        `подписи «${all[i - 1].text}» и «${all[i].text}» разнесены: ${r2(dx)} px против ${r2(need)}`);
     }
     // В пустом такте приглушена каждая доля без нот.
     assert.strictEqual(g.single.ghosts.length, 3, 'одна нота в такте — три приглушённых номера');
@@ -380,9 +410,9 @@ async function runNumbers() {
     assert(Math.abs(bar - (prevX + nextX) / 2) < 0.6,
       `нота на границе такта: черта посередине между соседями (${r2(bar)} против ${r2((prevX + nextX) / 2)})`);
     assert(bar - prevX >= 9 - 1e-6 && nextX - bar >= 9 - 1e-6, 'черта не ближе minGap/2 к обеим нотам');
-    // Второй такт пуст: черта — в точке начала такта по времени.
-    const boxW = g.restBar.width - g.restBar.padX * 2;
-    assert(Math.abs(g.restBar.bars[0] - (g.restBar.padX + (4 / 8) * boxW)) < 0.6,
+    // Второй такт пуст: черта — в точке начала такта по времени (от padLeft, 0.903).
+    const boxW = g.restBar.width - g.restBar.padLeft - g.restBar.padRight;
+    assert(Math.abs(g.restBar.bars[0] - (g.restBar.padLeft + (4 / 8) * boxW)) < 0.6,
       `пустой второй такт: черта на своей доле (${r2(g.restBar.bars[0])})`);
     // Затакт: граница такта есть, нотам она не мешает.
     assert.strictEqual(g.offbeat.bars.length, 0, 'вставка в один такт — черт внутри нет');
@@ -452,21 +482,33 @@ async function runLive() {
   const svg = body.querySelector('svg.tab-digits-svg');
   assert(svg, 'стан нарисован');
   const xs = [...svg.querySelectorAll('text.tab-digits-digit')].map((t) => Number(t.getAttribute('x')));
-  const boxW = 700 - 16;
+  // 0.903: поля краёв берём из той же раскладки (½ крайней цифры + 4 px ≥ padX).
+  const pads = w.eval(`(function () {
+    const L = tabDigitsLayout(${notes}, 8, globalTimeSig || '4/4', tabInsertDomainFrom({ tabInstrument: 'guitar' }), { layout: 'block', width: 700, height: 96 });
+    return { padLeft: L.padLeft, padRight: L.padRight };
+  })()`);
+  const boxW = 700 - pads.padLeft - pads.padRight;
   assert.strictEqual(xs.length, 11, '11 цифр — по одной на ноту');
   [0, 1, 1.5, 2.5, 3, 4].forEach((start, i) => {
-    assert(Math.abs(xs[i] - (8 + (start / 8) * boxW)) < 1,
-      `нота ${start}: x=${r2(xs[i])} вместо ${r2(8 + (start / 8) * boxW)}`);
+    assert(Math.abs(xs[i] - (pads.padLeft + (start / 8) * boxW)) < 1,
+      `нота ${start}: x=${r2(xs[i])} вместо ${r2(pads.padLeft + (start / 8) * boxW)}`);
   });
   // Засечки и приглушённые номера — в разметке блока.
   assert.strictEqual(svg.querySelectorAll('line.tab-digits-tick').length, 9, 'в блоке 9 засечек долей');
   const dim = [...svg.querySelectorAll('text.tab-digits-count.is-dim')];
   assert(dim.length >= 1, 'приглушённые номера долей на месте');
+  // 0.903: номер доли без ноты не прячется; с подписью ноты его разводит
+  // сдвиг/кегль подписи — чернила не пересекаются (оценка 0.62 × знаки × кегль).
+  const inkHalf = (t) => (t.textContent.trim().length * 0.62 * Number(t.getAttribute('font-size'))) / 2;
   dim.forEach((t) => {
     const x = Number(t.getAttribute('x'));
-    const others = [...svg.querySelectorAll('text.tab-digits-count:not(.is-dim)')].map((o) => Number(o.getAttribute('x')));
-    others.forEach((ox) => {
-      assert(Math.abs(ox - x) >= 14 - 1e-6, `приглушённый номер налезает на подпись (${r2(Math.abs(ox - x))} px)`);
+    assert(Number(t.getAttribute('font-size')) >= 13 - 1e-6, 'номер доли без ноты — полным кеглем 13 px (не мельче)');
+    const others = [...svg.querySelectorAll('text.tab-digits-count:not(.is-dim)')];
+    others.forEach((o) => {
+      const ox = Number(o.getAttribute('x'));
+      const need = inkHalf(t) + inkHalf(o) + 3;
+      assert(Math.abs(ox - x) >= need - 0.6 || Number(o.getAttribute('font-size')) === 9,
+        `приглушённый номер и подпись «${o.textContent}» разнесены: ${r2(Math.abs(ox - x))} px против ${r2(need)}`);
     });
   });
   // Рост: узкому блоку с шестнадцатыми мало его ширины — квадрат просит больше.

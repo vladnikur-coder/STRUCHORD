@@ -67,10 +67,10 @@ function cssRule(selector) {
 // 1. Статические инварианты 0.883
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
-  assert(README.includes('`0.902`'), 'README header is 0.902');
-  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
+  assert(HTML.includes('ver 0.903'), 'STRUCHORD.html header is ver 0.903');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v903';"), 'sw.js CACHE_NAME is struchord-v903');
+  assert(README.includes('`0.903`'), 'README header is 0.903');
+  assert(ROADMAP.includes('**0.903**'), 'ROADMAP header is 0.903');
   assert(CHANGELOG.includes('## 0.883'), 'CHANGELOG has 0.883 entry');
 
   // А. Никакого неравномерного масштаба: в таб-станции «none» не осталось.
@@ -112,7 +112,8 @@ function cssRule(selector) {
   // 0.883: цифра центрируется на своём моменте, левой привязки больше нет.
   assert(!digitsRegion.includes('atStart'), 'левой привязки цифры в стане больше нет');
   assert(HTML.includes('    anchor: \'middle\','), 'и сетка, и Лента центрируют цифру на своём x');
-  assert(HTML.includes('const hx = p.x - hw / 2;'), 'подложка центрируется на моменте');
+  // 0.903: подложки рисует общая tabDigitsHaloRects (блок/ячейка/Лента) — центр тот же: p.x ± hw/2.
+  assert(HTML.includes('rects.push({ x0: p.x - hw / 2, x1: p.x + hw / 2,'), 'подложка центрируется на моменте');
   assert(HTML.includes('rx="${tabDigitsNum(L.haloRx)}"'), 'радиус скругления подложки приходит из раскладки');
   assert(HTML.includes('const haloRx = isLenta'), 'радиус считается для Ленты');
   assert(/\? Math\.max\(4, Math\.min\(haloH \/ 2, haloH \* 0\.3\)\)/.test(HTML),

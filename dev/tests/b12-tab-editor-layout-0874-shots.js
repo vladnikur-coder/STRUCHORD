@@ -136,10 +136,21 @@ function measure(page) {
         check(`[${id}] окно целиком на экране`, m.modal.top >= -1 && m.modal.bottom <= m.viewport.h + 1, { top: m.modal.top, bottom: m.modal.bottom, vh: m.viewport.h });
         check(`[${id}] панель инструментов видна и не обрезана`, m.palette.visible && m.palette.bottom <= m.modal.bottom + 1, { paletteBottom: m.palette.bottom, modalBottom: m.modal.bottom });
         check(`[${id}] кнопки «Отмена/Применить» видны`, m.actions.visible && m.actions.bottom <= m.viewport.h + 1, { actionsBottom: m.actions.bottom, vh: m.viewport.h });
-        check(`[${id}] стан ограничен по высоте`, m.staff.height <= m.staff.scrollHeight + 1 && parseFloat(m.staff.maxHeight) > 0, m.staff);
+        // 0.903: стан ограничен не max-height, а долей окна (--tab-staff-min: clamp(13.75rem, 42vh, 34rem)
+        // на экранах ≥ 800 px, ≥ 220 px при 680 px); прокрутка — внутри хоста, окно — в пределах экрана.
+        check(`[${id}] стан ограничен по высоте (40–45 % окна при ≥ 800 px, иначе ≥ 220 px; окно на экране)`,
+          m.modal.bottom <= m.viewport.h + 1 && (m.viewport.h >= 800
+            ? m.staff.height >= m.viewport.h * 0.40 - 1 && m.staff.height <= m.viewport.h * 0.45 + 1
+            : m.staff.height >= 220 - 1),
+          { staff: m.staff.height, vh: m.viewport.h, modalBottom: m.modal.bottom });
         check(`[${id}] строка статуса не двигает окно`, Math.abs(m.statusSlot.heightAfterMessage - m.statusSlot.height) < 1 && Math.abs(m.statusSlot.modalHeightAfterMessage - m.modal.height) < 1,
           { slot: m.statusSlot.height, slotWithMessage: m.statusSlot.heightAfterMessage, modal: m.modal.height, modalWithMessage: m.statusSlot.modalHeightAfterMessage });
-        if (vp.width >= 1025 && !vp.touch) {
+        // 0.903: панель ладов 0–9 на компьютере показывается только при (hover: hover) и (pointer: fine);
+        // в headless-среде без hover она скрыта по правилу CSS — тогда проверяем лишь наличие разметки.
+        const hoverEnv = await page.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches);
+        if (vp.width >= 1025 && !vp.touch && !hoverEnv) {
+          check(`[${id}] панель ладов 0–9: разметка на месте (в среде без hover скрыта по CSS)`, m.frets.keys === 10 && !m.frets.visible, { keys: m.frets.keys, visible: m.frets.visible });
+        } else if (vp.width >= 1025 && !vp.touch) {
           check(`[${id}] панель ладов 0–9 на компьютере видна`, m.frets.visible && m.frets.keys === 10, m.frets);
           check(`[${id}] у панели ладов есть переключатель`, m.frets.toggleVisible, m.frets);
           check(`[${id}] по умолчанию панель развёрнута`, m.frets.collapsed === 'false', m.frets);
