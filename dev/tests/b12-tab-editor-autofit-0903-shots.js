@@ -144,7 +144,7 @@ const CARD_MEASURE = `(() => {
     if (Math.abs(row[i].y - row[j].y) > 2) continue;
     if (row[j].ink0 < row[i].ink1 - 0.05) overlaps.push([row[i].text, row[j].text, r1(row[i].ink1 - row[j].ink0)]);
   }
-  return { viewBox: vb, width: vb[2], digits, counts, halos: halos.length, smallGaps, minPositive, barlines, ticks, overlaps };
+  return { viewBox: vb, width: vb[2], hasHeading: !!card.querySelector('.tab-insert-heading'), digits, counts, halos: halos.length, smallGaps, minPositive, barlines, ticks, overlaps };
 })()`;
 
 const EDITOR_MEASURE = `(() => {
@@ -252,6 +252,7 @@ if (card.error) {
     check(`[${id}] три тактовые черты у своих точек (±18 px)`, card.barlines.length === 3 && card.barlines.every((x, i) => Math.abs(x - (padLeft + ((i + 1) * 4 / 16) * boxW)) <= 18.5),
       { barlines: card.barlines.map((x) => Math.round(x)), expected: [1, 2, 3].map((i) => Math.round(padLeft + (i * 4 / 16) * boxW)) });
     // То же в тёмной теме — числа совпадают со светлой.
+    check(`[${id}] подписи «31 н. · 4 такта» в блоке нет (0.904)`, !card.hasHeading, card.hasHeading);
     if (strict) {
       check(`[${id}] первая позиция на x≈10,2 (= ½·12 + 4), подложек 28`, Math.abs(padLeft - 10.2) < 0.6 && card.halos === 28, { padLeft, halos: card.halos });
     }
