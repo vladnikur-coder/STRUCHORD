@@ -49,11 +49,11 @@ const between = (from, to) => {
 // 1. Статика: одна реализация на три вида груза
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.904'), 'STRUCHORD.html header is ver 0.904');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v904';"), 'sw.js CACHE_NAME is struchord-v904');
-  assert(README.includes('`0.904`'), 'README header is 0.904');
-  assert(ROADMAP.includes('**0.904**'), 'ROADMAP header is 0.904');
-  assert(CHANGELOG.includes('## 0.904'), 'CHANGELOG has 0.904 entry');
+  assert(HTML.includes('ver 0.905'), 'STRUCHORD.html header is ver 0.905');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v905';"), 'sw.js CACHE_NAME is struchord-v905');
+  assert(README.includes('`0.905`'), 'README header is 0.905');
+  assert(ROADMAP.includes('**0.905**'), 'ROADMAP header is 0.905');
+  assert(CHANGELOG.includes('## 0.905'), 'CHANGELOG has 0.905 entry');
 
   // А. Один адаптер и одна сессия.
   const attach = between('function attachMoveEvents()', 'function removeSquare(');
@@ -171,7 +171,7 @@ async function runLive() {
             { chord: 'Am', span: 2, timeSig: null },
             { chord: 'F', span: 2, timeSig: null }
           ] },
-          { id: 102, type: 'tab', repeat: 1, customBeats: null, beats: 8,
+          { id: 102, type: 'tab', repeat: 1, customBeats: null, beats: 4,
             notes: [{ start: 0, dur: 0.5, string: 0, fret: 3 }, { start: 0.5, dur: 0.5, string: 1, fret: 4 }],
             events: [] }
         ] },
@@ -332,7 +332,7 @@ async function runLive() {
       { kind: 'row', secId: 1, index: 0 })`);
     assert(res === true, 'таб-строка перенесена той же записью');
     assert(w.eval('sections[0].squares[0].type === "tab"'), 'таб встал первым');
-    assert(w.eval('sections[0].squares[0].beats === 8'), 'длина переехала с ним');
+    assert(w.eval('sections[0].squares[0].beats === 4'), 'длина переехала с ним');
     assert(w.eval('sections[0].squares[0].notes.length === 2'), 'и ноты тоже');
     w.eval('undoEdit()');
     await sleep(150);

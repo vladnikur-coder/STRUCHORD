@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+/**
+ * 0.905 · B-12.31 · Живая проверка в реальном Chromium с alphaTab:
+ *   1. Загрузка «Звери - Дожди-Пистолеты.struchord.json» через importSong.
+ *   2. Настоящий клик мышью по 3-му такту блока → редактор открывается
+ *      для всей вставки (4 такта), статус «Такт 3 · Доля 1 …», курсор
+ *      стоит на 3-м такте.
+ *   3. Настоящее удержание (600 мс) + перетаскивание 2-го такта:
+ *      - при удержании/переносе видна только плашка `.tab-bar-drag-slice.is-drag-source`
+ *        и `#dragChip` («1 такт»);
+ *      - бросок в конец блока меняет порядок тактов;
+ *      - бросок в ряд аккордов следующей секции превращает такт в ячейку
+ *        ряда (оставшийся блок становится 3-тактовым);
+ *      - `Ctrl+Z` возвращает исходный 4-тактовый блок.
+ */
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const OUT_DIR = path.join(ROOT, 'dev', 'bench', 'results', 'tab-editor-0.905');
+const DOZHDI_PATH = path.join(ROOT, 'uploads', 'Звери - Дожди-Пистолеты.struchord.json');
+const BASE_URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
+const CHROMIUM_BIN = process.env.CHROMIUM_BIN || '/tmp/chromium';
+
+function loadPuppeteer() {
+  for (const mod of ['puppeteer-core', 'puppeteer']) {
+    try { return require(mod); } catch (_) {}
+  }
+  const globalRoots = ['/usr/lib/node_modules', '/usr/local/lib/node_modules', '/root/.npm-global/lib/node_modules'];
+  for (const dir of globalRoots) {
+    for (const mod of ['puppeteer-core', 'puppeteer']) {
+      const p = path.join(dir, mod);
+      if (fs.existsSync(p)) return require(p);
+    }
+  }
+  throw new Error('puppeteer/puppeteer-core not found');
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const puppeteer = loadPuppeteer();
+  const browser = await puppeteer.launch({
+    executablePath: CHROMIUM_BIN,
+    headless: 'new',
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+  });
+  const errors = [];
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 2 });
+    page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push('console.error: ' + m.text());
+    });
+
+    await page.goto(BASE_URL, { waitUntil: 'networkidle0', timeout: 60000 });
+    await sleep(300);
+
+    const dozhdiJson = fs.readFileSync(DOZHDI_PATH, 'utf8');
+    await page.evaluate(async (raw) => {
+      const f = new File([raw], 'Звери - Дожди-Пистолеты.struchord.json', { type: 'application/json' });
+      await window.importSong(f);
+    }, dozhdiJson);
+    await sleep(300);
+
+    // 1. Геометрия монолитной карточки
+    const cardBox = await page.evaluate(() => {
+      const card = document.querySelector('#sectionsContainer .square--tab .tab-insert');
+      const sec = sections[0];
+      const sq = sec.squares.find((q) => q.type === 'tab');
+      const bars = tabBlockBarRangesForSquare(sq, sec.timeSig, card);
+      const r = card.getBoundingClientRect();
+      return {
+        monolithicCards: document.querySelectorAll('#sectionsContainer .square--tab').length,
+        barlines: card.querySelectorAll('.tab-digits-barline').length,
+        rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+        bars: bars.map((b) => ({ barIndex: b.barIndex, x0: b.x0, x1: b.x1 })),
+      };
+    });
+    assert.strictEqual(cardBox.monolithicCards, 1, 'один монолитный .square--tab');
+    assert.strictEqual(cardBox.barlines, 3, 'три тактовые черты');
+    console.log('ok  [chromium] монолитная карточка:', JSON.stringify(cardBox.bars.map((b) => [b.barIndex, Math.round(b.x0), Math.round(b.x1)])));
+
+    // 2. Реальный клик по 3-му такту (barIndex = 2)
+    const bar3 = cardBox.bars[2];
+    const bar3X = (bar3.x0 + bar3.x1) / 2;
+    const cardMidY = cardBox.rect.top + cardBox.rect.height / 2;
+    await page.mouse.click(bar3X, cardMidY);
+    await sleep(1400);
+
+    const edInfo = await page.evaluate(() => {
+      const ed = tabInsertEditorState;
+      const readout = document.querySelector('[data-tab-surface-readout]')?.textContent || '';
+      const dot = document.querySelector('.tab-at-cursor-dot');
+      const host = document.querySelector('.tab-at-host');
+      return {
+        open: !!ed,
+        beats: ed?.draft?.beats,
+        notes: ed?.draft?.notes?.length,
+        initialBarIndex: ed?.initialBarIndex,
+        gpBar: ed?.gpCursor?.bar,
+        cursorStart: tabAtCursor?.start,
+        readout,
+        dotHidden: dot ? dot.hidden : true,
+        hostHidden: host ? host.hidden : true,
+      };
+    });
+    console.log('ok  [chromium] редактор после клика на такт 3:', JSON.stringify(edInfo));
+    assert.strictEqual(edInfo.open, true, 'редактор открылся');
+    assert.strictEqual(edInfo.beats, 16, 'вся вставка 16 долей');
+    assert.strictEqual(edInfo.notes, 31, 'все 31 нота');
+    assert.strictEqual(edInfo.gpBar, 2, 'gpCursor.bar === 2 (такт 3)');
+    assert(Math.abs(edInfo.cursorStart - 8) < 1e-6, 'tabAtCursor.start === 8');
+    assert(edInfo.readout.includes('Такт 3'), 'статус показывает Такт 3: ' + edInfo.readout);
+    assert.strictEqual(edInfo.dotHidden, false, 'курсор показан на стане');
+
+    await page.screenshot({ path: path.join(OUT_DIR, 'editor-clicked-bar3.png') });
+    await page.click('[data-tab-cancel]');
+    await sleep(250);
+
+    // 3. Реальный drag такта 2 (barIndex = 1) в ряд аккордов 2-й секции + скрин mid-drag
+    const dragCoords = await page.evaluate(() => {
+      const card = document.querySelector('#sectionsContainer .square--tab .tab-insert');
+      const sec = sections[0];
+      const sq = sec.squares.find((q) => q.type === 'tab');
+      const bars = tabBlockBarRangesForSquare(sq, sec.timeSig, card);
+      const cr = card.getBoundingClientRect();
+      const chordRow = document.querySelectorAll('#sectionsContainer .section-card')[1]?.querySelector('.square');
+      const rr = chordRow.getBoundingClientRect();
+      return {
+        srcX: (bars[1].x0 + bars[1].x1) / 2,
+        srcY: cr.top + cr.height / 2,
+        dstX: rr.left + 80,
+        dstY: rr.top + rr.height / 2,
+      };
+    });
+
+    await page.mouse.move(dragCoords.srcX, dragCoords.srcY);
+    await page.mouse.down();
+    await sleep(620); // > DRAG_HOLD_MS
+    await page.mouse.move(dragCoords.dstX, dragCoords.dstY, { steps: 10 });
+    await sleep(120);
+
+    const midDrag = await page.evaluate(() => ({
+      activeKind: dragMove?.kind,
+      barIndex: dragMove?.barIndex,
+      sliceVisible: !!document.querySelector('.tab-bar-drag-slice.is-drag-source'),
+      wholeDimmed: !!document.querySelector('.square--tab.is-drag-source'),
+      chipText: document.getElementById('dragChip')?.textContent || '',
+      cellGapVisible: document.getElementById('dragCellGap')?.style?.display === 'block',
+    }));
+    console.log('ok  [chromium] mid-drag:', JSON.stringify(midDrag));
+    assert.strictEqual(midDrag.activeKind, 'tab-bar', 'активен перенос tab-bar');
+    assert.strictEqual(midDrag.barIndex, 1, 'взят 2-й такт');
+    assert.strictEqual(midDrag.sliceVisible, true, 'приглушён только такт');
+    assert.strictEqual(midDrag.wholeDimmed, false, 'вся карточка не тускнеет');
+    assert.strictEqual(midDrag.cellGapVisible, true, 'линия вставки в ряд видна');
+    await page.screenshot({ path: path.join(OUT_DIR, 'drag-bar2-to-chord-row.png') });
+
+    await page.mouse.up();
+    await sleep(250);
+
+    const afterDrop = await page.evaluate(() => {
+      const tabSq = sections[0].squares.find((q) => q.type === 'tab');
+      const hasInline = sections[1].squares[0].events.some((e) => e.isTab && Math.abs(e.span - 4) < 1e-6);
+      return { tabBeats: tabSq.beats, hasInline, cardsCount: document.querySelectorAll('#sectionsContainer .square--tab').length };
+    });
+    console.log('ok  [chromium] после броска в ряд:', JSON.stringify(afterDrop));
+    assert.strictEqual(afterDrop.tabBeats, 12, 'исходный блок стал 3-тактовым (12 долей)');
+    assert.strictEqual(afterDrop.hasInline, true, 'в ряду аккордов появилась 4-дольная таб-ячейка');
+    await page.screenshot({ path: path.join(OUT_DIR, 'after-drop-in-chord-row.png') });
+
+    // Отмена Ctrl+Z
+    await page.keyboard.down('Control');
+    await page.keyboard.press('KeyZ');
+    await page.keyboard.up('Control');
+    await sleep(250);
+    const afterUndo = await page.evaluate(() => ({
+      tabBeats: sections[0].squares.find((q) => q.type === 'tab').beats,
+      hasInline: sections[1].squares[0].events.some((e) => e.isTab),
+    }));
+    console.log('ok  [chromium] после Ctrl+Z:', JSON.stringify(afterUndo));
+    assert.strictEqual(afterUndo.tabBeats, 16, 'Ctrl+Z вернул 16 долей');
+    assert.strictEqual(afterUndo.hasInline, false, 'Ctrl+Z убрал ячейку из ряда');
+
+    assert.strictEqual(errors.length, 0, 'Ошибки браузера: ' + errors.join('; '));
+    console.log('\n0.905 Chromium E2E: ALL CHECKS PASSED!');
+  } finally {
+    await browser.close();
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

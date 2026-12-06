@@ -31,11 +31,11 @@ function ok(msg) { passed += 1; console.log('  ok  ' + msg); }
 
 // 1. Статика
 {
-  assert(HTML.includes('ver 0.904'), 'STRUCHORD.html header is ver 0.904');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v904';"), 'sw.js CACHE_NAME is struchord-v904');
-  assert(README.includes('`0.904`'), 'README header is 0.904');
-  assert(ROADMAP.includes('**0.904**'), 'ROADMAP header is 0.904');
-  assert(CHANGELOG.includes('## 0.904'), 'CHANGELOG has 0.904 entry');
+  assert(HTML.includes('ver 0.905'), 'STRUCHORD.html header is ver 0.905');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v905';"), 'sw.js CACHE_NAME is struchord-v905');
+  assert(README.includes('`0.905`'), 'README header is 0.905');
+  assert(ROADMAP.includes('**0.905**'), 'ROADMAP header is 0.905');
+  assert(CHANGELOG.includes('## 0.905'), 'CHANGELOG has 0.905 entry');
 
   assert(!HTML.includes('.tab-insert--digits .tab-insert-heading'), 'мёртвый CSS заголовка цифровой карточки убран');
   assert(!HTML.includes('.tab-insert--digits .tab-insert-count'), 'мёртвый CSS счётчика цифровой карточки убран');

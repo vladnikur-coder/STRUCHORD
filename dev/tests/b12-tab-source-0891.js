@@ -46,11 +46,11 @@ const between = (from, to) => {
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.904'), 'STRUCHORD.html header is ver 0.904');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v904';"), 'sw.js CACHE_NAME is struchord-v904');
-  assert(README.includes('`0.904`'), 'README header is 0.904');
-  assert(ROADMAP.includes('**0.904**'), 'ROADMAP header is 0.904');
-  assert(CHANGELOG.includes('## 0.904'), 'CHANGELOG has 0.904 entry');
+  assert(HTML.includes('ver 0.905'), 'STRUCHORD.html header is ver 0.905');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v905';"), 'sw.js CACHE_NAME is struchord-v905');
+  assert(README.includes('`0.905`'), 'README header is 0.905');
+  assert(ROADMAP.includes('**0.905**'), 'ROADMAP header is 0.905');
+  assert(CHANGELOG.includes('## 0.905'), 'CHANGELOG has 0.905 entry');
 
   // А. Источник только тускнеет: ни высоты, ни сетки. С 0.892 это один
   // общий шаг переноса (dragTakeSource) для всех трёх видов груза.
@@ -153,7 +153,7 @@ async function runLive() {
           { chord: 'Am', span: 2, timeSig: null },
           { chord: 'F', span: 2, timeSig: null }
         ] },
-        { id: 102, type: 'tab', repeat: 1, customBeats: null, beats: 8,
+        { id: 102, type: 'tab', repeat: 1, customBeats: null, beats: 4,
           notes: [{ start: 0, dur: 0.5, string: 0, fret: 3 }, { start: 0.5, dur: 0.5, string: 1, fret: 4 }], events: [] },
         { id: 103, repeat: 1, customBeats: null, events: [{ chord: 'C', span: 4, timeSig: null }] }
       ] },
@@ -232,7 +232,7 @@ async function runLive() {
     assert(res === true, 'перенос строки выполнен');
     assert.deepStrictEqual(orders(), [102, 101, 103], 'таб встал в начало — соседи съехали');
     const tabBeats = w.eval(`sections[0].squares[0].beats`);
-    assert(tabBeats === 8, 'длина таба переехала с ним');
+    assert(tabBeats === 4, 'длина таба переехала с ним');
 
     // И обратно, чтобы не оставлять модель изменённой.
     w.eval(`dragMoveCommit({ kind: 'row', secId: 1, sqId: 102, ei: null, chip: null, landedId: null },
