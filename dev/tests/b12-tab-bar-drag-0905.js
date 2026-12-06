@@ -196,6 +196,18 @@ async function loadDozhdi(win) {
         'границы тактов точные',
       );
 
+      // Ховер по отдельным тактам при наведении мыши
+      const hoverX1 = (ranges[1].x0 + ranges[1].x1) / 2;
+      firePointer(win, card, 'pointermove', hoverX1, 155, { buttons: 0 });
+      const hoverSlice1 = card.querySelector('.tab-bar-hover-slice');
+      assert(hoverSlice1, 'при наведении на такт появляется .tab-bar-hover-slice');
+      assert.strictEqual(card.dataset.hoverBar, '1', 'подсвечен именно такт 1');
+      const hoverX3 = (ranges[3].x0 + ranges[3].x1) / 2;
+      firePointer(win, card, 'pointermove', hoverX3, 155, { buttons: 0 });
+      assert.strictEqual(card.dataset.hoverBar, '3', 'при переводе мыши подсветка переезжает на такт 3');
+      firePointer(win, win.document.body, 'pointermove', 5, 5, { buttons: 0 });
+      assert(!card.querySelector('.tab-bar-hover-slice'), 'при уходе мыши с карточки ховер снимается');
+
       for (let b = 0; b < 4; b += 1) {
         const midX = (ranges[b].x0 + ranges[b].x1) / 2;
         win.tabOpenBlockAtClick(sec.id, tabSq.id, { currentTarget: card, clientX: midX });

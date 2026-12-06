@@ -85,6 +85,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.strictEqual(cardBox.barlines, 3, 'три тактовые черты');
     console.log('ok  [chromium] монолитная карточка:', JSON.stringify(cardBox.bars.map((b) => [b.barIndex, Math.round(b.x0), Math.round(b.x1)])));
 
+    // 1б. Ховер при наведении на 2-й такт
+    const bar2HoverX = (cardBox.bars[1].x0 + cardBox.bars[1].x1) / 2;
+    const cardMidY0 = cardBox.rect.top + cardBox.rect.height / 2;
+    await page.mouse.move(bar2HoverX, cardMidY0);
+    await sleep(140);
+    const hoverInfo = await page.evaluate(() => {
+      const card = document.querySelector('#sectionsContainer .square--tab .tab-insert');
+      const sl = card?.querySelector('.tab-bar-hover-slice');
+      const r = sl?.getBoundingClientRect();
+      return {
+        hoverBar: card?.dataset?.hoverBar,
+        hasSlice: !!sl,
+        left: r ? Math.round(r.left) : null,
+        width: r ? Math.round(r.width) : null,
+      };
+    });
+    console.log('ok  [chromium] ховер такта 2:', JSON.stringify(hoverInfo));
+    assert.strictEqual(hoverInfo.hasSlice, true, 'ховер-плашка видна');
+    assert.strictEqual(hoverInfo.hoverBar, '1', 'подсвечен 2-й такт (barIndex=1)');
+    await page.screenshot({ path: path.join(OUT_DIR, 'hover-bar2.png') });
+
     // 2. Реальный клик по 3-му такту (barIndex = 2)
     const bar3 = cardBox.bars[2];
     const bar3X = (bar3.x0 + bar3.x1) / 2;
@@ -141,7 +162,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     await page.mouse.move(dragCoords.srcX, dragCoords.srcY);
     await page.mouse.down();
-    await sleep(620); // > DRAG_HOLD_MS
+    await sleep(720); // > DRAG_HOLD_MS
     await page.mouse.move(dragCoords.dstX, dragCoords.dstY, { steps: 10 });
     await sleep(120);
 

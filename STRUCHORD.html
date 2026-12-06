@@ -5462,6 +5462,21 @@ body.is-resizing .tab-insert > .chord-ticks-step {
 }
 /* 0.905: схваченный такт многотактовой вставки — подсвечивается/приглушается
    только он сам, остальная карточка остаётся цельной и неизменной. */
+.tab-bar-hover-slice {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 3;
+  background: rgba(var(--color-accent-rgb), 0.08);
+  box-shadow: inset 0 0 0 1px rgba(var(--color-accent-rgb), 0.42);
+  transition: left 90ms ease, width 90ms ease, opacity 120ms ease;
+}
+body.is-drag-moving .tab-bar-hover-slice,
+body.is-resizing .tab-bar-hover-slice {
+  display: none;
+}
 .tab-bar-drag-slice {
   position: absolute;
   top: 2px;
@@ -32558,6 +32573,7 @@ function tabEditorResizeBeats(editor, rawValue) {
 
 function openTabInsertEditor(secId, sqId, options) {
   if (tabInsertEditorState) return;
+  if (typeof tabBarHoverClear === 'function') tabBarHoverClear();
   const explicitEi = options && Number.isInteger(options.ei) ? options.ei : undefined;
   const target = tabInsertTarget(secId, sqId, explicitEi);
   if (!target) return;
@@ -46792,6 +46808,67 @@ function tabDragClearBarSlices(card) {
   document.querySelectorAll('.tab-bar-drag-slice').forEach((el) => el.remove());
 }
 
+let tabBarHoverCard = null;
+let tabBarHoverIndex = -1;
+
+function tabBarHoverClear() {
+  if (tabBarHoverCard) {
+    if (tabBarHoverCard.dataset) delete tabBarHoverCard.dataset.hoverBar;
+    if (tabBarHoverCard.querySelectorAll) {
+      tabBarHoverCard.querySelectorAll(':scope > .tab-bar-hover-slice').forEach((el) => el.remove());
+    }
+  }
+  document.querySelectorAll('.tab-bar-hover-slice').forEach((el) => el.remove());
+  tabBarHoverCard = null;
+  tabBarHoverIndex = -1;
+}
+
+function tabBarHoverUpdate(e) {
+  if (!e || e.pointerType === 'touch' || (e.buttons & 1) || dragBlocked()) {
+    tabBarHoverClear();
+    return;
+  }
+  const target = e.target;
+  if (!target || !target.closest) { tabBarHoverClear(); return; }
+  if (target.closest('button, .tab-btn, .del-square-btn, .square-resize-handle, .resize-handle, .repeat-badge, .square-beats-badge, .chord-btn')) {
+    tabBarHoverClear();
+    return;
+  }
+  const cont = document.getElementById('sectionsContainer');
+  const rowCard = cont && target.closest('.square--tab');
+  const card = rowCard && rowCard.querySelector('.tab-insert');
+  if (!card || !cont.contains(card)) { tabBarHoverClear(); return; }
+  const secId = parseInt(rowCard.dataset.sec, 10);
+  const sqId = parseInt(rowCard.dataset.square, 10);
+  if (!Number.isFinite(secId) || !Number.isFinite(sqId)) { tabBarHoverClear(); return; }
+  const sec = sections.find((s) => s && s.id === secId);
+  const sq = sec && Array.isArray(sec.squares) ? sec.squares.find((q) => q && q.id === sqId && q.type === 'tab') : null;
+  const bars = sq ? tabBlockBarRangesForSquare(sq, sec.timeSig || globalTimeSig, card) : [];
+  if (!bars || bars.length <= 1) { tabBarHoverClear(); return; }
+  const hit = tabBlockBarAtRanges(bars, e.clientX);
+  if (!hit) { tabBarHoverClear(); return; }
+  if (tabBarHoverCard && tabBarHoverCard !== card) tabBarHoverClear();
+  let slice = card.querySelector(':scope > .tab-bar-hover-slice');
+  if (!slice) {
+    slice = document.createElement('div');
+    slice.className = 'tab-bar-hover-slice';
+    slice.setAttribute('aria-hidden', 'true');
+    card.appendChild(slice);
+  }
+  if (tabBarHoverCard !== card || tabBarHoverIndex !== hit.barIndex) {
+    const cr = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
+    if (cr && cr.width > 0 && Number.isFinite(hit.x0) && Number.isFinite(hit.x1) && hit.x1 > hit.x0) {
+      const left = Math.max(1, Math.round(hit.x0 - cr.left));
+      const right = Math.min(Math.round(cr.width) - 1, Math.round(hit.x1 - cr.left));
+      slice.style.left = left + 'px';
+      slice.style.width = Math.max(12, right - left) + 'px';
+    }
+    card.dataset.hoverBar = String(hit.barIndex);
+    tabBarHoverCard = card;
+    tabBarHoverIndex = hit.barIndex;
+  }
+}
+
 function dragDropPending() {
   const p = dragPending;
   dragPending = null;
@@ -46872,6 +46949,7 @@ function attachDragGestures() {
         pending.pressTimer = 0;
         if (dragPending === pending && pending.card && pending.pressedClass) {
           if (pending.kind === 'tab-bar') {
+            tabBarHoverClear();
             const slice = tabDragEnsureBarSlice(pending.card, pending.barX0, pending.barX1);
             if (slice) slice.classList.add(pending.pressedClass);
           } else {
@@ -46904,7 +46982,10 @@ function attachDragGestures() {
       return;
     }
     const cur = dragActiveEntry();
-    if (!cur || e.pointerId !== cur.st.pointerId) return;
+    if (!cur || e.pointerId !== cur.st.pointerId) {
+      if (!cur) tabBarHoverUpdate(e);
+      return;
+    }
     // Кнопку отпустили вне страницы (ушли за пределы окна, в другую
     // программу) — pointerup не придёт, а движение придёт уже с отпущенной
     // кнопкой. Такой перенос отменяем: иначе ярлык «зависает» и следующий
@@ -46945,10 +47026,14 @@ function attachDragGestures() {
   // вкладку, позвонили) — кнопка отпущена где-то вне страницы, pointerup
   // может не прийти вовсе. Жест отменяем: отпустили не там — ничего не меняем.
   const cancelOnFocusLoss = () => {
+    tabBarHoverClear();
     if (dragPending) { dragDropPending(); return; }
     const cur = dragActiveEntry();
     if (cur) cur.adapter.end(cur.st, false);
   };
+  document.addEventListener('pointerout', (e) => {
+    if (!e.relatedTarget) tabBarHoverClear();
+  });
   window.addEventListener('blur', cancelOnFocusLoss);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) cancelOnFocusLoss();
@@ -47757,6 +47842,7 @@ function beginDrag(pending) {
   }
   // Наведение «забыто»: после жеста мышью в прежней ячейке его не будет.
   currentTooltipWrapper = null;
+  tabBarHoverClear();
   const cardRect = pending.card.getBoundingClientRect();
   const rect = (pending.kind === 'tab-bar' && Number.isFinite(pending.barX0) && Number.isFinite(pending.barX1) && pending.barX1 > pending.barX0)
     ? { left: pending.barX0, right: pending.barX1, top: cardRect.top, bottom: cardRect.bottom, width: pending.barX1 - pending.barX0, height: cardRect.height }
