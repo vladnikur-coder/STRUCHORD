@@ -5460,39 +5460,42 @@ body.is-resizing .tab-insert > .chord-ticks-step {
 .chord-wrapper.is-drag-source .degree-hint {
   color: var(--color-text-secondary);
 }
-/* 0.905: схваченный такт многотактовой вставки — подсвечивается/приглушается
-   только он сам, остальная карточка остаётся цельной и неизменной. */
-.tab-bar-hover-slice {
+/* 0.905: отдельные такты многотактовой вставки — штатные :hover / .is-drag-pressed /
+   .is-drag-source, остальная карточка остаётся цельной и неизменной. */
+.tab-bar-slot {
   position: absolute;
   top: 2px;
   bottom: 2px;
   border-radius: 6px;
-  pointer-events: none;
   z-index: 3;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 120ms ease, box-shadow 120ms ease, opacity 120ms ease, transform 120ms ease;
+}
+.tab-bar-slot:hover {
   background: rgba(var(--color-accent-rgb), 0.08);
   box-shadow: inset 0 0 0 1px rgba(var(--color-accent-rgb), 0.42);
-  transition: left 90ms ease, width 90ms ease, opacity 120ms ease;
 }
-body.is-drag-moving .tab-bar-hover-slice,
-body.is-resizing .tab-bar-hover-slice {
-  display: none;
-}
-.tab-bar-drag-slice {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  border-radius: 6px;
-  pointer-events: none;
-  z-index: 4;
-  transition: opacity 120ms ease, background 120ms ease, box-shadow 120ms ease;
-}
-.tab-bar-drag-slice.is-drag-pressed {
+.tab-bar-slot.is-drag-pressed {
   background: rgba(var(--color-accent-rgb), 0.10);
   box-shadow: inset 0 0 0 1.5px var(--color-accent);
+  transform: scale(0.988);
 }
-.tab-bar-drag-slice.is-drag-source {
+.tab-bar-slot.is-drag-source {
+  z-index: 4;
   background: color-mix(in srgb, var(--color-background-secondary) 72%, transparent);
   box-shadow: inset 0 0 0 1.5px rgba(var(--color-accent-rgb), 0.55);
+  pointer-events: none;
+}
+body.is-resizing .tab-bar-slot {
+  pointer-events: none;
+}
+body.is-resizing .tab-bar-slot:hover {
+  background: transparent;
+  box-shadow: none;
+}
+.tab-insert > .square-resize-handle {
+  z-index: 7;
 }
 /* Ряд-приёмник: рамка показывает, что бросок будет ВНУТРЬ ряда. */
 .square.is-drag-cell-target > .square-inner {
@@ -5525,6 +5528,13 @@ body.is-drag-moving .chord-wrapper { cursor: grabbing; }
    цель под курсором. */
 body.is-drag-moving .chord-wrapper:hover:not(.is-drag-cell-target) {
   background: var(--color-surface);
+}
+body.is-drag-moving .tab-bar-slot:not(.is-drag-source) {
+  pointer-events: none;
+}
+body.is-drag-moving .tab-bar-slot:not(.is-drag-source):hover {
+  background: transparent;
+  box-shadow: none;
 }
 /* Ряд «+ квадрат / Таб / копировать» выезжает при наведении и меняет высоту
    секции на 0.5rem-строку (~57 px). Пока тащим, он не выезжает нигде: иначе
@@ -27914,6 +27924,7 @@ function tabDigitsPaint(root) {
     const svg = tabDigitsSvgMarkup(layout);
     if (!svg) return;
     body.innerHTML = svg;
+    tabSyncBlockBarSlots(card, layout);
     // Стан в Ленте кладём на клетку абсолютно и в её же пикселях: тогда
     // масштаб ровно 1, без центрирования и без «полей» карточки, даже если
     // раскладка дала телу другой бокс.
@@ -28111,6 +28122,14 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   const openCall = isCell
     ? `openTabInsertEditor(${sec.id},${sq.id},{ei:${ei}})`
     : `tabOpenBlockAtClick(${sec.id},${sq.id},event)`;
+  const blockBars = (!isCell && canEdit && !inTimeline) ? tabBlockBars(beats, beatsPerBar) : [];
+  const blockBarSlotsHtml = blockBars.length > 1
+    ? blockBars.map((b) => {
+        const leftPct = (b.start / Math.max(1 / 16, beats)) * 100;
+        const widthPct = (b.beats / Math.max(1 / 16, beats)) * 100;
+        return `<div class="tab-bar-slot" data-bar-index="${b.barIndex}" data-bar-start="${b.start}" data-bar-end="${b.end}" data-bar-beats="${b.beats}" style="left:${leftPct.toFixed(4)}%;width:${widthPct.toFixed(4)}%;" aria-hidden="true"></div>`;
+      }).join('')
+    : '';
   const foreignNote = foreignInsert ? ' · ' + (domain.instrument === 'ukulele' ? 'укулеле' : 'гитара') + ': другая дорожка' : '';
   // 0.877: tooltip и aria-label говорят, какие доли занимает вставка
   // («Таб занимает доли 1–2»), а не только сколько в ней нот.
@@ -28146,7 +28165,7 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
     `<div class="${bodyClass}"${thumbSpec ? ` data-tab-thumb="${thumbSpec}"${outFret ? ' data-tab-out-fret="1"' : ''}${useDigits ? ' data-tab-digits="1"' : ''}` : ''}>` +
     bodyInner +
     '</div>' +
-    tabRuler + resizeHandle + '</div>';
+    tabRuler + blockBarSlotsHtml + resizeHandle + '</div>';
 }
 
 // 0.905: разбиение многотактового таб-блока на такты (для клика в такт
@@ -28232,7 +28251,43 @@ function tabBlockBarAtClientX(secId, sqId, card, clientX) {
   return tabBlockBarAtRanges(bars, clientX);
 }
 
+function tabSyncBlockBarSlots(card, layout) {
+  if (!card || !card.querySelectorAll) return;
+  const slots = card.querySelectorAll(':scope > .tab-bar-slot');
+  if (!slots || !slots.length) return;
+  const cr = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
+  const cw = cr && cr.width > 0 ? cr.width : card.clientWidth;
+  if (!(cw > 0)) return;
+  const body = card.querySelector('.tab-insert-body');
+  const svg = body && body.querySelector('.tab-digits-svg');
+  const sr = svg && svg.getBoundingClientRect ? svg.getBoundingClientRect() : null;
+  const br = body && body.getBoundingClientRect ? body.getBoundingClientRect() : null;
+  const ref = (sr && sr.width > 0) ? sr : ((br && br.width > 0) ? br : cr);
+  const barlines = layout && Array.isArray(layout.barlines)
+    ? layout.barlines.map((b) => Number(b.x)).filter((x) => Number.isFinite(x)).sort((a, b) => a - b)
+    : [];
+  const vbW = (layout && Number(layout.width) > 0) ? Number(layout.width) : (ref ? ref.width : cw);
+  if (barlines.length === slots.length - 1 && ref && cr && cr.width > 0 && vbW > 0) {
+    const scaleX = ref.width / vbW;
+    const splits = barlines.map((x) => Math.round(ref.left - cr.left + x * scaleX));
+    for (let i = 0; i < slots.length; i += 1) {
+      const left = i === 0 ? 1 : splits[i - 1];
+      const right = i === slots.length - 1 ? Math.round(cw) - 1 : splits[i];
+      slots[i].style.left = left + 'px';
+      slots[i].style.width = Math.max(12, right - left) + 'px';
+    }
+  }
+}
+
 function tabOpenBlockAtClick(secId, sqId, ev) {
+  const slot = (ev && ev.target && ev.target.closest) ? ev.target.closest('.tab-bar-slot') : null;
+  if (slot) {
+    const barIndex = parseInt(slot.dataset.barIndex, 10);
+    if (Number.isFinite(barIndex)) {
+      openTabInsertEditor(secId, sqId, { barIndex });
+      return;
+    }
+  }
   const card = (ev && ev.currentTarget && ev.currentTarget.closest)
     ? ev.currentTarget.closest('.tab-insert')
     : (ev && ev.target && ev.target.closest ? ev.target.closest('.tab-insert') : null);
@@ -32573,7 +32628,6 @@ function tabEditorResizeBeats(editor, rawValue) {
 
 function openTabInsertEditor(secId, sqId, options) {
   if (tabInsertEditorState) return;
-  if (typeof tabBarHoverClear === 'function') tabBarHoverClear();
   const explicitEi = options && Number.isInteger(options.ei) ? options.ei : undefined;
   const target = tabInsertTarget(secId, sqId, explicitEi);
   if (!target) return;
@@ -46782,104 +46836,13 @@ function dragBlocked() {
 function dragSuppressClick() { dragSuppressClickUntil = Date.now() + 400; }
 function dragClickSuppressed() { return Date.now() <= dragSuppressClickUntil; }
 
-function tabDragEnsureBarSlice(card, x0, x1) {
-  if (!card || !card.appendChild) return null;
-  let slice = card.querySelector(':scope > .tab-bar-drag-slice');
-  if (!slice) {
-    slice = document.createElement('div');
-    slice.className = 'tab-bar-drag-slice';
-    slice.setAttribute('aria-hidden', 'true');
-    card.appendChild(slice);
-  }
-  const cr = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
-  if (cr && cr.width > 0 && Number.isFinite(x0) && Number.isFinite(x1) && x1 > x0) {
-    const left = Math.max(1, Math.round(x0 - cr.left));
-    const right = Math.min(Math.round(cr.width) - 1, Math.round(x1 - cr.left));
-    slice.style.left = left + 'px';
-    slice.style.width = Math.max(12, right - left) + 'px';
-  }
-  return slice;
-}
-
-function tabDragClearBarSlices(card) {
-  if (card && card.querySelectorAll) {
-    card.querySelectorAll(':scope > .tab-bar-drag-slice').forEach((el) => el.remove());
-  }
-  document.querySelectorAll('.tab-bar-drag-slice').forEach((el) => el.remove());
-}
-
-let tabBarHoverCard = null;
-let tabBarHoverIndex = -1;
-
-function tabBarHoverClear() {
-  if (tabBarHoverCard) {
-    if (tabBarHoverCard.dataset) delete tabBarHoverCard.dataset.hoverBar;
-    if (tabBarHoverCard.querySelectorAll) {
-      tabBarHoverCard.querySelectorAll(':scope > .tab-bar-hover-slice').forEach((el) => el.remove());
-    }
-  }
-  document.querySelectorAll('.tab-bar-hover-slice').forEach((el) => el.remove());
-  tabBarHoverCard = null;
-  tabBarHoverIndex = -1;
-}
-
-function tabBarHoverUpdate(e) {
-  if (!e || e.pointerType === 'touch' || (e.buttons & 1) || dragBlocked()) {
-    tabBarHoverClear();
-    return;
-  }
-  const target = e.target;
-  if (!target || !target.closest) { tabBarHoverClear(); return; }
-  if (target.closest('button, .tab-btn, .del-square-btn, .square-resize-handle, .resize-handle, .repeat-badge, .square-beats-badge, .chord-btn')) {
-    tabBarHoverClear();
-    return;
-  }
-  const cont = document.getElementById('sectionsContainer');
-  const rowCard = cont && target.closest('.square--tab');
-  const card = rowCard && rowCard.querySelector('.tab-insert');
-  if (!card || !cont.contains(card)) { tabBarHoverClear(); return; }
-  const secId = parseInt(rowCard.dataset.sec, 10);
-  const sqId = parseInt(rowCard.dataset.square, 10);
-  if (!Number.isFinite(secId) || !Number.isFinite(sqId)) { tabBarHoverClear(); return; }
-  const sec = sections.find((s) => s && s.id === secId);
-  const sq = sec && Array.isArray(sec.squares) ? sec.squares.find((q) => q && q.id === sqId && q.type === 'tab') : null;
-  const bars = sq ? tabBlockBarRangesForSquare(sq, sec.timeSig || globalTimeSig, card) : [];
-  if (!bars || bars.length <= 1) { tabBarHoverClear(); return; }
-  const hit = tabBlockBarAtRanges(bars, e.clientX);
-  if (!hit) { tabBarHoverClear(); return; }
-  if (tabBarHoverCard && tabBarHoverCard !== card) tabBarHoverClear();
-  let slice = card.querySelector(':scope > .tab-bar-hover-slice');
-  if (!slice) {
-    slice = document.createElement('div');
-    slice.className = 'tab-bar-hover-slice';
-    slice.setAttribute('aria-hidden', 'true');
-    card.appendChild(slice);
-  }
-  if (tabBarHoverCard !== card || tabBarHoverIndex !== hit.barIndex) {
-    const cr = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
-    if (cr && cr.width > 0 && Number.isFinite(hit.x0) && Number.isFinite(hit.x1) && hit.x1 > hit.x0) {
-      const left = Math.max(1, Math.round(hit.x0 - cr.left));
-      const right = Math.min(Math.round(cr.width) - 1, Math.round(hit.x1 - cr.left));
-      slice.style.left = left + 'px';
-      slice.style.width = Math.max(12, right - left) + 'px';
-    }
-    card.dataset.hoverBar = String(hit.barIndex);
-    tabBarHoverCard = card;
-    tabBarHoverIndex = hit.barIndex;
-  }
-}
-
 function dragDropPending() {
   const p = dragPending;
   dragPending = null;
   if (!p) return;
   if (p.pressTimer) { clearTimeout(p.pressTimer); p.pressTimer = 0; }
   if (p.holdTimer) { clearTimeout(p.holdTimer); p.holdTimer = 0; }
-  if (p.kind === 'tab-bar') {
-    tabDragClearBarSlices(p.card);
-  } else if (p.card && p.pressedClass) {
-    p.card.classList.remove(p.pressedClass);
-  }
+  if (p.card && p.pressedClass) p.card.classList.remove(p.pressedClass);
 }
 
 // Автопрокрутка: одна на все виды. Шаг зовёт onStep, чтобы цель под курсором
@@ -46948,13 +46911,7 @@ function attachDragGestures() {
       pending.pressTimer = setTimeout(() => {
         pending.pressTimer = 0;
         if (dragPending === pending && pending.card && pending.pressedClass) {
-          if (pending.kind === 'tab-bar') {
-            tabBarHoverClear();
-            const slice = tabDragEnsureBarSlice(pending.card, pending.barX0, pending.barX1);
-            if (slice) slice.classList.add(pending.pressedClass);
-          } else {
-            pending.card.classList.add(pending.pressedClass);
-          }
+          pending.card.classList.add(pending.pressedClass);
         }
       }, DRAG_PRESS_MS);
       pending.holdTimer = setTimeout(() => {
@@ -46982,10 +46939,7 @@ function attachDragGestures() {
       return;
     }
     const cur = dragActiveEntry();
-    if (!cur || e.pointerId !== cur.st.pointerId) {
-      if (!cur) tabBarHoverUpdate(e);
-      return;
-    }
+    if (!cur || e.pointerId !== cur.st.pointerId) return;
     // Кнопку отпустили вне страницы (ушли за пределы окна, в другую
     // программу) — pointerup не придёт, а движение придёт уже с отпущенной
     // кнопкой. Такой перенос отменяем: иначе ярлык «зависает» и следующий
@@ -47026,14 +46980,10 @@ function attachDragGestures() {
   // вкладку, позвонили) — кнопка отпущена где-то вне страницы, pointerup
   // может не прийти вовсе. Жест отменяем: отпустили не там — ничего не меняем.
   const cancelOnFocusLoss = () => {
-    tabBarHoverClear();
     if (dragPending) { dragDropPending(); return; }
     const cur = dragActiveEntry();
     if (cur) cur.adapter.end(cur.st, false);
   };
-  document.addEventListener('pointerout', (e) => {
-    if (!e.relatedTarget) tabBarHoverClear();
-  });
   window.addEventListener('blur', cancelOnFocusLoss);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) cancelOnFocusLoss();
@@ -47786,19 +47736,12 @@ function dragUnlockPageHeight(st) {
 }
 
 function dragSourceEl(st) {
-  if (st.kind === 'tab-bar') {
-    const card = (st.card && st.card.isConnected)
-      ? st.card
-      : document.querySelector('.square--tab[data-square="' + st.sqId + '"] .tab-insert, .square--tab[data-square="' + st.sqId + '"]');
-    if (!card) return null;
-    st.card = card;
-    st.srcEl = tabDragEnsureBarSlice(card, st.barX0, st.barX1);
-    return st.srcEl;
-  }
   if (st.srcEl && st.srcEl.isConnected) return st.srcEl;
-  const sel = st.kind === 'row'
-    ? '.square--tab[data-square="' + st.sqId + '"]'
-    : '.chord-wrapper[data-square="' + st.sqId + '"][data-ei="' + st.ei + '"]';
+  const sel = st.kind === 'tab-bar'
+    ? '.square--tab[data-square="' + st.sqId + '"] .tab-bar-slot[data-bar-index="' + st.barIndex + '"]'
+    : (st.kind === 'row'
+      ? '.square--tab[data-square="' + st.sqId + '"]'
+      : '.chord-wrapper[data-square="' + st.sqId + '"][data-ei="' + st.ei + '"]');
   st.srcEl = document.querySelector(sel);
   return st.srcEl;
 }
@@ -47807,7 +47750,6 @@ function dragRestoreSource(st) {
   dragUnlockPageHeight(st);
   st.cellTakenInner = null;
   st.cellTakenTpl = null;
-  if (st.kind === 'tab-bar') tabDragClearBarSlices(st.card);
   const els = [st.srcEl, st.card].filter(Boolean);
   for (const el of els) {
     el.classList.remove('is-drag-source', 'is-drag-pressed', 'is-tab-drag-taken', 'is-tab-drag-source', 'is-cell-move-source');
@@ -47836,17 +47778,12 @@ function beginDrag(pending) {
   const item = sec ? dragItemOf(pending, sec) : null;
   if (!item) {
     dragMove = null;
-    if (pending.kind === 'tab-bar') tabDragClearBarSlices(pending.card);
-    else pending.card.classList.remove('is-drag-pressed');
+    pending.card.classList.remove('is-drag-pressed');
     return;
   }
   // Наведение «забыто»: после жеста мышью в прежней ячейке его не будет.
   currentTooltipWrapper = null;
-  tabBarHoverClear();
-  const cardRect = pending.card.getBoundingClientRect();
-  const rect = (pending.kind === 'tab-bar' && Number.isFinite(pending.barX0) && Number.isFinite(pending.barX1) && pending.barX1 > pending.barX0)
-    ? { left: pending.barX0, right: pending.barX1, top: cardRect.top, bottom: cardRect.bottom, width: pending.barX1 - pending.barX0, height: cardRect.height }
-    : cardRect;
+  const rect = pending.card.getBoundingClientRect();
   const rowEl = pending.rowEl || pending.card.closest('.square');
   const rowRect = rowEl ? rowEl.getBoundingClientRect() : rect;
   const chip = dragChipEl();
@@ -47866,9 +47803,7 @@ function beginDrag(pending) {
     barStart: pending.kind === 'tab-bar' ? pending.barStart : null,
     barEnd: pending.kind === 'tab-bar' ? pending.barEnd : null,
     barBeats: pending.kind === 'tab-bar' ? pending.barBeats : null,
-    barX0: pending.kind === 'tab-bar' ? pending.barX0 : null,
-    barX1: pending.kind === 'tab-bar' ? pending.barX1 : null,
-    sec, card: pending.card, srcEl: pending.kind === 'tab-bar' ? null : pending.card, rowEl,
+    sec, card: pending.card, srcEl: pending.card, rowEl,
     chord: item.chord || '', beats: item.beats, notes: item.notes || [],
     pointerId: pending.pointerId, touch: pending.touch,
     chip, chipW, chipH,
@@ -48329,6 +48264,8 @@ function dragMatch(target, e) {
     if (bars.length > 1) {
       const hit = tabBlockBarAtRanges(bars, e && Number.isFinite(e.clientX) ? e.clientX : NaN);
       if (hit) {
+        const slot = pressTarget.closest('.tab-bar-slot')
+          || rowCard.querySelector('.tab-bar-slot[data-bar-index="' + hit.barIndex + '"]');
         return {
           kind: 'tab-bar',
           ei: null,
@@ -48336,9 +48273,7 @@ function dragMatch(target, e) {
           barStart: hit.start,
           barEnd: hit.end,
           barBeats: hit.beats,
-          barX0: hit.x0,
-          barX1: hit.x1,
-          card: rowCard.querySelector('.tab-insert') || rowCard,
+          card: slot || rowCard.querySelector('.tab-insert') || rowCard,
           rowEl: rowCard,
           secId,
           sqId,

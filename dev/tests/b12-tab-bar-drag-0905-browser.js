@@ -6,7 +6,7 @@
  *      для всей вставки (4 такта), статус «Такт 3 · Доля 1 …», курсор
  *      стоит на 3-м такте.
  *   3. Настоящее удержание (600 мс) + перетаскивание 2-го такта:
- *      - при удержании/переносе видна только плашка `.tab-bar-drag-slice.is-drag-source`
+ *      - при удержании/переносе видна только плашка `.tab-bar-slot.is-drag-source`
  *        и `#dragChip` («1 такт»);
  *      - бросок в конец блока меняет порядок тактов;
  *      - бросок в ряд аккордов следующей секции превращает такт в ячейку
@@ -85,25 +85,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.strictEqual(cardBox.barlines, 3, 'три тактовые черты');
     console.log('ok  [chromium] монолитная карточка:', JSON.stringify(cardBox.bars.map((b) => [b.barIndex, Math.round(b.x0), Math.round(b.x1)])));
 
-    // 1б. Ховер при наведении на 2-й такт
+    // 1б. Штатный CSS :hover при наведении на 2-й такт (.tab-bar-slot)
     const bar2HoverX = (cardBox.bars[1].x0 + cardBox.bars[1].x1) / 2;
     const cardMidY0 = cardBox.rect.top + cardBox.rect.height / 2;
     await page.mouse.move(bar2HoverX, cardMidY0);
     await sleep(140);
     const hoverInfo = await page.evaluate(() => {
-      const card = document.querySelector('#sectionsContainer .square--tab .tab-insert');
-      const sl = card?.querySelector('.tab-bar-hover-slice');
-      const r = sl?.getBoundingClientRect();
+      const slots = [...document.querySelectorAll('#sectionsContainer .square--tab .tab-bar-slot')];
+      const hovered = slots.filter((el) => el.matches(':hover'));
+      const s1 = slots[1];
+      const bg = s1 ? getComputedStyle(s1).backgroundColor : '';
+      const r = s1 ? s1.getBoundingClientRect() : null;
       return {
-        hoverBar: card?.dataset?.hoverBar,
-        hasSlice: !!sl,
+        slotCount: slots.length,
+        hoveredCount: hovered.length,
+        hoveredIndex: hovered[0]?.dataset?.barIndex ?? null,
+        bg,
         left: r ? Math.round(r.left) : null,
         width: r ? Math.round(r.width) : null,
       };
     });
     console.log('ok  [chromium] ховер такта 2:', JSON.stringify(hoverInfo));
-    assert.strictEqual(hoverInfo.hasSlice, true, 'ховер-плашка видна');
-    assert.strictEqual(hoverInfo.hoverBar, '1', 'подсвечен 2-й такт (barIndex=1)');
+    assert.strictEqual(hoverInfo.slotCount, 4, '4 .tab-bar-slot поверх 4 тактов');
+    assert.strictEqual(hoverInfo.hoveredCount, 1, 'подсвечен ровно один такт');
+    assert.strictEqual(hoverInfo.hoveredIndex, '1', 'подсвечен 2-й такт (barIndex=1)');
+    assert(hoverInfo.bg && hoverInfo.bg !== 'rgba(0, 0, 0, 0)' && hoverInfo.bg !== 'transparent',
+      'CSS :hover дал заливку такту: ' + hoverInfo.bg);
     await page.screenshot({ path: path.join(OUT_DIR, 'hover-bar2.png') });
 
     // 2. Реальный клик по 3-му такту (barIndex = 2)
@@ -169,7 +176,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const midDrag = await page.evaluate(() => ({
       activeKind: dragMove?.kind,
       barIndex: dragMove?.barIndex,
-      sliceVisible: !!document.querySelector('.tab-bar-drag-slice.is-drag-source'),
+      sliceVisible: !!document.querySelector('.tab-bar-slot[data-bar-index="1"].is-drag-source'),
+      sourceSlotCount: document.querySelectorAll('.tab-bar-slot.is-drag-source').length,
       wholeDimmed: !!document.querySelector('.square--tab.is-drag-source'),
       chipText: document.getElementById('dragChip')?.textContent || '',
       cellGapVisible: document.getElementById('dragCellGap')?.style?.display === 'block',
@@ -177,7 +185,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     console.log('ok  [chromium] mid-drag:', JSON.stringify(midDrag));
     assert.strictEqual(midDrag.activeKind, 'tab-bar', 'активен перенос tab-bar');
     assert.strictEqual(midDrag.barIndex, 1, 'взят 2-й такт');
-    assert.strictEqual(midDrag.sliceVisible, true, 'приглушён только такт');
+    assert.strictEqual(midDrag.sliceVisible, true, 'приглушён только такт (.tab-bar-slot.is-drag-source)');
+    assert.strictEqual(midDrag.sourceSlotCount, 1, 'приглушён ровно один слот');
     assert.strictEqual(midDrag.wholeDimmed, false, 'вся карточка не тускнеет');
     assert.strictEqual(midDrag.cellGapVisible, true, 'линия вставки в ряд видна');
     await page.screenshot({ path: path.join(OUT_DIR, 'drag-bar2-to-chord-row.png') });

@@ -12,7 +12,8 @@
  *      такта 0/1/2/3 открывает редактор всей вставки (16 долей, 31 нота) с
  *      курсором на нажатом такте (`gpCursor.bar` / `tabAtCursor.start`).
  *   3. Живой перенос через pointerdown → hold → pointermove → pointerup:
- *      - приглушается только взятый такт (`.tab-bar-drag-slice.is-drag-source`),
+ *      - при удержании/взятии подсвечивается/приглушается только взятый такт
+ *        (`.tab-bar-slot.is-drag-pressed` / `.tab-bar-slot.is-drag-source`),
  *        вся карточка остаётся цельной и не тускнеет;
  *      - перестановка такта 1 → конец меняет порядок тактов внутри блока и
  *        откатывается одним Undo (`Ctrl+Z`);
@@ -57,8 +58,12 @@ const ok = (name) => {
   assert(HTML.includes('function tabBlockBars('), 'tabBlockBars present');
   assert(HTML.includes('function tabOpenBlockAtClick('), 'tabOpenBlockAtClick present');
   assert(HTML.includes('function dragMoveCommitTabBar('), 'dragMoveCommitTabBar present');
-  assert(HTML.includes('.tab-bar-drag-slice.is-drag-source'), 'tab-bar-drag-slice CSS present');
-  ok('Статика 0.905: версии, функции нарезки/клика/перетаскивания и CSS на месте');
+  assert(HTML.includes('.tab-bar-slot:hover'), 'tab-bar-slot CSS :hover present');
+  assert(HTML.includes('.tab-bar-slot.is-drag-pressed'), 'tab-bar-slot CSS .is-drag-pressed present');
+  assert(HTML.includes('.tab-bar-slot.is-drag-source'), 'tab-bar-slot CSS .is-drag-source present');
+  assert(!HTML.includes('tabBarHoverUpdate') && !HTML.includes('.tab-bar-hover-slice') && !HTML.includes('.tab-bar-drag-slice'),
+    'no separate custom hover/slice entity');
+  ok('Статика 0.905: версии, функции нарезки/клика/перетаскивания и единый .tab-bar-slot CSS на месте');
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -137,6 +142,15 @@ function layoutSectionDom(win, secEl, { cardWidth = 900, barHeight = 110, chordR
       card.getBoundingClientRect = () => rr;
       const svg = card.querySelector('.tab-digits-svg');
       if (svg) svg.getBoundingClientRect = () => rr;
+      const slots = [...card.querySelectorAll(':scope > .tab-bar-slot')];
+      if (slots.length) {
+        const sw = cardWidth / slots.length;
+        slots.forEach((slot, i) => {
+          const sr2 = rectOf(40 + i * sw, y + 2, sw, Math.max(20, h - 4));
+          slot.getBoundingClientRect = () => sr2;
+          slot.getClientRects = () => [sr2];
+        });
+      }
     }
     y += h + 10;
   }
@@ -196,21 +210,18 @@ async function loadDozhdi(win) {
         'границы тактов точные',
       );
 
-      // Ховер по отдельным тактам при наведении мыши
-      const hoverX1 = (ranges[1].x0 + ranges[1].x1) / 2;
-      firePointer(win, card, 'pointermove', hoverX1, 155, { buttons: 0 });
-      const hoverSlice1 = card.querySelector('.tab-bar-hover-slice');
-      assert(hoverSlice1, 'при наведении на такт появляется .tab-bar-hover-slice');
-      assert.strictEqual(card.dataset.hoverBar, '1', 'подсвечен именно такт 1');
-      const hoverX3 = (ranges[3].x0 + ranges[3].x1) / 2;
-      firePointer(win, card, 'pointermove', hoverX3, 155, { buttons: 0 });
-      assert.strictEqual(card.dataset.hoverBar, '3', 'при переводе мыши подсветка переезжает на такт 3');
-      firePointer(win, win.document.body, 'pointermove', 5, 5, { buttons: 0 });
-      assert(!card.querySelector('.tab-bar-hover-slice'), 'при уходе мыши с карточки ховер снимается');
+      // Потактовые слоты .tab-bar-slot (штатный CSS :hover / press / source)
+      const slots = [...card.querySelectorAll(':scope > .tab-bar-slot')];
+      assert.strictEqual(slots.length, 4, 'внутри многотактовой карточки ровно 4 .tab-bar-slot');
+      assert.deepStrictEqual(
+        slots.map((el) => Number(el.dataset.barIndex)),
+        [0, 1, 2, 3],
+        'индексы .tab-bar-slot совпадают с тактами 0..3',
+      );
 
       for (let b = 0; b < 4; b += 1) {
         const midX = (ranges[b].x0 + ranges[b].x1) / 2;
-        win.tabOpenBlockAtClick(sec.id, tabSq.id, { currentTarget: card, clientX: midX });
+        win.tabOpenBlockAtClick(sec.id, tabSq.id, { target: slots[b], currentTarget: card, clientX: midX });
         const ed = win.eval('tabInsertEditorState');
         assert(ed, `редактор открылся на такте ${b}`);
         assert.strictEqual(ed.draft.beats, 16, 'открыта ВСЯ вставка (16 долей)');
@@ -241,17 +252,22 @@ async function loadDozhdi(win) {
       const bar1MidX = (ranges[1].x0 + ranges[1].x1) / 2;
       const bar1MidY = (ranges[1].x0 >= 0) ? 155 : 155;
 
+      const slots = [...card.querySelectorAll(':scope > .tab-bar-slot')];
       const histBefore = win.historyDebugState().index;
-      firePointer(win, card, 'pointerdown', bar1MidX, bar1MidY);
+      firePointer(win, slots[1], 'pointerdown', bar1MidX, bar1MidY);
       await sleep(160);
-      const pressedSlice = card.querySelector('.tab-bar-drag-slice.is-drag-pressed');
-      assert(pressedSlice, 'при удержании подсвечивается только такт (slice)');
+      const pressedSlice = card.querySelector('.tab-bar-slot[data-bar-index="1"].is-drag-pressed');
+      assert(pressedSlice, 'при удержании подсвечивается только взятый .tab-bar-slot');
+      assert.strictEqual(card.querySelectorAll('.tab-bar-slot.is-drag-pressed').length, 1,
+        'остальные такты не зажимаются');
       assert(!secEl.querySelector(`.square--tab[data-square="${tabSq.id}"]`).classList.contains('is-drag-pressed'),
         'вся карточка целиком не зажимается');
 
       await sleep(420); // >= DRAG_HOLD_MS (500 мс)
-      const sourceSlice = card.querySelector('.tab-bar-drag-slice.is-drag-source');
-      assert(sourceSlice, 'при взятии тускнеет только такт-источник');
+      const sourceSlice = card.querySelector('.tab-bar-slot[data-bar-index="1"].is-drag-source');
+      assert(sourceSlice, 'при взятии тускнеет только .tab-bar-slot такта-источника');
+      assert.strictEqual(card.querySelectorAll('.tab-bar-slot.is-drag-source').length, 1,
+        'остальные такты не тускнеют');
       assert(!secEl.querySelector(`.square--tab[data-square="${tabSq.id}"]`).classList.contains('is-drag-source'),
         'вся карточка не тускнеет');
 
