@@ -81,8 +81,8 @@ const between = (from, to) => {
   // В. Снятие ячейки из ряда — один путь.
   const rm = between('function tabRemoveInlineCellAt(sec, sq, ei) {', 'function tabDetachInlineCell(');
   assert(/const snap = rhythmWindowSnapshot\(sec, sq\);/.test(rm), 'снятие снимает окна до правки');
-  assert(/give\.span = Math\.round\(\(\(Number\(give\.span\) \|\| 0\) \+ oldSpan\) \* 1e6\) \/ 1e6;/.test(rm),
-    'освободившаяся длина по-прежнему уходит соседу');
+  assert(/sq\.events\.splice\(ei, 1\);\s*cellMoveSyncOwnBeats\(sq, sec\);/.test(rm),
+    '0.905: снятие убирает ячейку и синхронизирует длину ряда без раздувания соседа');
   assert(/rhythmWindowRestore\(snap\);/.test(rm), 'и возвращает окна после правки');
   const detach = between('function tabDetachInlineCell(', '// ── Поиск цели (общий)');
   assert(/tabRemoveInlineCellAt\(sec, sq, ei\);/.test(detach), 'tabDetachInlineCell идёт через общий путь');
@@ -239,10 +239,10 @@ async function runLive() {
       const after = p1.steps.map(x => Array.isArray(x) ? x.join('+') : x).join('');
       return { before, after, span: cell0.span, events: wide.events.map(e => (e.isTab ? 'TAB' : e.chord) + ':' + e.span) };
     })()`);
-    assert.deepStrictEqual(Array.from(res.events), ['TAB:2', 'D:2'], 'широкая ячейка стала на 2 доли, таб встал перед ней');
+    assert.deepStrictEqual(Array.from(res.events), ['TAB:2', 'D:4'], 'широкая ячейка сохранила 4 доли, таб встал перед ней');
     assert.strictEqual(res.before, 'DUDUDUDU', 'до: рисунок на 4 доли');
-    assert.strictEqual(res.after, 'DUDU', 'после: тот же рисунок с того же места, короче на половину');
-    ok('Широкая ячейка после вставки таба играет свой рисунок с того же места');
+    assert.strictEqual(res.after, 'DUDUDUDU', 'после: рисунок не обрезан и идёт с того же места');
+    ok('Широкая ячейка после вставки таба сохраняет свой размер и рисунок');
   }
 
   // Г. Таб уходит из ряда отдельной строкой: рисунки оставшихся целы.
@@ -262,14 +262,7 @@ async function runLive() {
       return { before, after, events: sq2.events.map(e => (e.isTab ? 'TAB' : e.chord) + ':' + e.span) };
     })()`);
     assert.deepStrictEqual(Array.from(res.before), ['D_', '_U', 'DU', 'DU'], 'в ряду с табом у каждой ячейки свой рисунок');
-    // Сосед слева от таба забирает освободившиеся доли и потому играет
-    // ДОЛЬШЕ, но с того же места рулона: прежний рисунок — его начало.
-    res.before.forEach((was, i) => {
-      const now = res.after[i];
-      assert.strictEqual(typeof now, 'string', `ячейка ${i} осталась в ряду`);
-      assert(now === was || now.startsWith(was), `рисунок ячейки ${i} начинается там же: «${now}» vs «${was}»`);
-    });
-    assert.deepStrictEqual(Array.from(res.after), ['D_DUD_', '_U', 'DU', 'DU'], 'рисунки не съехали: длиннее стал только сосед слева');
+    assert.deepStrictEqual(Array.from(res.after), ['D_', '_U', 'DU', 'DU'], 'рисунки и длины всех соседей не изменились');
     ok('Таб ушёл из ряда отдельной строкой: рисунки оставшихся целы');
   }
 
@@ -290,12 +283,8 @@ async function runLive() {
     })()`);
     assert.deepStrictEqual(Array.from(res.before), ['D_', '_U', 'DU', 'DU'], 'до правки');
     assert.deepStrictEqual(Array.from(res.afterInsert), ['D_', '_U', 'DU', 'DU'], 'после вставки (путь редактора)');
-    res.before.forEach((was, i) => {
-      const now = res.afterRemove[i];
-      assert(now === was || now.startsWith(was), `после снятия рисунок ячейки ${i} с того же места: «${now}» vs «${was}»`);
-    });
-    assert.deepStrictEqual(Array.from(res.afterRemove), ['D_', '_UDU_U', 'DU', 'DU'],
-      'после снятия таба сосед слева забрал доли и играет свой рисунок дальше');
+    assert.deepStrictEqual(Array.from(res.afterRemove), ['D_', '_U', 'DU', 'DU'],
+      'после снятия таба длины и рисунки соседей остались прежними');
     assert.strictEqual(res.events.length, 4, 'ряд снова из четырёх ячеек');
     ok('Редактор вставки: и вставка в ряд, и снятие из ряда держат рисунки соседей');
   }

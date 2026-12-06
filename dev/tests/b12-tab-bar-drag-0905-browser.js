@@ -149,6 +149,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.screenshot({ path: path.join(OUT_DIR, 'editor-clicked-bar3.png') });
     await page.click('[data-tab-cancel]');
     await sleep(250);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await sleep(60);
 
     // 3. Реальный drag такта 2 (barIndex = 1) в ряд аккордов 2-й секции + скрин mid-drag
     const dragCoords = await page.evaluate(() => {
@@ -181,6 +183,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       wholeDimmed: !!document.querySelector('.square--tab.is-drag-source'),
       chipText: document.getElementById('dragChip')?.textContent || '',
       cellGapVisible: document.getElementById('dragCellGap')?.style?.display === 'block',
+      selectedText: (window.getSelection && window.getSelection().toString()) || '',
+      armedCount: document.querySelectorAll('.chord-wrapper.is-buttons-armed').length,
+      chordButtonsPe: (() => {
+        const b = document.querySelector('.chord-buttons');
+        return b ? getComputedStyle(b).pointerEvents : 'none';
+      })(),
     }));
     console.log('ok  [chromium] mid-drag:', JSON.stringify(midDrag));
     assert.strictEqual(midDrag.activeKind, 'tab-bar', 'активен перенос tab-bar');
@@ -189,6 +197,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.strictEqual(midDrag.sourceSlotCount, 1, 'приглушён ровно один слот');
     assert.strictEqual(midDrag.wholeDimmed, false, 'вся карточка не тускнеет');
     assert.strictEqual(midDrag.cellGapVisible, true, 'линия вставки в ряд видна');
+    assert.strictEqual(midDrag.selectedText, '', 'во время переноса текст на странице не выделяется');
+    assert.strictEqual(midDrag.armedCount, 0, 'подсветка кнопок аккорда снята на время переноса');
+    assert.strictEqual(midDrag.chordButtonsPe, 'none', 'кнопки .chord-buttons не перехватывают события во время переноса');
     await page.screenshot({ path: path.join(OUT_DIR, 'drag-bar2-to-chord-row.png') });
 
     await page.mouse.up();
@@ -197,14 +208,52 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const afterDrop = await page.evaluate(() => {
       const tabSq = sections[0].squares.find((q) => q.type === 'tab');
       const hasInline = sections[1].squares[0].events.some((e) => e.isTab && Math.abs(e.span - 4) < 1e-6);
-      return { tabBeats: tabSq.beats, hasInline, cardsCount: document.querySelectorAll('#sectionsContainer .square--tab').length };
+      const chordSpans = sections[1].squares[0].events.filter((e) => !e.isTab).map((e) => `${e.chord}:${e.span}`);
+      return { tabBeats: tabSq.beats, hasInline, chordSpans, cardsCount: document.querySelectorAll('#sectionsContainer .square--tab').length };
     });
     console.log('ok  [chromium] после броска в ряд:', JSON.stringify(afterDrop));
     assert.strictEqual(afterDrop.tabBeats, 12, 'исходный блок стал 3-тактовым (12 долей)');
     assert.strictEqual(afterDrop.hasInline, true, 'в ряду аккордов появилась 4-дольная таб-ячейка');
+    assert.deepStrictEqual(afterDrop.chordSpans, ['Am:4', 'Dm:2', 'E:2'], 'длительности Am, Dm, E сохранились без искажений');
     await page.screenshot({ path: path.join(OUT_DIR, 'after-drop-in-chord-row.png') });
 
-    // Отмена Ctrl+Z
+    // Перетаскиваем таб-ячейку обратно из Куплета в Интро и проверяем, что Am остался 4!
+    const returnCoords = await page.evaluate(() => {
+      const cell = document.querySelector('.section-card[data-id="' + sections[1].id + '"] .chord-wrapper--tab');
+      const block = document.querySelector('.section-card[data-id="' + sections[0].id + '"] .square--tab .tab-insert');
+      const cr = cell.getBoundingClientRect();
+      const br = block.getBoundingClientRect();
+      return {
+        srcX: cr.left + cr.width / 2,
+        srcY: cr.top + cr.height / 2,
+        dstX: br.left + 12,
+        dstY: br.top + br.height / 2,
+      };
+    });
+    await page.mouse.move(returnCoords.srcX, returnCoords.srcY);
+    await page.mouse.down();
+    await sleep(720);
+    await page.mouse.move(returnCoords.dstX, returnCoords.dstY, { steps: 10 });
+    await sleep(120);
+    await page.mouse.up();
+    await sleep(250);
+
+    const afterReturn = await page.evaluate(() => {
+      const tabSq = sections[0].squares.find((q) => q.type === 'tab');
+      const hasInline = sections[1].squares[0].events.some((e) => e.isTab);
+      const chordSpans = sections[1].squares[0].events.map((e) => `${e.chord}:${e.span}`);
+      return { tabBeats: tabSq.beats, hasInline, chordSpans };
+    });
+    console.log('ok  [chromium] после возврата в Интро:', JSON.stringify(afterReturn));
+    assert.strictEqual(afterReturn.tabBeats, 16, 'блок Интро снова стал 4-тактовым (16 долей)');
+    assert.strictEqual(afterReturn.hasInline, false, 'таб-ячейка ушла из Куплета');
+    assert.deepStrictEqual(afterReturn.chordSpans, ['Am:4', 'Dm:2', 'E:2'], 'Am остался 4, Dm остался 2, E остался 2');
+
+    // Два Ctrl+Z возвращают оба шага (возврат и внос)
+    await page.keyboard.down('Control');
+    await page.keyboard.press('KeyZ');
+    await page.keyboard.up('Control');
+    await sleep(200);
     await page.keyboard.down('Control');
     await page.keyboard.press('KeyZ');
     await page.keyboard.up('Control');
@@ -212,10 +261,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const afterUndo = await page.evaluate(() => ({
       tabBeats: sections[0].squares.find((q) => q.type === 'tab').beats,
       hasInline: sections[1].squares[0].events.some((e) => e.isTab),
+      chordSpans: sections[1].squares[0].events.map((e) => `${e.chord}:${e.span}`),
     }));
-    console.log('ok  [chromium] после Ctrl+Z:', JSON.stringify(afterUndo));
+    console.log('ok  [chromium] после Ctrl+Z x2:', JSON.stringify(afterUndo));
     assert.strictEqual(afterUndo.tabBeats, 16, 'Ctrl+Z вернул 16 долей');
     assert.strictEqual(afterUndo.hasInline, false, 'Ctrl+Z убрал ячейку из ряда');
+    assert.deepStrictEqual(afterUndo.chordSpans, ['Am:4', 'Dm:2', 'E:2'], 'Ctrl+Z оставил Am:4, Dm:2, E:2');
 
     assert.strictEqual(errors.length, 0, 'Ошибки браузера: ' + errors.join('; '));
     console.log('\n0.905 Chromium E2E: ALL CHECKS PASSED!');

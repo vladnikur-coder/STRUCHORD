@@ -329,6 +329,9 @@ async function loadDozhdi(win) {
       const chordRowEl = chordSecEl.querySelector(`.square[data-square="${chordSq.id}"]`);
       const chordRect = chordRowEl.getBoundingClientRect();
 
+      const chordBeforeSpans = Array.from(chordSq.events.map((ev) => ev.chord + ':' + ev.span));
+      assert.deepStrictEqual(chordBeforeSpans, ['Am:4', 'Dm:2', 'E:2'], 'исходный ряд Куплета: Am:4, Dm:2, E:2');
+
       // 4a. Бросок в середину ряда аккордов
       firePointer(win, card, 'pointerdown', bar1MidX, 155);
       await sleep(560);
@@ -339,6 +342,11 @@ async function loadDozhdi(win) {
       assert.strictEqual(tabSq.beats, 12, 'в монолитном блоке осталось 3 такта (12 долей)');
       assert(chordSq.events.some((ev) => ev && ev.isTab && Math.abs(ev.span - 4) < 1e-6),
         'в ряду аккордов появилась таб-ячейка длиной 4 доли');
+      assert.deepStrictEqual(
+        Array.from(chordSq.events.filter((ev) => !ev.isTab).map((ev) => ev.chord + ':' + ev.span)),
+        ['Am:4', 'Dm:2', 'E:2'],
+        '0.905: при вставке таба в ряд длины Am, Dm и E не исказились',
+      );
 
       // 4b. Вливаем эту таб-ячейку обратно в монолитный таб-блок!
       layoutSectionDom(win, secEl);
@@ -368,6 +376,11 @@ async function loadDozhdi(win) {
 
       assert.strictEqual(tabSq.beats, 16, 'таб-ячейка влилась обратно в таб-блок (снова 16 долей)');
       assert(!chordSq.events.some((ev) => ev && ev.isTab), 'таб-ячейка ушла из ряда аккордов');
+      assert.deepStrictEqual(
+        Array.from(chordSq.events.map((ev) => ev.chord + ':' + ev.span)),
+        ['Am:4', 'Dm:2', 'E:2'],
+        '0.905: после возврата таба в Интро длительности Am (4), Dm (2), E (2) остались точными',
+      );
 
       // 4c. Бросок такта 2 отдельной строкой между рядами
       layoutSectionDom(win, secEl);
@@ -402,6 +415,48 @@ async function loadDozhdi(win) {
       assert.strictEqual(win.historyDebugState().index, hBeforeNoop, 'бросок на свою границу не меняет историю');
 
       ok('Вынос в ряд, вливание обратно, вынос отдельной строкой и no-op на свою границу');
+    }
+
+    // 5. Защита от выделения текста в Safari (is-drag-pending / selectstart / dragstart) и скрытие кнопок при переносе
+    {
+      await loadDozhdi(win);
+      await sleep(30);
+      const sec = win.eval('sections')[0];
+      const tabSq = sec.squares.find((q) => q.type === 'tab');
+      const secEl = win.document.querySelector(`.section-card[data-id="${sec.id}"]`);
+      layoutSectionDom(win, secEl);
+      const card = secEl.querySelector(`.square--tab[data-square="${tabSq.id}"] .tab-insert`);
+      const slot0 = card.querySelector('.tab-bar-slot[data-bar-index="0"]');
+      const chordWrap = win.document.querySelector('.chord-wrapper');
+      chordWrap.classList.add('is-buttons-armed');
+
+      firePointer(win, slot0, 'pointerdown', 60, 155);
+      assert.strictEqual(win.document.body.classList.contains('is-drag-pending'), true,
+        'после pointerdown на карточке сразу ставится body.is-drag-pending');
+
+      const selEv = new win.Event('selectstart', { bubbles: true, cancelable: true });
+      slot0.dispatchEvent(selEv);
+      assert.strictEqual(selEv.defaultPrevented, true, 'selectstart подавляется в фазе удержания');
+
+      const dragEv = new win.Event('dragstart', { bubbles: true, cancelable: true });
+      chordWrap.dispatchEvent(dragEv);
+      assert.strictEqual(dragEv.defaultPrevented, true, 'нативный HTML5 dragstart подавляется на карточках');
+
+      await sleep(560);
+      assert.strictEqual(win.document.body.classList.contains('is-drag-pending'), false,
+        'после взятия жеста is-drag-pending снимается');
+      assert.strictEqual(win.document.body.classList.contains('is-drag-moving'), true,
+        'после взятия жеста ставится body.is-drag-moving');
+      assert.strictEqual(win.document.querySelectorAll('.chord-wrapper.is-buttons-armed').length, 0,
+        'при старте переноса .is-buttons-armed снимается со всех аккордов');
+
+      firePointer(win, win.document, 'pointercancel', 60, 155);
+      await sleep(20);
+      assert.strictEqual(win.document.body.classList.contains('is-drag-moving'), false,
+        'после pointercancel body.is-drag-moving очищается');
+      assert(/body\.is-drag-moving\s+\.chord-buttons/.test(HTML),
+        'в CSS есть правило скрытия .chord-buttons при body.is-drag-moving');
+      ok('Защита от выделения текста (Safari) и скрытие .chord-buttons во время переноса');
     }
 
     assert.strictEqual(errors.length, 0, 'ошибок в jsdom не было: ' + errors.join('; '));

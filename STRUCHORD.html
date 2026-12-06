@@ -5430,9 +5430,12 @@ body.is-resizing .tab-insert > .chord-ticks-step {
    карточка только чуть проседает (видно, что нажатие принято), после
    удержания «берётся»: ярлык едет за курсором, а в секции открывается
    пустое место под бросок. Своего рисования здесь нет — только отклик. */
-.tab-insert:not(.tab-insert--cell) {
+.tab-insert,
+.tab-bar-slot,
+.chord-wrapper {
   user-select: none;
   -webkit-user-select: none;
+  -webkit-user-drag: none;
 }
 .tab-insert.is-drag-pressed {
   transform: scale(0.988);
@@ -5535,6 +5538,20 @@ body.is-drag-moving .tab-bar-slot:not(.is-drag-source) {
 body.is-drag-moving .tab-bar-slot:not(.is-drag-source):hover {
   background: transparent;
   box-shadow: none;
+}
+body.is-drag-pending,
+body.is-drag-pending *,
+body.is-drag-moving * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-user-drag: none !important;
+}
+body.is-drag-moving .chord-buttons,
+body.is-drag-moving .resize-handle,
+body.is-drag-moving .square-resize-handle {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 /* Ряд «+ квадрат / Таб / копировать» выезжает при наведении и меняет высоту
    секции на 0.5rem-строку (~57 px). Пока тащим, он не выезжает нигде: иначе
@@ -9234,6 +9251,14 @@ html:not([data-theme='dark']) #btnPlay.active:hover {
 .chord-wrapper.is-buttons-armed .chord-buttons {
   opacity: 1;
   pointer-events: auto;
+}
+.chord-wrapper--tab .chord-buttons {
+  top: 0.25rem;
+  right: 0.25rem;
+  padding: 0.0625rem 0.125rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--color-background-secondary) 85%, transparent);
+  backdrop-filter: blur(4px);
 }
 .chord-btn {
   background: var(--color-scrim);
@@ -32191,55 +32216,39 @@ function tabRhythmSnapshotForSquare(sq) {
 function tabCommitInlineInsertionRaw(destSq, mode, idx, tabSpan, cleanNotes, parentTs, domain) {
   if (!destSq || !Array.isArray(destSq.events)) return;
   // 0.870: ячейка получает домен своей вставки (гитара полей не пишет).
+  // 0.905: вставка таб-ячейки в ряд идёт по тем же правилам, что перенос
+  // аккорда — соседние аккорды никогда не обрезаются, меняется длина ряда
+  // (замещается только пустая пауза той же длины прямо в точке вставки).
   const tabEv = { chord: '', span: tabSpan, timeSig: null, isTab: true, tabNotes: cleanNotes,
     ...tabInsertDomainPatch(domain || tabInsertEditorDomain()) };
   const evs = destSq.events;
   const roundSpan = (v) => Math.round(v * 1e6) / 1e6;
-  const totalBefore = getSquareBeats(destSq, parentTs);
+  const syncBeats = () => {
+    const def = getGridUnitsPerBar(parentTs) * 4;
+    const sum = getSquareBeats(destSq, parentTs);
+    destSq.customBeats = Math.abs(sum - def) < 1e-6 ? null : roundSpan(sum);
+  };
   if (mode === 'before') {
     const pos = Math.max(0, Math.min(evs.length, idx));
     const neighbor = evs[pos];
     if (neighbor && !isInlineTabEvent(neighbor) && (!neighbor.chord || !neighbor.chord.trim()) && Math.abs((Number(neighbor.span) || 0) - tabSpan) < 1e-6) {
       evs[pos] = tabEv;
-      return;
-    }
-    if (neighbor && !isInlineTabEvent(neighbor) && (Number(neighbor.span) || 0) > tabSpan + 1e-6) {
-      neighbor.span = roundSpan((Number(neighbor.span) || 0) - tabSpan);
-      evs.splice(pos, 0, tabEv);
-      return;
-    }
-    const emptyIdx = evs.findIndex((e, k) => k !== pos && !isInlineTabEvent(e) && (!e.chord || !e.chord.trim()) && Math.abs((Number(e.span) || 0) - tabSpan) < 1e-6);
-    if (emptyIdx >= 0) {
-      evs.splice(emptyIdx, 1);
-      const insertAt = emptyIdx < pos ? pos - 1 : pos;
-      evs.splice(insertAt, 0, tabEv);
+      syncBeats();
       return;
     }
     evs.splice(pos, 0, tabEv);
-    destSq.customBeats = roundSpan(totalBefore + tabSpan);
+    syncBeats();
     return;
   }
   const afterPos = Math.max(0, Math.min(evs.length, idx + 1));
   const rightNeighbor = evs[afterPos];
-  if (rightNeighbor && !isInlineTabEvent(rightNeighbor) && (!rightNeighbor.chord || !rightNeighbor.chord.trim())) {
-    if (Math.abs((Number(rightNeighbor.span) || 0) - tabSpan) < 1e-6) {
-      evs[afterPos] = tabEv;
-      return;
-    }
-    if ((Number(rightNeighbor.span) || 0) > tabSpan + 1e-6) {
-      rightNeighbor.span = roundSpan((Number(rightNeighbor.span) || 0) - tabSpan);
-      evs.splice(afterPos, 0, tabEv);
-      return;
-    }
-  }
-  const leftNeighbor = evs[idx];
-  if (leftNeighbor && !isInlineTabEvent(leftNeighbor) && (Number(leftNeighbor.span) || 0) > tabSpan + 1e-6) {
-    leftNeighbor.span = roundSpan((Number(leftNeighbor.span) || 0) - tabSpan);
-    evs.splice(afterPos, 0, tabEv);
+  if (rightNeighbor && !isInlineTabEvent(rightNeighbor) && (!rightNeighbor.chord || !rightNeighbor.chord.trim()) && Math.abs((Number(rightNeighbor.span) || 0) - tabSpan) < 1e-6) {
+    evs[afterPos] = tabEv;
+    syncBeats();
     return;
   }
   evs.splice(afterPos, 0, tabEv);
-  destSq.customBeats = roundSpan(totalBefore + tabSpan);
+  syncBeats();
 }
 
 // 0.874: панель ладов 0–9 на компьютере. В 0.680 её убирали с настольных
@@ -46836,13 +46845,22 @@ function dragBlocked() {
 function dragSuppressClick() { dragSuppressClickUntil = Date.now() + 400; }
 function dragClickSuppressed() { return Date.now() <= dragSuppressClickUntil; }
 
+function dragClearBrowserSelection() {
+  try {
+    const sel = window.getSelection && window.getSelection();
+    if (sel && sel.rangeCount) sel.removeAllRanges();
+  } catch (_) {}
+}
+
 function dragDropPending() {
   const p = dragPending;
   dragPending = null;
+  document.body.classList.remove('is-drag-pending');
   if (!p) return;
   if (p.pressTimer) { clearTimeout(p.pressTimer); p.pressTimer = 0; }
   if (p.holdTimer) { clearTimeout(p.holdTimer); p.holdTimer = 0; }
   if (p.card && p.pressedClass) p.card.classList.remove(p.pressedClass);
+  dragClearBrowserSelection();
 }
 
 // Автопрокрутка: одна на все виды. Шаг зовёт onStep, чтобы цель под курсором
@@ -46918,13 +46936,45 @@ function attachDragGestures() {
         pending.holdTimer = 0;
         if (dragPending !== pending) return;
         dragPending = null;
+        document.body.classList.remove('is-drag-pending');
         // Круг аккордов закрывается здесь, на «взятии»: он висит над сеткой
         // и закрывал бы собой и ярлык, и поиск цели под курсором.
         dragCloseChordWheel();
         pending.adapter.begin(pending);
       }, DRAG_HOLD_MS);
       dragPending = pending;
+      document.body.classList.add('is-drag-pending');
+      if (e.pointerType !== 'touch') {
+        const ae = document.activeElement;
+        if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.blur) ae.blur();
+        if (e.cancelable) e.preventDefault();
+        dragClearBrowserSelection();
+      }
       return;
+    }
+  }, true);
+
+  // Safari/WebKit: пресекаем нативное выделение текста и HTML5 drag на старте
+  // и во время удержания/переноса, иначе при выезде за пределы карточки
+  // браузер выделяет всю секцию синим и рвёт жест через pointercancel.
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (dragPending || dragActiveSession()) {
+      if (e.cancelable) e.preventDefault();
+      dragClearBrowserSelection();
+    }
+  }, true);
+
+  document.addEventListener('selectstart', (e) => {
+    if (dragPending || dragActiveSession()) {
+      if (e.cancelable) e.preventDefault();
+    }
+  }, true);
+
+  document.addEventListener('dragstart', (e) => {
+    if (dragPending || dragActiveSession()
+      || (e.target && e.target.closest && e.target.closest('.tab-insert, .tab-bar-slot, .chord-wrapper'))) {
+      if (e.cancelable) e.preventDefault();
     }
   }, true);
 
@@ -47231,10 +47281,8 @@ function tabRemoveInlineCellAt(sec, sq, ei) {
   if (sq.events.length <= 1) {
     sq.events[0] = { chord: '', span: oldSpan, timeSig: null };
   } else {
-    const giveIdx = ei > 0 ? ei - 1 : 1;
-    const give = sq.events[giveIdx];
-    if (give) give.span = Math.round(((Number(give.span) || 0) + oldSpan) * 1e6) / 1e6;
     sq.events.splice(ei, 1);
+    cellMoveSyncOwnBeats(sq, sec);
   }
   rhythmWindowRestore(snap);
 }
@@ -47826,7 +47874,11 @@ function beginDrag(pending) {
   chip.style.transition = 'opacity 150ms ease';
   chip.style.opacity = '1';
   pending.card.classList.remove('is-drag-pressed');
+  document.body.classList.remove('is-drag-pending');
   document.body.classList.add('is-drag-moving');
+  dragClearBrowserSelection();
+  document.querySelectorAll('.chord-wrapper.is-buttons-armed').forEach((el) => el.classList.remove('is-buttons-armed'));
+  if (typeof armedChordWrapper !== 'undefined') armedChordWrapper = null;
   hideFingeringTooltip();
   hideFingeringTooltip(true);
   dragMove = st;
@@ -47861,7 +47913,8 @@ function dragClearVisuals(st) {
   dragClearHighlights();
   st.gapRow = null;
   st.cellRow = null;
-  document.body.classList.remove('is-drag-moving');
+  document.body.classList.remove('is-drag-pending', 'is-drag-moving');
+  dragClearBrowserSelection();
 }
 
 // Бросок на то же место: ни правки, ни новой записи истории.
@@ -68527,6 +68580,10 @@ function setArmedChordWrapper(wrapperEl) {
 }
 
 document.addEventListener('mousemove', (e) => {
+  if (document.body.classList.contains('is-drag-moving') || document.body.classList.contains('is-drag-pending')) {
+    if (armedChordWrapper) setArmedChordWrapper(null);
+    return;
+  }
   ensureChordWrapperRects();
   if (!chordWrapperRectCache.length) return;
   const { x, y } = mouseEventToLayoutXY(e);

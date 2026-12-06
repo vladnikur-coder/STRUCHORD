@@ -285,7 +285,7 @@ async function runLive() {
       return { before, after, events: sq.events.map(e => (e.isTab ? 'TAB' : e.chord) + ':' + e.span),
         wide: wide.events.map(e => (e.isTab ? 'TAB' : e.chord) + ':' + e.span) };
     })()`);
-    assert.deepStrictEqual(Array.from(res.wide), ['TAB:2', 'D:2'], 'таб встал в чужой ряд');
+    assert.deepStrictEqual(Array.from(res.wide), ['TAB:2', 'D:4'], 'таб встал в чужой ряд, сосед D сохранил 4 доли');
     res.before.forEach((was, i) => {
       const now = res.after[i];
       assert.strictEqual(typeof now, 'string', `ячейка ${i} осталась в ряду`);
