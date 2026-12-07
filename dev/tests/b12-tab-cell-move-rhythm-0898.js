@@ -50,11 +50,11 @@ const between = (from, to) => {
 // 1. Статика: перестановка в ряду идёт через снимок/перевес окон
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.905'), 'STRUCHORD.html header is ver 0.905');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v905';"), 'sw.js CACHE_NAME is struchord-v905');
-  assert(README.includes('`0.905`'), 'README header is 0.905');
-  assert(ROADMAP.includes('**0.905**'), 'ROADMAP header is 0.905');
-  assert(CHANGELOG.includes('## 0.905'), 'CHANGELOG has 0.905 entry');
+  assert(HTML.includes('ver 0.906'), 'STRUCHORD.html header is ver 0.906');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v906';"), 'sw.js CACHE_NAME is struchord-v906');
+  assert(README.includes('`0.906`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.906**'), 'ROADMAP header is 0.906');
+  assert(CHANGELOG.includes('## 0.906'), 'CHANGELOG has 0.906 entry');
 
   const branch = between("      if (st.kind === 'cell' && sameSq) {", '      } else {');
   const iSnap = branch.indexOf('const reorderSnap = rhythmWindowSnapshot(srcSec, destSq);');

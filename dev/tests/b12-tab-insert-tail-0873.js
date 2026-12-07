@@ -36,10 +36,10 @@ function ok(msg) {
 // 1. Статические инварианты
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.905'), 'STRUCHORD.html header is ver 0.905');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v905';"), 'sw.js CACHE_NAME is struchord-v905');
-  assert(README.includes('`0.905`'), 'README header is 0.905');
-  assert(ROADMAP.includes('**0.905**'), 'ROADMAP header is 0.905');
+  assert(HTML.includes('ver 0.906'), 'STRUCHORD.html header is ver 0.906');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v906';"), 'sw.js CACHE_NAME is struchord-v906');
+  assert(README.includes('`0.906`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.906**'), 'ROADMAP header is 0.906');
 
   assert(HTML.includes('function tabGpTrimTrailingEmptyBars(e) {'), 'хвост срезается отдельной функцией');
   assert(HTML.includes('function tabGpTrailingEmptyBars(e) {'), 'хвост считается и для подсказки');

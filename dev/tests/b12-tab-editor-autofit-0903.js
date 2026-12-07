@@ -68,11 +68,11 @@ const notesOf = (list, dur = 0.25) => list.map(([start, string, fret]) => ({ sta
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.905'), 'STRUCHORD.html header is ver 0.905');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v905';"), 'sw.js CACHE_NAME is struchord-v905');
-  assert(README.includes('`0.905`'), 'README header is 0.905');
-  assert(ROADMAP.includes('**0.905**'), 'ROADMAP header is 0.905');
-  assert(CHANGELOG.includes('## 0.905'), 'CHANGELOG has 0.905 entry');
+  assert(HTML.includes('ver 0.906'), 'STRUCHORD.html header is ver 0.906');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v906';"), 'sw.js CACHE_NAME is struchord-v906');
+  assert(README.includes('`0.906`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.906**'), 'ROADMAP header is 0.906');
+  assert(CHANGELOG.includes('## 0.906'), 'CHANGELOG has 0.906 entry');
 
   // Константы правила.
   assert(/const TAB_AT_AUTO_SCALE_INDEX = 0;/.test(HTML), '«Авто» стартует с самого крупного шага (индекс 0 = 2.1)');
