@@ -59,11 +59,11 @@ function ok(msg) {
 // 1. Статика: ключ скрыт, размер подгоняется, заголовок без «TAB»
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
-  assert(README.includes('`0.902`'), 'README header is 0.902');
-  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
-  assert(CHANGELOG.includes('## 0.902'), 'CHANGELOG has 0.902 entry');
+  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
+  assert(README.includes('`0.908`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.908**'), 'ROADMAP header is 0.906');
+  assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.907 entry');
 
   assert(HTML.includes('function tabAtTidyStaffGlyphs('), 'проход по глифам стана на месте');
   assert(!HTML.includes('tabAtShrinkStaffGlyphs'), 'прежний проход «на глаз 62%» убран целиком');
@@ -77,12 +77,12 @@ function ok(msg) {
   assert.strictEqual((HTML.match(/tabAtTidyStaffGlyphs\(host\);/g) || []).length, 2,
     'проход вызывается в renderFinished и повтором в кадре');
 
-  // Заголовок карточки: слова «TAB» больше нет, счёт и длина остались.
+  // Заголовок карточки: ни «TAB», ни «31 н. · 4 такта» у цифровой карточки больше нет (0.904).
   assert(!HTML.includes('tab-insert-label'), 'заголовок карточки таба без «TAB»');
   assert(!HTML.includes('<strong class="tab-insert-label">'), 'разметка «TAB» убрана');
-  assert(HTML.includes('<span class="tab-insert-count">${useDigits ? shortText : durationText}</span>'),
-    'счёт нот и длина в заголовке остались');
-  ok('Статика 0.902: ключ и «4/4» скрыты, заголовок карточки без «TAB»');
+  assert(HTML.includes('const heading = useDigits'),
+    'у цифровых карточек (useDigits) заголовок не строится');
+  ok('Статика 0.902/0.904: ключ и «4/4» скрыты, карточка без «TAB» и без «N н. · M т»');
 }
 
 // =====================================================================
@@ -289,7 +289,7 @@ async function runLive() {
     ok('Пустой хост и хост без стана не роняют проход');
   }
 
-  // Д. Заголовок карточки в сетке: шаблон без «TAB», счёт и длина на месте.
+  // Д. Заголовок карточки в сетке: без «TAB» и без «N н. · M такта» (0.904), справка — в title/aria-label.
   {
     const head = w.eval(`(() => {
       const sec = { id: 1, name: 'Intro', timeSig: '4/4', squares: [{ id: 13, beats: 16 }] };
@@ -298,16 +298,19 @@ async function runLive() {
       const box = document.createElement('div');
       box.innerHTML = html;
       const head = box.querySelector('.tab-insert-heading');
+      const card = box.querySelector('.tab-insert');
       return {
+        hasHeading: !!head,
         hasCount: !!(head && head.querySelector('.tab-insert-count')),
-        text: head ? (head.textContent || '').trim() : '',
         label: box.querySelectorAll('.tab-insert-label').length,
+        title: card ? (card.getAttribute('title') || '') : '',
       };
     })()`);
-    assert.strictEqual(head.hasCount, true, 'счёт нот и длина в заголовке есть');
+    assert.strictEqual(head.hasHeading, false, 'заголовка «31 н. · 4 такта» в цифровой карточке нет (0.904)');
+    assert.strictEqual(head.hasCount, false, 'счётчика .tab-insert-count в цифровой карточке нет');
     assert.strictEqual(head.label, 0, 'разметки «TAB» в карточке нет');
-    assert(!/^TAB\b/.test(head.text), 'заголовок карточки не начинается с «TAB»: ' + head.text);
-    ok('Карточка таба в сетке: «TAB» убран, счёт нот и длина на месте');
+    assert(head.title.includes('Таб занимает'), 'справка о тактах и нотах осталась в title: ' + head.title);
+    ok('Карточка таба в сетке: без «TAB» и без «N н. · M такта», справка в title на месте');
   }
 
   const real = errors.filter((e) => !/alphaTab|worker|AudioContext/i.test(e));

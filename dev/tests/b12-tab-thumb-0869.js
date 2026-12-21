@@ -46,10 +46,10 @@ function extractFn(name) {
 // 1. Статические инварианты 0.871
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
-  assert(README.includes('`0.902`'), 'README header is 0.902');
-  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
+  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
+  assert(README.includes('`0.908`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.908**'), 'ROADMAP header is 0.906');
 
   // А: все такты в одной строке, картинка выбирается по площади.
   assert(

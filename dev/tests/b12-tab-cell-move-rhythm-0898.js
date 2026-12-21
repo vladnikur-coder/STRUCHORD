@@ -50,11 +50,11 @@ const between = (from, to) => {
 // 1. Статика: перестановка в ряду идёт через снимок/перевес окон
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
-  assert(README.includes('`0.902`'), 'README header is 0.902');
-  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
-  assert(CHANGELOG.includes('## 0.902'), 'CHANGELOG has 0.902 entry');
+  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
+  assert(README.includes('`0.908`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.908**'), 'ROADMAP header is 0.906');
+  assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.907 entry');
 
   const branch = between("      if (st.kind === 'cell' && sameSq) {", '      } else {');
   const iSnap = branch.indexOf('const reorderSnap = rhythmWindowSnapshot(srcSec, destSq);');
@@ -285,7 +285,7 @@ async function runLive() {
       return { before, after, events: sq.events.map(e => (e.isTab ? 'TAB' : e.chord) + ':' + e.span),
         wide: wide.events.map(e => (e.isTab ? 'TAB' : e.chord) + ':' + e.span) };
     })()`);
-    assert.deepStrictEqual(Array.from(res.wide), ['TAB:2', 'D:2'], 'таб встал в чужой ряд');
+    assert.deepStrictEqual(Array.from(res.wide), ['TAB:2', 'D:4'], 'таб встал в чужой ряд, сосед D сохранил 4 доли');
     res.before.forEach((was, i) => {
       const now = res.after[i];
       assert.strictEqual(typeof now, 'string', `ячейка ${i} осталась в ряду`);

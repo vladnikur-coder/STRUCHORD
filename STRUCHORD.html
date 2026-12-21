@@ -5276,18 +5276,7 @@ body.is-resizing .tab-insert > .chord-ticks-step {
 .chord-wrapper--tab:hover .tab-insert--digits.tab-insert--cell {
   --tab-digit-halo: color-mix(in srgb, var(--color-accent) 8%, var(--color-background-secondary));
 }
-.tab-insert--digits .tab-insert-heading { align-items: flex-start; flex-wrap: wrap; gap: 0.125rem 0.375rem; }
-/* Подпись больше не режется троеточием: короткая форма «4 н. · 2 доли»
-   может лечь во вторую строку заголовка. */
-.tab-insert--digits .tab-insert-count {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  line-height: 1.15;
-  text-align: right;
-  margin-left: auto;
-}
-.tab-insert--digits.tab-insert--cell .tab-insert-count { font-size: 0.625rem; }
+/* 0.904: у цифровых карточек заголовка со счётом нот и тактов нет. */
 .tab-insert-body--digits {
   display: flex;
   align-items: stretch;
@@ -5441,9 +5430,12 @@ body.is-resizing .tab-insert > .chord-ticks-step {
    карточка только чуть проседает (видно, что нажатие принято), после
    удержания «берётся»: ярлык едет за курсором, а в секции открывается
    пустое место под бросок. Своего рисования здесь нет — только отклик. */
-.tab-insert:not(.tab-insert--cell) {
+.tab-insert,
+.tab-bar-slot,
+.chord-wrapper {
   user-select: none;
   -webkit-user-select: none;
+  -webkit-user-drag: none;
 }
 .tab-insert.is-drag-pressed {
   transform: scale(0.988);
@@ -5470,6 +5462,43 @@ body.is-resizing .tab-insert > .chord-ticks-step {
 .chord-wrapper.is-drag-source .chord-display,
 .chord-wrapper.is-drag-source .degree-hint {
   color: var(--color-text-secondary);
+}
+/* 0.905: отдельные такты многотактовой вставки — штатные :hover / .is-drag-pressed /
+   .is-drag-source, остальная карточка остаётся цельной и неизменной. */
+.tab-bar-slot {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 6px;
+  z-index: 3;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 120ms ease, box-shadow 120ms ease, opacity 120ms ease, transform 120ms ease;
+}
+.tab-bar-slot:hover {
+  background: rgba(var(--color-accent-rgb), 0.08);
+  box-shadow: inset 0 0 0 1px rgba(var(--color-accent-rgb), 0.42);
+}
+.tab-bar-slot.is-drag-pressed {
+  background: rgba(var(--color-accent-rgb), 0.10);
+  box-shadow: inset 0 0 0 1.5px var(--color-accent);
+  transform: scale(0.988);
+}
+.tab-bar-slot.is-drag-source {
+  z-index: 4;
+  background: color-mix(in srgb, var(--color-background-secondary) 72%, transparent);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--color-accent-rgb), 0.55);
+  pointer-events: none;
+}
+body.is-resizing .tab-bar-slot {
+  pointer-events: none;
+}
+body.is-resizing .tab-bar-slot:hover {
+  background: transparent;
+  box-shadow: none;
+}
+.tab-insert > .square-resize-handle {
+  z-index: 7;
 }
 /* Ряд-приёмник: рамка показывает, что бросок будет ВНУТРЬ ряда. */
 .square.is-drag-cell-target > .square-inner {
@@ -5502,6 +5531,27 @@ body.is-drag-moving .chord-wrapper { cursor: grabbing; }
    цель под курсором. */
 body.is-drag-moving .chord-wrapper:hover:not(.is-drag-cell-target) {
   background: var(--color-surface);
+}
+body.is-drag-moving .tab-bar-slot:not(.is-drag-source) {
+  pointer-events: none;
+}
+body.is-drag-moving .tab-bar-slot:not(.is-drag-source):hover {
+  background: transparent;
+  box-shadow: none;
+}
+body.is-drag-pending,
+body.is-drag-pending *,
+body.is-drag-moving * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-user-drag: none !important;
+}
+body.is-drag-moving .chord-buttons,
+body.is-drag-moving .resize-handle,
+body.is-drag-moving .square-resize-handle {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 /* Ряд «+ квадрат / Таб / копировать» выезжает при наведении и меняет высоту
    секции на 0.5rem-строку (~57 px). Пока тащим, он не выезжает нигде: иначе
@@ -5593,6 +5643,72 @@ body.is-drag-moving .square-actions-row {
 }
 /* Курсор вне допустимой цели — ярлык гаснет: бросок здесь ничего не сделает. */
 #dragChip.is-outside { opacity: 0.55; }
+body.is-drag-moving.is-drag-copy,
+body.is-drag-moving.is-drag-copy .tab-insert,
+body.is-drag-moving.is-drag-copy .chord-wrapper,
+body.is-drag-moving.is-drag-copy .tab-bar-slot {
+  cursor: copy !important;
+}
+body.is-drag-moving.is-drag-copy .is-drag-source {
+  opacity: 0.85;
+}
+#dragChip.is-copy {
+  border-color: #2f9e44;
+}
+#dragChip.is-copy.is-tab strong,
+#dragChip.is-copy .drag-chip-copy-tag {
+  color: #2f9e44;
+}
+#dragChip.is-multi {
+  gap: 0.3125rem;
+  padding: 0.5rem 0.6875rem 0.5625rem;
+}
+#dragChip.is-multi .drag-chip-multi-head {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+#dragChip.is-multi .drag-chip-copy-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.0625rem 0.375rem;
+  border-radius: var(--border-radius-pill);
+  background: rgba(47, 158, 68, 0.14);
+  color: #2f9e44;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+#dragChip.is-multi .drag-chip-multi-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
+#dragChip.is-multi .drag-chip-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-background-primary));
+  border: 0.0625rem solid rgba(var(--color-accent-rgb), 0.22);
+  color: var(--color-text-primary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+#dragChip.is-multi .drag-chip-pill--tab {
+  color: var(--color-accent);
+  font-size: 0.625rem;
+  letter-spacing: 0.04em;
+}
+#dragChip.is-multi .drag-chip-pill--more {
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-text-tertiary);
+  padding-inline: 0.125rem;
+}
 
 /* ===== Окно редактора таб-вставки (эталон палитры Guitar Pro 8) ===== */
 /* 0.874: высоты окна редактора. Стан ограничен и прокручивается сам,
@@ -5605,6 +5721,18 @@ body.is-drag-moving .square-actions-row {
   --tab-staff-min: clamp(13.75rem, 32vh, 34rem);
   --tab-status-slot: 2rem;
 }
+/* 0.903: на экранах от 800 px высоты стану отдаётся 42 % окна — 378 px на 900,
+   336 px на 800: панели уплотнены в 0.875–0.897, место есть. Ниже 800 px
+   (1366×680, планшет 768, ландшафт телефона) остаётся 32vh с минимумом 220 px. */
+@media (min-height: 800px) {
+  .tab-insert-editor { --tab-staff-min: clamp(13.75rem, 42vh, 34rem); }
+}
+/* 0.903: пока «Авто» перебирает масштабы (несколько перерисовок подряд), стан
+   скрыт — размер host при этом сохраняется, замеры идут. Класс ставит и
+   снимает tabAtFitSetVeil; защитный таймаут — 4 с. */
+.tab-at-host.is-autofit-pending > svg,
+.tab-at-host.is-autofit-pending .tab-at-cursor,
+.tab-at-host.is-autofit-pending .tab-at-cursor-dot { visibility: hidden; }
 .tab-insert-editor .strum-modal-content {
   width: min(71rem, 96vw);
   max-width: min(71rem, 96vw) !important;
@@ -7900,6 +8028,234 @@ html:not([data-theme='dark']) #circleSvg .wheel-secondary-function-label.is-whee
   box-shadow: inset 0 0 0 0.0625rem var(--color-accent), 0 0 1rem rgba(var(--color-accent-rgb), 0.24);
   transition: box-shadow 0.16s ease, background 0.16s ease;
 }
+.squares-list .square--first .chord-wrapper:first-child { border-top-left-radius: 1.0625rem; }
+.squares-list .square--first .chord-wrapper:last-child { border-top-right-radius: 1.0625rem; }
+.squares-list .square--last .chord-wrapper:first-child { border-bottom-left-radius: 1.0625rem; }
+.squares-list .square--last .chord-wrapper:last-child { border-bottom-right-radius: 1.0625rem; }
+.chord-wrapper--tab .chord-content,
+.chord-wrapper--tab .tab-insert--cell { border-radius: inherit; }
+
+#sectionsContainer .chord-wrapper.is-cell-multi-selected {
+  --sel-l: 1.75px;
+  --sel-r: 1.75px;
+  z-index: 2;
+  background-color: color-mix(in srgb, var(--color-surface) 88%, var(--color-accent) 12%);
+  background-image: var(--panel-sheen);
+  box-shadow:
+    inset 0 1.75px 0 0 var(--color-accent),
+    inset 0 -1.75px 0 0 var(--color-accent),
+    inset var(--sel-l) 0 0 0 var(--color-accent),
+    inset calc(-1 * var(--sel-r)) 0 0 0 var(--color-accent),
+    0 0 0 1px rgba(var(--color-accent-rgb), 0.14),
+    0 0.3125rem 0.95rem -0.2rem rgba(var(--color-accent-rgb), 0.28);
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+#sectionsContainer .chord-wrapper.is-cell-multi-selected:hover {
+  background-color: color-mix(in srgb, var(--color-surface) 83%, var(--color-accent) 17%);
+}
+html[data-theme='dark'] #sectionsContainer .chord-wrapper.is-cell-multi-selected {
+  background-color: color-mix(in srgb, var(--color-surface) 80%, var(--color-accent) 20%);
+  box-shadow:
+    inset 0 1.75px 0 0 var(--color-accent),
+    inset 0 -1.75px 0 0 var(--color-accent),
+    inset var(--sel-l) 0 0 0 var(--color-accent),
+    inset calc(-1 * var(--sel-r)) 0 0 0 var(--color-accent),
+    inset 0 0 0.75rem rgba(var(--color-accent-rgb), 0.16),
+    0 0.375rem 1.125rem -0.25rem rgba(var(--color-accent-rgb), 0.38);
+}
+html[data-theme='dark'] #sectionsContainer .chord-wrapper.is-cell-multi-selected:hover {
+  background-color: color-mix(in srgb, var(--color-surface) 74%, var(--color-accent) 26%);
+}
+#sectionsContainer .chord-wrapper.is-cell-multi-selected.is-cell-sel-join-left {
+  --sel-l: 0px;
+}
+#sectionsContainer .chord-wrapper.is-cell-multi-selected.is-cell-sel-join-right {
+  --sel-r: 0px;
+}
+#sectionsContainer .chord-wrapper.is-cell-multi-selected.is-cell-sel-anchor::before {
+  content: '';
+  position: absolute;
+  left: 0.5625rem;
+  top: 0.4375rem;
+  width: 0.3125rem;
+  height: 0.3125rem;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 2px rgba(var(--color-accent-rgb), 0.22);
+  pointer-events: none;
+  z-index: 4;
+}
+#sectionsContainer .chord-wrapper.is-cell-multi-selected.is-cell-sel-anchor .chord-display {
+  color: color-mix(in srgb, var(--color-text-primary) 58%, var(--color-accent) 42%);
+}
+#sectionsContainer .chord-wrapper--tab.is-cell-multi-selected .tab-insert {
+  background: color-mix(in srgb, var(--color-background-secondary) 86%, var(--color-accent) 14%);
+  --tab-digit-halo: color-mix(in srgb, var(--color-background-secondary) 86%, var(--color-accent) 14%);
+  box-shadow:
+    inset 0 1.75px 0 0 var(--color-accent),
+    inset 0 -1.75px 0 0 var(--color-accent),
+    inset var(--sel-l, 1.75px) 0 0 0 var(--color-accent),
+    inset calc(-1 * var(--sel-r, 1.75px)) 0 0 0 var(--color-accent);
+}
+html[data-theme='dark'] #sectionsContainer .chord-wrapper--tab.is-cell-multi-selected .tab-insert {
+  background: color-mix(in srgb, var(--color-background-secondary) 78%, var(--color-accent) 22%);
+  --tab-digit-halo: color-mix(in srgb, var(--color-background-secondary) 78%, var(--color-accent) 22%);
+  box-shadow:
+    inset 0 1.75px 0 0 var(--color-accent),
+    inset 0 -1.75px 0 0 var(--color-accent),
+    inset var(--sel-l, 1.75px) 0 0 0 var(--color-accent),
+    inset calc(-1 * var(--sel-r, 1.75px)) 0 0 0 var(--color-accent),
+    inset 0 0 0.75rem rgba(var(--color-accent-rgb), 0.16);
+}
+body:has(.cell-sel-bar.is-open) .toast {
+  bottom: 4.875rem;
+}
+
+/* B-33: компактная стеклянная панель групповых операций с выделением */
+.cell-sel-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%) translateY(0.75rem) scale(0.98);
+  z-index: 1050;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.375rem 0.5rem 0.375rem 0.75rem;
+  border-radius: var(--border-radius-pill);
+  border: 0.0625rem solid rgba(var(--color-accent-rgb), 0.28);
+  background: color-mix(in srgb, var(--color-background-primary) 88%, transparent);
+  background-image: var(--panel-sheen);
+  backdrop-filter: blur(0.875rem) saturate(1.25);
+  -webkit-backdrop-filter: blur(0.875rem) saturate(1.25);
+  box-shadow: var(--shadow-container), 0 0.5rem 1.5rem -0.5rem rgba(var(--color-accent-rgb), 0.22);
+  color: var(--color-text-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-theme='dark'] .cell-sel-bar {
+  background: color-mix(in srgb, var(--color-background-secondary) 86%, transparent);
+  border-color: rgba(var(--color-accent-rgb), 0.38);
+}
+.cell-sel-bar.is-open {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+  pointer-events: auto;
+}
+body.is-drag-moving .cell-sel-bar,
+body:has(.tab-insert-editor.open, .strum-modal-overlay.open, #chordWheelModal.open) .cell-sel-bar {
+  opacity: 0;
+  transform: translateX(-50%) translateY(0.625rem) scale(0.98);
+  pointer-events: none;
+}
+.cell-sel-bar-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  padding-right: 0.25rem;
+  min-width: 0;
+}
+.cell-sel-bar-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 0.1875rem rgba(var(--color-accent-rgb), 0.18);
+  flex: none;
+}
+.cell-sel-bar-count {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.cell-sel-bar-preview {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 11rem;
+}
+.cell-sel-bar-sep {
+  width: 0.0625rem;
+  height: 1.125rem;
+  background: var(--color-border-medium);
+  margin: 0 0.125rem;
+  flex: none;
+}
+.cell-sel-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.cell-sel-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  height: 1.875rem;
+  padding: 0 0.625rem;
+  border: 0.0625rem solid transparent;
+  border-radius: var(--border-radius-pill);
+  background: color-mix(in srgb, var(--color-surface) 70%, transparent);
+  color: var(--color-text-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+.cell-sel-bar-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+  border-color: rgba(var(--color-accent-rgb), 0.28);
+  color: var(--color-accent);
+}
+.cell-sel-bar-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.cell-sel-bar-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.cell-sel-bar-btn--danger:hover:not(:disabled) {
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+}
+.cell-sel-bar-kbd {
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+  opacity: 0.9;
+}
+.cell-sel-bar-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-left: 0.0625rem;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.cell-sel-bar-close:hover {
+  background: var(--color-tint);
+  color: var(--color-text-primary);
+}
+@media (max-width: 720px) {
+  .cell-sel-bar-preview,
+  .cell-sel-bar-kbd { display: none; }
+  .cell-sel-bar { padding: 0.3125rem 0.375rem 0.3125rem 0.625rem; gap: 0.25rem; }
+  .cell-sel-bar-btn { padding: 0 0.5rem; font-size: 0.6875rem; }
+}
 .chord-wrapper.wheel-preview .chord-display {
   color: var(--color-accent);
   transition: color 0.14s ease, opacity 0.14s ease;
@@ -9189,6 +9545,14 @@ html:not([data-theme='dark']) #btnPlay.active:hover {
 .chord-wrapper.is-buttons-armed .chord-buttons {
   opacity: 1;
   pointer-events: auto;
+}
+.chord-wrapper--tab .chord-buttons {
+  top: 0.25rem;
+  right: 0.25rem;
+  padding: 0.0625rem 0.125rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--color-background-secondary) 85%, transparent);
+  backdrop-filter: blur(4px);
 }
 .chord-btn {
   background: var(--color-scrim);
@@ -16627,7 +16991,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.902</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.908</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -22792,6 +23156,37 @@ let activeSectionKey = null;
     trackChord: trackChord, ghostChord: ghostChord, isDefault: isDefaultState,
     keyRange: keyRange, sizes: function () { return B39_KEYBOARD_SIZES.slice(); },
     ranges: function () { return b39Clone(B39_KEY_RANGES); },
+    snapshotCellData: function (key) {
+      var out = {};
+      state.tracks.forEach(function (t) {
+        var row = null;
+        CELL_MAP_FIELDS.forEach(function (field) {
+          var map = t[field];
+          if (b39IsObj(map) && Object.prototype.hasOwnProperty.call(map, key)) {
+            if (!row) row = {};
+            row[field] = b39Clone(map[key]);
+          }
+        });
+        if (row) out[t.id] = row;
+      });
+      return out;
+    },
+    restoreCellData: function (entries) {
+      if (!Array.isArray(entries)) return;
+      entries.forEach(function (entry) {
+        if (!entry || !entry.key || !entry.data) return;
+        state.tracks.forEach(function (t) {
+          var row = entry.data[t.id];
+          if (!row) return;
+          CELL_MAP_FIELDS.forEach(function (field) {
+            if (Object.prototype.hasOwnProperty.call(row, field)) {
+              if (!b39IsObj(t[field])) t[field] = {};
+              t[field][entry.key] = b39Clone(row[field]);
+            }
+          });
+        });
+      });
+    },
     cellKey: cellKey, eachCell: function (cb) { eachCell(null, cb); }, snapshotCellIdentities:snapshotCellIdentities, reconcileCellIdentities:reconcileCellIdentities, swapCellMaps:swapCellMaps, cloneCellMaps:cloneCellMaps, cloneSectionPatterns:cloneSectionPatterns, purgeSectionPatterns:purgeSectionPatterns, cloneSectionManaged:cloneSectionManaged, sectionMetadataCompatible:sectionMetadataCompatible, remapSectionMetadata:remapSectionMetadata,
     // мутации
     setActive: setActive, setInstrument: setInstrument, setVolume: setVolume, tuning:tuning, activeTuning:function(){return tuning(state.activeTrackId);}, setTuning:setTuning,
@@ -22841,7 +23236,7 @@ const songStore = (function () {
     // состояние.
     const outermost = dispatchDepth === 0;
     const atomicHistory = outermost && opts && opts.history === 'atomic';
-    const trackStructural = outermost && /^(drag\/move|cell\/(add|remove)|square\/remove|section\/(split|remove))$/.test(String(label)) && window.StruChordTracks;
+    const trackStructural = outermost && /^(drag\/move|cell\/(add|remove)|cells\/(delete|paste)|square\/remove|section\/(split|remove))$/.test(String(label)) && window.StruChordTracks;
     const trackCellsBefore = trackStructural ? trackStructural.snapshotCellIdentities() : null;
     if (atomicHistory && window.captureHistorySnapshot) window.captureHistorySnapshot();
     dispatchDepth++;
@@ -22851,7 +23246,8 @@ const songStore = (function () {
     } finally {
       dispatchDepth--;
     }
-    if (trackStructural) trackStructural.reconcileCellIdentities(trackCellsBefore);
+    if (trackStructural) trackStructural.reconcileCellIdentities(trackCellsBefore, opts && opts.trackAliases);
+    if (opts && typeof opts.afterTrackReconcile === 'function') opts.afterTrackReconcile();
     // Объект команды передаётся каждому подписчику: рендеру нужно
     // видеть quiet, истории и логу хватает метки.
     const command = { label: String(label), quiet: !!(opts && opts.quiet) };
@@ -26919,9 +27315,26 @@ const TAB_DIGITS_LENTA_GAP_MIN = 15.5;
 // TAB_DIGITS_STEP_MIN и не меньше ширины самой широкой цифры пары + 4 px:
 // двузначный «12» шире «1», и по одному левому соседу зазор считать нельзя.
 const TAB_DIGITS_BLOCK_INK_EXTRA = 4;
-// Подписи счёта не ближе этого друг к другу: приглушённый номер доли не
-// ставится, если он налезает на номер соседней ноты (решение владельца).
-const TAB_DIGITS_LABEL_MIN_GAP = 14;
+// 0.894: подписи счёта не ближе 14 px друг к другу — приглушённый номер доли
+// не ставился, если он налезал на номер соседней ноты. 0.903 (решение
+// владельца): номера долей не скрываются никогда; конфликт с «и/та» под нотой
+// решают сдвиг подписи и её кегль — см. tabDigitsRulerPlace.
+// 0.903: подложки цифр на одной линии струны с щелью меньше этого
+// объединяются в одну плашку — иначе между цифрами остаётся «точка» обрывка.
+const TAB_DIGITS_HALO_MIN_GAP = 6;
+// 0.903: первая и последняя позиция блока — не ближе ½ ширины цифры + этот
+// воздух к краю стана (рамка блока и точки репризы «|:»/»:|»).
+const TAB_DIGITS_BLOCK_EDGE_AIR = 4;
+// 0.903: «и/та» под нотой сдвигается от номера доли не больше чем на столько
+// и не больше половины расстояния до ближайшей соседней ноты.
+const TAB_DIGITS_LABEL_SHIFT_MAX = 8;
+// 0.903: если сдвига не хватило — кегль ТОЛЬКО этой подписи, не ниже этого.
+const TAB_DIGITS_LABEL_FONT_MIN = 9;
+// Зазор между чернилами соседних подписей линейки (номер доли ↔ «и/та»), при
+// котором они не считаются пересекающимися: 3 px — «та 3» читаются раздельно.
+const TAB_DIGITS_LABEL_CLEAR = 3;
+// Ширина знака линейки счёта (моноширинный шрифт): оценка чернил без браузера.
+const TAB_DIGITS_LABEL_ADVANCE = 0.62;
 // Засечка доли в линейке счёта блока — как в линейке Ленты, но своя высота:
 // полоса линейки у блока ниже (0.25 высоты стана), и засечка не должна
 // дотягиваться до подписей.
@@ -26989,6 +27402,14 @@ function tabDigitsFontFor(height) {
 //     ряда не хватило — интервалы сжимаются пропорционально, но НЕ ниже
 //     minGap: цифры не налезают даже на самой узкой ручной ширине.
 //
+// 0.903 (решение владельца): края блока. Первая и последняя позиция (и аккорд
+// из двух цифр) не прилипают к рамке и точкам репризы: центр не ближе
+// половины ширины цифры + TAB_DIGITS_BLOCK_EDGE_AIR от края стана. Поля
+// растут от обычного padX только наружу, а ось времени (идеальные x, засечки,
+// номера долей, тактовые черты) считается от НИХ же — пропорции между нотами
+// не меняются. Возвращаются padLeft/padRight, чтобы раскладка считала ось
+// времени теми же полями.
+//
 // Функция чистая: только числа (доли и ширины цифр). Поэтому её и проверяет
 // тест — jsdom не считает раскладку.
 // opts: { starts: number[], halfW: number[], beats, padX, width }
@@ -26999,8 +27420,10 @@ function tabDigitsBlockPlace(opts) {
   const padX = Math.max(0, Number(o.padX) || 0);
   const spanBeats = Math.max(1e-6, Number(o.beats) || 0);
   const n = starts.length;
-  if (!n) return { xs: [], gaps: [], needWidth: 0, compressed: false };
+  if (!n) return { xs: [], gaps: [], needWidth: 0, compressed: false, padLeft: padX, padRight: padX };
   const half = (i) => Math.max(0, Number(halfW[i]) || 0);
+  const padLeft = Math.max(padX, half(0) + TAB_DIGITS_BLOCK_EDGE_AIR);
+  const padRight = Math.max(padX, half(n - 1) + TAB_DIGITS_BLOCK_EDGE_AIR);
   // Зазор между позициями i и i+1 — по САМОЙ ШИРОКОЙ цифре пары.
   const gapAt = (i) => Math.max(
     TAB_DIGITS_STEP_MIN,
@@ -27008,15 +27431,15 @@ function tabDigitsBlockPlace(opts) {
   );
   // Позиции по времени с проходом слева направо: x_i = max(идеальный, x_{i-1} + minGap).
   const chain = (width) => {
-    const inner = Math.max(1, width - padX * 2);
+    const inner = Math.max(1, width - padLeft - padRight);
     const xs = [];
     for (let i = 0; i < n; i += 1) {
-      const ideal = padX + (Math.max(0, Number(starts[i]) || 0) / spanBeats) * inner;
+      const ideal = padLeft + (Math.max(0, Number(starts[i]) || 0) / spanBeats) * inner;
       // Первая цифра целиком внутри: её чернила не должны лезть за поле.
-      const lo = i === 0 ? Math.max(padX, half(0) + 1) : xs[i - 1] + gapAt(i - 1);
+      const lo = i === 0 ? padLeft : xs[i - 1] + gapAt(i - 1);
       xs.push(Math.max(ideal, lo));
     }
-    const hi = width - Math.max(padX, half(n - 1) + 1);
+    const hi = width - padRight;
     return { xs, hi };
   };
   const fits = (width) => {
@@ -27024,11 +27447,11 @@ function tabDigitsBlockPlace(opts) {
     return c.xs[n - 1] <= c.hi + 1e-6;
   };
   // needWidth — минимальная ширина, при которой цепочка влезает без сжатия.
-  // Нижняя граница — плотная упаковка всех minGap; выше она монотонна
-  // (время растёт медленнее ширины), поэтому годится бисекция.
+  // Нижняя граница — оба поля плюс плотная упаковка всех minGap; выше она
+  // монотонна (время растёт медленнее ширины), поэтому годится бисекция.
   let gapsSum = 0;
   for (let i = 0; i < n - 1; i += 1) gapsSum += gapAt(i);
-  const wLo = padX * 2 + gapsSum + half(0) + half(n - 1) + 2;
+  const wLo = padLeft + padRight + gapsSum + 0.01;
   const wHi = Math.max(wLo * 2, wLo + 1024);
   let needWidth = wHi;
   if (fits(wLo)) {
@@ -27070,7 +27493,121 @@ function tabDigitsBlockPlace(opts) {
     xs = next;
     gaps = gapsOf(xs);
   }
-  return { xs, gaps, needWidth: Math.round(needWidth * 10) / 10, compressed };
+  // 0.903: needWidth округляется ВВЕРХ до целого пикселя — раскладка сама
+  // округляет ширину блока до целого (Math.round), а на ровно needWidth цепочка
+  // обязана влезать без сжатия (округление до 0,1 вниз оставляло долг в сотые).
+  return { xs, gaps, needWidth: Math.ceil(needWidth - 1e-9), compressed, padLeft, padRight };
+}
+
+// 0.903: подложки цифр (плашки под цифрами, закрывающие линию струны) с учётом
+// объединения: на одной линии струны плашки с щелью меньше TAB_DIGITS_HALO_MIN_GAP
+// сливаются в одну, иначе между двумя цифрами остаётся «точка» обрывка струна
+// (владелец: пары «1·3» и «0·1» в «Дожди-Пистолеты»). Правило общее для блока
+// и ячейки ряда; Лента не тронута — у неё подложка по чернилам цифры (0.883).
+// Чистая функция от раскладки: возвращаются прямоугольники {x0, x1, y, h}.
+function tabDigitsHaloRects(L) {
+  if (!L) return [];
+  const isLenta = L.layout === 'lenta';
+  const rects = [];
+  L.positions.forEach((p) => {
+    p.digits.forEach((d) => {
+      const size = Math.min(L.haloH, d.font * 1.12);
+      const hw = isLenta ? Math.max(6, (d.w || L.haloW) + 2) : L.haloW;
+      rects.push({ x0: p.x - hw / 2, x1: p.x + hw / 2, y: d.y, h: size, merged: 0 });
+    });
+  });
+  if (isLenta) return rects;
+  const byLine = new Map();
+  rects.forEach((r) => {
+    const key = r.y.toFixed(3);
+    if (!byLine.has(key)) byLine.set(key, []);
+    byLine.get(key).push(r);
+  });
+  const out = [];
+  byLine.forEach((list) => {
+    list.sort((a, b) => a.x0 - b.x0 || a.x1 - b.x1);
+    let cur = null;
+    list.forEach((r) => {
+      if (cur && r.x0 - cur.x1 < TAB_DIGITS_HALO_MIN_GAP) {
+        cur.x1 = Math.max(cur.x1, r.x1);
+        cur.h = Math.max(cur.h, r.h);
+        cur.merged += 1;
+      } else {
+        if (cur) out.push(cur);
+        cur = { ...r };
+      }
+    });
+    if (cur) out.push(cur);
+  });
+  return out;
+}
+
+// 0.903: линейка счёта блока — номера долей всегда, строго по времени и в
+// полном кегле (решение владельца; в Ленте номера тоже стоят по времени).
+// Конфликт номера доли с «и/та» под нотой решает ПОДПИСЬ:
+//   1) сдвиг от номера доли — не больше TAB_DIGITS_LABEL_SHIFT_MAX и не больше
+//      половины расстояния до ближайшей соседней ноты (подпись остаётся ближе
+//      к своей ноте, чем к соседней);
+//   2) если и после сдвига чернила пересекаются — кегль только этой подписи,
+//      не ниже TAB_DIGITS_LABEL_FONT_MIN;
+//   3) ничего не скрывается: ни номера долей, ни подписи нот.
+// Номера долей друг с другом (очень длинная вставка в узком блоке: 8 тактов
+// на 909 px — 27,8 px на долю) — тоже без скрытия: сжимается кегль пары
+// (и «свободного» номера, и номера под нотой) до того же минимума.
+// Чистая функция: ширина чернил — оценка «число знаков × advance × кегль»
+// (шрифт линейки моноширинный), поэтому проверяется без браузера.
+// Вход: { marks: [{x, text}], notes: [{x, noteX, text, beat, font, room}],
+//        beatFont, countFont }. Выход: { marks: [{x, text, font}],
+//        notes: [{x, noteX, text, beat, font, shift}] }.
+function tabDigitsRulerPlace(opts) {
+  const o = opts || {};
+  const beatFont = Number(o.beatFont) || 13;
+  const countFont = Number(o.countFont) || 12;
+  const marks = (o.marks || []).map((m) => ({ x: Number(m.x), text: String(m.text), font: Number(m.font) || beatFont }));
+  const notes = (o.notes || []).map((l) => ({
+    x: Number(l.x), noteX: Number(l.noteX == null ? l.x : l.noteX), text: String(l.text),
+    beat: !!l.beat, font: Number(l.font) || (l.beat ? beatFont : countFont), shift: 0,
+    room: Number.isFinite(Number(l.room)) && Number(l.room) > 0 ? Number(l.room) : Infinity,
+  }));
+  const half = (text, font) => (String(text || '').length * TAB_DIGITS_LABEL_ADVANCE * font) / 2;
+  const hit = (a, b) => Math.abs(a.x - b.x) < half(a.text, a.font) + half(b.text, b.font) + TAB_DIGITS_LABEL_CLEAR;
+  // Номера долей друг с другом: и «свободные» номера (marks), и номера под
+  // нотами (они не сдвигаются — стоят под своей нотой). Пара сжимает кегль.
+  const sorted = marks.concat(notes.filter((l) => l.beat)).sort((a, b) => a.x - b.x);
+  for (let i = 1; i < sorted.length; i += 1) {
+    const a = sorted[i - 1];
+    const b = sorted[i];
+    const d = b.x - a.x;
+    const need = half(a.text, a.font) + half(b.text, b.font) + TAB_DIGITS_LABEL_CLEAR;
+    if (d >= need) continue;
+    const k = Math.max(0, d - TAB_DIGITS_LABEL_CLEAR) / Math.max(1e-6, need - TAB_DIGITS_LABEL_CLEAR);
+    a.font = Math.max(TAB_DIGITS_LABEL_FONT_MIN, Math.min(a.font, a.font * k));
+    b.font = Math.max(TAB_DIGITS_LABEL_FONT_MIN, Math.min(b.font, b.font * k));
+  }
+  notes.forEach((l) => {
+    if (l.beat) return; // номер доли под своей нотой — не сдвигаем и не уменьшаем
+    let conflicts = marks.filter((m) => hit(m, l));
+    if (!conflicts.length) return;
+    const nearest = conflicts.reduce((best, m) => (Math.abs(m.x - l.x) < Math.abs(best.x - l.x) ? m : best), conflicts[0]);
+    const dir = l.x >= nearest.x ? 1 : -1;
+    let need = 0;
+    conflicts.forEach((m) => {
+      need = Math.max(need, half(m.text, m.font) + half(l.text, l.font) + TAB_DIGITS_LABEL_CLEAR - Math.abs(m.x - l.x));
+    });
+    const shift = Math.max(0, Math.min(TAB_DIGITS_LABEL_SHIFT_MAX, l.room / 2, need));
+    l.x += dir * shift;
+    l.shift = dir * shift;
+    conflicts = marks.filter((m) => hit(m, l));
+    if (!conflicts.length) return;
+    let font = l.font;
+    conflicts.forEach((m) => {
+      const d = Math.abs(m.x - l.x);
+      const roomHalf = d - TAB_DIGITS_LABEL_CLEAR - half(m.text, m.font);
+      font = Math.min(font, roomHalf / Math.max(1e-6, String(l.text).length * TAB_DIGITS_LABEL_ADVANCE));
+    });
+    l.font = Math.max(TAB_DIGITS_LABEL_FONT_MIN, font);
+  });
+  return { marks, notes };
 }
 
 // Чистая раскладка стана: ноты → нотовые позиции, позиции → координаты.
@@ -27202,6 +27739,10 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
   // Кегль стана уже посчитан, поэтому ширины цифр берём от него: «12» вдвое
   // шире «1», и минимальный зазор считается по паре позиций.
   let blockPlace = null;
+  // 0.903: поля оси времени. У блока их считает tabDigitsBlockPlace (от ширины
+  // крайних цифр), у клетки и Ленты — прежние padX.
+  let padLeft = padX;
+  let padRight = padX;
   if (!isLenta && !isCell) {
     const inkHalf = groups.map((g) => {
       let widest = 1;
@@ -27217,7 +27758,12 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
       padX,
       width,
     });
+    padLeft = blockPlace.padLeft;
+    padRight = blockPlace.padRight;
   }
+  // 0.903: ось времени (идеальные x, засечки, номера долей, тактовые черты) —
+  // между padLeft и padRight; пропорции между нотами от поля не зависят.
+  const boxWTime = Math.max(1, width - padLeft - padRight);
   const roomFor = (index) => {
     if (blockPlace) {
       // В блоке место — это расстояние до ближайшего соседа по времени.
@@ -27334,7 +27880,7 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
   const labelStep = blockPlace
     ? (rooms.length ? Math.min(step, Math.min(...rooms)) : step)
     : step;
-  const labels = isLenta ? [] : positions
+  let labels = isLenta ? [] : positions
     .filter((p) => p.label && (p.labelBeat || labelStep >= labelRoom))
     .map((p) => ({ x: p.x, text: p.label, beat: p.labelBeat }));
 
@@ -27369,7 +27915,8 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     });
     if (blockPlace) {
       const xsB = blockPlace.xs;
-      const xTime = padX + (b / spanBeats) * boxW;
+      // 0.903: та же ось времени, что у нот, — от padLeft через boxWTime.
+      const xTime = padLeft + (b / spanBeats) * boxWTime;
       // Окно — между серединами соседних нот: дальше середины черта не уходит.
       const midPrev = prev >= 0 ? (xsB[prev] + xTime) / 2 : xTime;
       const midNext = next >= 0 ? (xTime + xsB[next]) / 2 : xTime;
@@ -27402,6 +27949,12 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
   //   • приглушённый номер доли там, где нот нет, — если он не налезает на
   //     соседнюю подпись (центры не ближе TAB_DIGITS_LABEL_MIN_GAP).
   // Ячейка ряда и Лента не меняются: у них своя линейка.
+  // 0.903 (решение владельца): номер доли без ноты ставится ВСЕГДА — строго по
+  // времени и полноразмерным кеглем (раньше он пропадал, если стоял ближе
+  // 14 px к подписи ноты: в «Дожди-Пистолеты» такт 1 читался «1 и 2 и та и 4»
+  // без «3»). Конфликт с «и/та» под нотой разводит tabDigitsRulerPlace:
+  // сдвиг подписи ≤ 8 px и ≤ половины расстояния до соседней ноты, затем кегль
+  // только подписи (≥ 9 px); ничего не скрывается.
   const beatTicks = [];
   const ghostLabels = [];
   if (blockPlace) {
@@ -27410,25 +27963,50 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     const tickTop = rulerTop + 1;
     for (let b = 0; b <= beatsTotal; b += 1) {
       beatTicks.push({
-        x: clampNumberValue(padX + (b / spanBeats) * boxW, 0.75, width - 0.75),
+        x: clampNumberValue(padLeft + (b / spanBeats) * boxWTime, 0.75, width - 0.75),
         top: tickTop,
         h: (b + barOffsetInt) % perBar === 0 ? TAB_DIGITS_TICK_H * 1.5 : TAB_DIGITS_TICK_H,
         bar: (b + barOffsetInt) % perBar === 0,
       });
     }
-    const taken = labels.map((l) => l.x);
+    const marks = [];
     for (let b = 0; b < beatsTotal; b += 1) {
       if (positions.some((p) => Math.abs((Number(p.start) || 0) - b) < 1e-6)) continue;
-      const x = padX + (b / spanBeats) * boxW;
+      const x = padLeft + (b / spanBeats) * boxWTime;
       if (!(x > 1 && x < width - 1)) continue;
-      if (taken.some((tx) => Math.abs(tx - x) < TAB_DIGITS_LABEL_MIN_GAP)) continue;
       const text = typeof countLabelFor === 'function'
         ? countLabelFor(b + beatOffset, 0, stepsPerBeat, perBar)
         : '';
       if (!text) continue;
-      taken.push(x);
-      ghostLabels.push({ x, text });
+      marks.push({ x, text, font: beatFont });
     }
+    // Подписи нот (index — номер позиции, чтобы вернуть результат на место).
+    const noteInputs = positions.map((p, i) => ({
+      index: i, x: p.x, noteX: p.x, text: p.label, beat: p.labelBeat,
+      font: p.labelBeat ? beatFont : countFont, room: rooms[i],
+    })).filter((l) => l.text);
+    const settled = tabDigitsRulerPlace({
+      marks,
+      notes: noteInputs.map(({ index, ...rest }) => rest),
+      beatFont,
+      countFont,
+    });
+    ghostLabels.push(...settled.marks);
+    noteInputs.forEach((src, k) => {
+      const l = settled.notes[k];
+      if (!l) return;
+      const p = positions[src.index];
+      p.labelX = l.x;
+      p.labelFont = l.font;
+    });
+    labels = positions
+      .filter((p) => p.label && (p.labelBeat || labelStep >= labelRoom))
+      .map((p) => ({
+        x: p.labelX == null ? p.x : p.labelX,
+        text: p.label,
+        beat: p.labelBeat,
+        font: p.labelFont || (p.labelBeat ? beatFont : countFont),
+      }));
   }
 
   const widest = positions.reduce((max, p) => Math.max(max, p.digits.reduce((m, d) => Math.max(m, d.label.length), 0)), 1);
@@ -27471,6 +28049,9 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     width,
     height,
     padX,
+    // 0.903: поля оси времени (у блока — от ширины крайних цифр, иначе = padX).
+    padLeft,
+    padRight,
     padY,
     step,
     firstX,
@@ -27534,13 +28115,11 @@ function tabDigitsSvgMarkup(layout) {
   const isLentaSvg = L.layout === 'lenta';
   // Подложки — отдельным слоем ниже всех цифр: подложка соседней струны не
   // может подъесть цифру аккорда.
-  L.positions.forEach((p) => {
-    p.digits.forEach((d) => {
-      const size = Math.min(L.haloH, d.font * 1.12);
-      const hw = isLentaSvg ? Math.max(6, (d.w || L.haloW) + 2) : L.haloW;
-      const hx = p.x - hw / 2;
-      parts.push(`<rect class="tab-digits-halo" x="${tabDigitsNum(hx)}" y="${tabDigitsNum(d.y - size / 2)}" width="${tabDigitsNum(hw)}" height="${tabDigitsNum(size)}" rx="${tabDigitsNum(L.haloRx)}"></rect>`);
-    });
+  // 0.903: подложки — через tabDigitsHaloRects: на одной линии струны плашки
+  // с щелью < 6 px слиты в одну, чтобы между близкими цифрами («1·3», «0·1»)
+  // не оставалось точки-обрывка струны. Лента — прежние плашки по чернилам.
+  tabDigitsHaloRects(L).forEach((r) => {
+    parts.push(`<rect class="tab-digits-halo" x="${tabDigitsNum(r.x0)}" y="${tabDigitsNum(r.y - r.h / 2)}" width="${tabDigitsNum(r.x1 - r.x0)}" height="${tabDigitsNum(r.h)}" rx="${tabDigitsNum(L.haloRx)}"></rect>`);
   });
   // Пауза — короткая приглушённая чёрточка на средней линии, без палочек.
   const middleY = L.staffTop + ((L.strings - 1) / 2) * L.lineGap;
@@ -27557,13 +28136,18 @@ function tabDigitsSvgMarkup(layout) {
   // Линейка счёта: под каждой нотой её место в доле, начало доли крупнее.
   L.positions.forEach((p) => {
     if (!p.label) return;
-    const size = p.labelBeat ? L.beatFont : L.countFont;
-    parts.push(`<text class="tab-digits-count${p.labelBeat ? ' is-beat' : ''}" x="${tabDigitsNum(p.x)}" y="${tabDigitsNum(L.rulerBaseline)}" font-size="${tabDigitsNum(size)}" text-anchor="middle">${p.label}</text>`);
+    // 0.903: после разводки подпись может быть сдвинута (labelX) и уменьшена
+    // (labelFont) — см. tabDigitsRulerPlace; по умолчанию — как раньше.
+    const size = p.labelFont || (p.labelBeat ? L.beatFont : L.countFont);
+    const lx = p.labelX == null ? p.x : p.labelX;
+    parts.push(`<text class="tab-digits-count${p.labelBeat ? ' is-beat' : ''}" x="${tabDigitsNum(lx)}" y="${tabDigitsNum(L.rulerBaseline)}" font-size="${tabDigitsNum(size)}" text-anchor="middle">${p.label}</text>`);
   });
   // 0.894: номера долей там, где нот нет, — приглушённые и мельче номера
   // под нотой, чтобы счёт под нотой оставался главным.
+  // 0.903 (решение владельца): кегль — полный, как у номера под нотой (13 px);
+  // приглушённым остаётся только цвет.
   (L.ghostLabels || []).forEach((g) => {
-    parts.push(`<text class="tab-digits-count is-dim" x="${tabDigitsNum(g.x)}" y="${tabDigitsNum(L.rulerBaseline)}" font-size="${tabDigitsNum(L.countFont)}" text-anchor="middle">${g.text}</text>`);
+    parts.push(`<text class="tab-digits-count is-dim" x="${tabDigitsNum(g.x)}" y="${tabDigitsNum(L.rulerBaseline)}" font-size="${tabDigitsNum(g.font || L.beatFont)}" text-anchor="middle">${g.text}</text>`);
   });
   return `<svg class="tab-digits-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">${parts.join('')}</svg>`;
 }
@@ -27691,6 +28275,7 @@ function tabDigitsPaint(root) {
     const svg = tabDigitsSvgMarkup(layout);
     if (!svg) return;
     body.innerHTML = svg;
+    tabSyncBlockBarSlots(card, layout);
     // Стан в Ленте кладём на клетку абсолютно и в её же пикселях: тогда
     // масштаб ровно 1, без центрирования и без «полей» карточки, даже если
     // раскладка дала телу другой бокс.
@@ -27864,7 +28449,6 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   const digitsSvg = digits ? tabDigitsSvgMarkup(digits) : '';
   const digitsCount = digits ? digits.positions.length : 0;
   const spanText = tabDigitsSpanText(beats, beatsPerBar, beatOffset, isCell);
-  const shortText = count ? `${count} н. · ${lenLabel}` : 'нет нот';
   // 0.692: таб в клетке рисует alphaTab — тот же движок, что и в редакторе.
   // Своих линий, цифр и чёрточек больше нет: клетка просит картинку у alphaTab.
   const outFret = notes.some(n => !n.pause && !n.dead && (n.fret < 0 || n.fret > 24));
@@ -27887,8 +28471,16 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
     ? `<div class="square-resize-handle" data-sec="${sec.id}" data-square="${sq.id}"></div>`
     : '';
   const openCall = isCell
-    ? `openTabInsertEditor(${sec.id},${sq.id},{ei:${ei}})`
-    : `openTabInsertEditor(${sec.id},${sq.id})`;
+    ? `handleInlineTabCellClick(${sec.id},${sq.id},${ei},event)`
+    : `tabOpenBlockAtClick(${sec.id},${sq.id},event)`;
+  const blockBars = (!isCell && canEdit && !inTimeline) ? tabBlockBars(beats, beatsPerBar) : [];
+  const blockBarSlotsHtml = blockBars.length > 1
+    ? blockBars.map((b) => {
+        const leftPct = (b.start / Math.max(1 / 16, beats)) * 100;
+        const widthPct = (b.beats / Math.max(1 / 16, beats)) * 100;
+        return `<div class="tab-bar-slot" data-bar-index="${b.barIndex}" data-bar-start="${b.start}" data-bar-end="${b.end}" data-bar-beats="${b.beats}" style="left:${leftPct.toFixed(4)}%;width:${widthPct.toFixed(4)}%;" aria-hidden="true"></div>`;
+      }).join('')
+    : '';
   const foreignNote = foreignInsert ? ' · ' + (domain.instrument === 'ukulele' ? 'укулеле' : 'гитара') + ': другая дорожка' : '';
   // 0.877: tooltip и aria-label говорят, какие доли занимает вставка
   // («Таб занимает доли 1–2»), а не только сколько в ней нот.
@@ -27905,16 +28497,16 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
       : '<span class="tab-insert-empty">Нет нот</span>');
   // Состав нот остаётся в data-tab-thumb у обеих карточек: по нему меряют
   // переносы и тесты. Рисует ли alphaTab — решает класс карточки.
-  // 0.878: в ячейке заголовок «TAB / 4 н. · 2 доли» убран — место в ряду
-  // дорогое, а сведения живут в tooltip и aria-label. В отдельном блоке
-  // «в начале секции» заголовок остаётся.
-  // В Ленте заголовок не нужен никогда: клетка высотой с аккордовую.
-  // 0.900: слова «TAB» в редакторе нет и в отдельном блоке (владелец,
-  // скриншот 2026-12-02) — стан и так таб, а счёт нот и длина остаются.
-  const heading = (useDigits && (isCell || inTimeline))
+  // 0.878: в ячейке и в Ленте заголовок убран — место дорогое, а сведения
+  // живут в tooltip и aria-label.
+  // 0.900: слово «TAB» убрано и в отдельном блоке.
+  // 0.904: подпись «31 н. · 4 такта» в отдельном блоке тоже убрана
+  // (владелец: «31н 4т инфа не нужна») — такты видны на линейке счёта,
+  // полная справка остаётся в tooltip и aria-label.
+  const heading = useDigits
     ? ''
     : `<div class="tab-insert-heading">` +
-      `<span class="tab-insert-count">${useDigits ? shortText : durationText}</span></div>`;
+      `<span class="tab-insert-count">${durationText}</span></div>`;
   return `<div class="${cardClass}" data-sec="${sec.id}" data-square="${sq.id}" data-ei="${ei}"` +
     (useDigits
       ? ` data-tab-positions="${digitsCount}" data-tab-layout="${digitsLayout}" data-tab-beat-offset="${beatOffset}" aria-label="${titleText}"`
@@ -27924,7 +28516,241 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
     `<div class="${bodyClass}"${thumbSpec ? ` data-tab-thumb="${thumbSpec}"${outFret ? ' data-tab-out-fret="1"' : ''}${useDigits ? ' data-tab-digits="1"' : ''}` : ''}>` +
     bodyInner +
     '</div>' +
-    tabRuler + resizeHandle + '</div>';
+    tabRuler + blockBarSlotsHtml + resizeHandle + '</div>';
+}
+
+// 0.905: разбиение многотактового таб-блока на такты (для клика в такт
+// и перетаскивания отдельного такта при монолитном виде всей карточки).
+function tabBlockBars(beats, perBar) {
+  const step = Math.max(1 / 16, Number(perBar) || 4);
+  const total = Math.max(1 / 16, Number(beats) || step);
+  const out = [];
+  for (let start = 0, idx = 0; start < total - 1e-6; start += step, idx += 1) {
+    const end = Math.min(total, Math.round((start + step) * 1e6) / 1e6);
+    out.push({
+      barIndex: idx,
+      start: Math.round(start * 1e6) / 1e6,
+      end,
+      beats: Math.round((end - start) * 1e6) / 1e6,
+    });
+  }
+  return out;
+}
+
+function tabBlockBarRangesForSquare(sq, ts, el) {
+  if (!sq || sq.type !== 'tab') return [];
+  const perBar = getGridUnitsPerBar(ts);
+  const beats = getTabInsertBeats(sq, ts);
+  const bars = tabBlockBars(beats, perBar);
+  const card = el && el.classList && el.classList.contains('tab-insert')
+    ? el
+    : (el && el.querySelector ? el.querySelector('.tab-insert') : null);
+  if (!card || !bars.length) return bars;
+  const cardRect = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
+  const svg = card.querySelector('.tab-digits-svg');
+  const svgRect = svg && svg.getBoundingClientRect ? svg.getBoundingClientRect() : null;
+  const refRect = (svgRect && svgRect.width > 0) ? svgRect : cardRect;
+  if (!refRect || !(refRect.width > 0)) {
+    return bars.map((b) => ({ ...b, x0: 0, x1: 0, cardLeft: 0, cardRight: 0 }));
+  }
+  const leftEdge = cardRect && cardRect.width > 0 ? cardRect.left : refRect.left;
+  const rightEdge = cardRect && cardRect.width > 0 ? cardRect.right : refRect.right;
+  let splits = null;
+  if (svg && svgRect && svgRect.width > 0 && bars.length > 1) {
+    const vb = (svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+    const vbW = vb.length >= 3 && vb[2] > 0 ? vb[2] : refRect.width;
+    const lines = [...svg.querySelectorAll('.tab-digits-barline')]
+      .map((ln) => Number(ln.getAttribute('x1')))
+      .filter((x) => Number.isFinite(x))
+      .sort((a, b) => a - b);
+    if (lines.length === bars.length - 1) {
+      const scaleX = svgRect.width / vbW;
+      splits = lines.map((x) => svgRect.left + x * scaleX);
+    }
+  }
+  if (!splits) {
+    splits = [];
+    for (let i = 0; i < bars.length - 1; i += 1) {
+      splits.push(refRect.left + (bars[i].end / beats) * refRect.width);
+    }
+  }
+  return bars.map((b, i) => ({
+    ...b,
+    x0: i === 0 ? leftEdge : splits[i - 1],
+    x1: i === bars.length - 1 ? rightEdge : splits[i],
+    cardLeft: leftEdge,
+    cardRight: rightEdge,
+  }));
+}
+
+function tabBlockBarAtRanges(bars, clientX) {
+  if (!Array.isArray(bars) || !bars.length) return null;
+  if (!Number.isFinite(clientX)) return bars[0];
+  if (clientX <= bars[0].x0) return bars[0];
+  for (let i = 0; i < bars.length; i += 1) {
+    if (clientX <= bars[i].x1 + 1e-6) return bars[i];
+  }
+  return bars[bars.length - 1];
+}
+
+function tabBlockBarAtClientX(secId, sqId, card, clientX) {
+  const sec = sections.find((s) => s && s.id === secId);
+  const sq = sec && Array.isArray(sec.squares) ? sec.squares.find((q) => q && q.id === sqId && q.type === 'tab') : null;
+  if (!sec || !sq) return null;
+  const ts = sec.timeSig || globalTimeSig;
+  const bars = tabBlockBarRangesForSquare(sq, ts, card);
+  return tabBlockBarAtRanges(bars, clientX);
+}
+
+function tabSyncBlockBarSlots(card, layout) {
+  if (!card || !card.querySelectorAll) return;
+  const slots = card.querySelectorAll(':scope > .tab-bar-slot');
+  if (!slots || !slots.length) return;
+  const cr = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
+  const cw = cr && cr.width > 0 ? cr.width : card.clientWidth;
+  if (!(cw > 0)) return;
+  const body = card.querySelector('.tab-insert-body');
+  const svg = body && body.querySelector('.tab-digits-svg');
+  const sr = svg && svg.getBoundingClientRect ? svg.getBoundingClientRect() : null;
+  const br = body && body.getBoundingClientRect ? body.getBoundingClientRect() : null;
+  const ref = (sr && sr.width > 0) ? sr : ((br && br.width > 0) ? br : cr);
+  const barlines = layout && Array.isArray(layout.barlines)
+    ? layout.barlines.map((b) => Number(b.x)).filter((x) => Number.isFinite(x)).sort((a, b) => a - b)
+    : [];
+  const vbW = (layout && Number(layout.width) > 0) ? Number(layout.width) : (ref ? ref.width : cw);
+  if (barlines.length === slots.length - 1 && ref && cr && cr.width > 0 && vbW > 0) {
+    const scaleX = ref.width / vbW;
+    const splits = barlines.map((x) => Math.round(ref.left - cr.left + x * scaleX));
+    for (let i = 0; i < slots.length; i += 1) {
+      const left = i === 0 ? 1 : splits[i - 1];
+      const right = i === slots.length - 1 ? Math.round(cw) - 1 : splits[i];
+      slots[i].style.left = left + 'px';
+      slots[i].style.width = Math.max(12, right - left) + 'px';
+    }
+  }
+}
+
+function tabOpenBlockAtClick(secId, sqId, ev) {
+  const slot = (ev && ev.target && ev.target.closest) ? ev.target.closest('.tab-bar-slot') : null;
+  if (slot) {
+    const barIndex = parseInt(slot.dataset.barIndex, 10);
+    if (Number.isFinite(barIndex)) {
+      openTabInsertEditor(secId, sqId, { barIndex });
+      return;
+    }
+  }
+  const card = (ev && ev.currentTarget && ev.currentTarget.closest)
+    ? ev.currentTarget.closest('.tab-insert')
+    : (ev && ev.target && ev.target.closest ? ev.target.closest('.tab-insert') : null);
+  const hit = (ev && Number.isFinite(ev.clientX))
+    ? tabBlockBarAtClientX(secId, sqId, card, ev.clientX)
+    : null;
+  openTabInsertEditor(secId, sqId, hit ? { barIndex: hit.barIndex } : undefined);
+}
+
+function tabClampDurationToFit(note, maxDur, ts) {
+  const denom = parseTimeSig(ts).denominator;
+  const allowed = [1, 2, 4, 8, 16, 32, 64].map((d) => denom / d);
+  const d0 = tabInsertNoteDuration(note);
+  if (d0 <= maxDur + 1e-8) return note;
+  const out = { ...note };
+  delete out.dots;
+  delete out.triplet;
+  const best = allowed.find((d) => d <= maxDur + 1e-8);
+  out.dur = best != null ? best : allowed[allowed.length - 1];
+  return out;
+}
+
+function tabSliceBarNotes(rawNotes, barStart, barEnd, ts, domain) {
+  const barLen = Math.max(1 / 16, Math.round((barEnd - barStart) * 1e6) / 1e6);
+  const sliced = [];
+  (Array.isArray(rawNotes) ? rawNotes : []).forEach((n) => {
+    if (!n || typeof n !== 'object') return;
+    const s = Number(n.start);
+    if (!Number.isFinite(s) || s < barStart - 1e-6 || s >= barEnd - 1e-6) return;
+    const localStart = Math.max(0, Math.round((s - barStart) * 1e9) / 1e9);
+    const clamped = tabClampDurationToFit(n, barLen - localStart, ts);
+    sliced.push({ ...clamped, start: localStart });
+  });
+  return tabInsertCleanNotes(sliced, barLen, ts, domain);
+}
+
+function tabExtractBarFromSquare(sq, barIndex, ts, domain) {
+  if (!sq || sq.type !== 'tab') return null;
+  const perBar = getGridUnitsPerBar(ts);
+  const beats = getTabInsertBeats(sq, ts);
+  const bars = tabBlockBars(beats, perBar);
+  const target = bars[barIndex];
+  if (!target || bars.length <= 1) return null;
+  const barNotes = tabSliceBarNotes(sq.notes, target.start, target.end, ts, domain);
+  const restBeats = Math.max(1 / 16, Math.round((beats - target.beats) * 1e6) / 1e6);
+  const rest = [];
+  (Array.isArray(sq.notes) ? sq.notes : []).forEach((n) => {
+    if (!n || typeof n !== 'object') return;
+    const s = Number(n.start);
+    if (!Number.isFinite(s)) return;
+    if (s < target.start - 1e-6) {
+      rest.push(tabClampDurationToFit({ ...n }, target.start - s, ts));
+    } else if (s >= target.end - 1e-6) {
+      rest.push({ ...n, start: Math.max(0, Math.round((s - target.beats) * 1e9) / 1e9) });
+    }
+  });
+  sq.beats = tabRowBeatsFor(restBeats, ts);
+  sq.notes = tabInsertCleanNotes(rest, sq.beats, ts, domain);
+  return { barBeats: target.beats, barNotes };
+}
+
+function tabInsertBarIntoSquare(sq, dstBarIndex, insBeats, insNotes, ts, domain) {
+  if (!sq || sq.type !== 'tab') return false;
+  const perBar = getGridUnitsPerBar(ts);
+  const curBeats = getTabInsertBeats(sq, ts);
+  const bars = tabBlockBars(curBeats, perBar);
+  const idx = Math.max(0, Math.min(bars.length, dstBarIndex));
+  const atBeat = idx < bars.length ? bars[idx].start : curBeats;
+  const addBeats = Math.max(1 / 16, Math.round(insBeats * 1e6) / 1e6);
+  const nextBeats = tabRowBeatsFor(Math.round((curBeats + addBeats) * 1e6) / 1e6, ts);
+  const merged = [];
+  (Array.isArray(sq.notes) ? sq.notes : []).forEach((n) => {
+    if (!n || typeof n !== 'object') return;
+    const s = Number(n.start);
+    if (!Number.isFinite(s)) return;
+    if (s < atBeat - 1e-6) merged.push({ ...n });
+    else merged.push({ ...n, start: Math.round((s + addBeats) * 1e9) / 1e9 });
+  });
+  (Array.isArray(insNotes) ? insNotes : []).forEach((n) => {
+    if (!n || typeof n !== 'object') return;
+    const s = Number(n.start);
+    if (!Number.isFinite(s)) return;
+    merged.push({ ...n, start: Math.round((s + atBeat) * 1e9) / 1e9 });
+  });
+  sq.beats = nextBeats;
+  sq.notes = tabInsertCleanNotes(merged, nextBeats, ts, domain);
+  return true;
+}
+
+function tabMoveBarWithinSquare(sq, fromIdx, toIdx, ts, domain) {
+  if (!sq || sq.type !== 'tab') return false;
+  const perBar = getGridUnitsPerBar(ts);
+  const curBeats = getTabInsertBeats(sq, ts);
+  const bars = tabBlockBars(curBeats, perBar);
+  if (fromIdx < 0 || fromIdx >= bars.length || bars.length <= 1) return false;
+  const adj = toIdx > fromIdx ? toIdx - 1 : toIdx;
+  const dstIdx = Math.max(0, Math.min(bars.length - 1, adj));
+  if (dstIdx === fromIdx) return false;
+  const chunks = bars.map((b) => ({
+    beats: b.beats,
+    notes: tabSliceBarNotes(sq.notes, b.start, b.end, ts, domain),
+  }));
+  const [moved] = chunks.splice(fromIdx, 1);
+  chunks.splice(dstIdx, 0, moved);
+  let offset = 0;
+  const nextNotes = [];
+  chunks.forEach((c) => {
+    c.notes.forEach((n) => nextNotes.push({ ...n, start: Math.round((n.start + offset) * 1e9) / 1e9 }));
+    offset = Math.round((offset + c.beats) * 1e9) / 1e9;
+  });
+  sq.notes = tabInsertCleanNotes(nextNotes, curBeats, ts, domain);
+  return true;
 }
 
 // Мини-редактор работает с входным снимком/черновиком. Отмена и Escape
@@ -28263,16 +29089,23 @@ function tabInsertSetPause(secId, sqId, idx, val) {
 }
 // ===== alphaTab-стан редактора таб-вставки (B-12.12, 0.681 — крупный масштаб + ручной зум ±) =====
 const TAB_AT_SCALES = [2.1, 1.9, 1.7, 1.5, 1.35, 1.2, 1.05, 0.92, 0.8, 0.7, 0.6];
-const TAB_AT_AUTO_SCALE_INDEX = 2; // 1.7 — крупный базовый масштаб стана
+// 0.903: «Авто» стартует с САМОГО КРУПНОГО шага списка (2.1) и идёт вниз до
+// первой ступени, при которой вся вставка видна целиком. До 0.903 старт был
+// с 1.7, и вживую подбор не шагал вовсе — см. tabAtFitAfterLayout.
+const TAB_AT_AUTO_SCALE_INDEX = 0;
 // 0.897: «Авто» больше не прибито к 1.7. Масштаб подбирается по замеру стана:
 // самый крупный шаг списка, при котором вставка влезает в видимую область
 // целиком — и по ширине, и по высоте. Цифра лада растёт вместе с масштабом:
 // при 1.7 она занимает ≈23.8 px (замер владельца, Chromium 1280×900), то есть
 // ≈14 px на единицу масштаба. Ниже 16 px цифры не опускаемся, пока стан
 // высокий (≥250 px): мелкие цифры читаются хуже, чем прокрутка внутри стана.
+// 0.903 (решение владельца): правило безусловное — ради «всё влезло без
+// прокрутки» цифры опускаются до 14 px (шаг 1.05 = 14,7 px; следующий 0.92 =
+// 12,9 px уже мельче). Если и там вставка не помещается — откат на самый
+// крупный шаг с цифрой ≥ 16 px (1.2 = 16,8 px) и явный признак прокрутки.
 const TAB_AT_DIGIT_PX_PER_SCALE = 14;
 const TAB_AT_MIN_DIGIT_PX = 16;
-const TAB_AT_TALL_STAFF_PX = 250;
+const TAB_AT_FIT_MIN_DIGIT_PX = 14;
 // Ключ «TAB» и знак размера «4/4» в окне редактора не нужны (владелец,
 // 2026-12-02: «надпись tab в редакторе не нужна», «надпись 4/4 не нужна»).
 // alphaTab рисует их в начале каждой системы сам: ключ — глифом Bravura,
@@ -28285,30 +29118,41 @@ const TAB_AT_EPS = 1e-8;
 function tabAtDigitPx(scale) {
   return TAB_AT_DIGIT_PX_PER_SCALE * Number(scale || 0);
 }
-// Самый мелкий шаг, на котором цифра лада ещё не мельче 16 px.
-function tabAtReadableScaleIndex() {
+// Самый мелкий шаг, на котором цифра лада ещё не мельче порога (0.903: порог —
+// параметр; 16 px — откат «Авто», 14 px — предел поиска «всё влезло»).
+function tabAtScaleIndexForDigitPx(minPx) {
   for (let i = TAB_AT_SCALES.length - 1; i >= 0; i -= 1) {
-    if (tabAtDigitPx(TAB_AT_SCALES[i]) >= TAB_AT_MIN_DIGIT_PX - 1e-9) return i;
+    if (tabAtDigitPx(TAB_AT_SCALES[i]) >= minPx - 1e-9) return i;
   }
   return TAB_AT_SCALES.length - 1;
 }
+// Самый мелкий шаг, на котором цифра лада ещё не мельче 16 px (1.2 = 16,8 px).
+function tabAtReadableScaleIndex() {
+  return tabAtScaleIndexForDigitPx(TAB_AT_MIN_DIGIT_PX);
+}
 // Куда шагнуть авто-масштабу. Чистая функция без DOM: правило проверяется
 // тестом, которому не нужна настоящая раскладка браузера.
+// 0.903 (решение владельца): по высоте шагаем вниз, пока не влезло, но не
+// мельче 14 px (TAB_AT_FIT_MIN_DIGIT_PX); не влезло и там — откат на шаг с
+// цифрой ≥ 16 px (он крупнее) и явная прокрутка. По ширине (0.897) — шагаем
+// до конца списка: ширина одного такта важнее. Высота стана больше не влияет.
 function tabAtAutoFitStep(index, info) {
   const last = TAB_AT_SCALES.length - 1;
   const at = Math.max(0, Math.min(last, Math.round(Number(index) || 0)));
   const overflowX = !!(info && info.overflowX);
   const overflowY = !!(info && info.overflowY);
   if (!overflowX && !overflowY) return { index: at, stop: true, scroll: false };
-  if (at >= last) return { index: at, stop: true, scroll: overflowY };
-  const next = TAB_AT_SCALES[at + 1];
-  const tall = Number((info && info.hostHeight) || 0) >= TAB_AT_TALL_STAFF_PX;
-  // Цифры мельче 16 px допустимы только ради ширины: тогда стан
-  // прокручивается по вертикали, и об этом говорит индикатор.
-  if (tall && !overflowX && tabAtDigitPx(next) < TAB_AT_MIN_DIGIT_PX - 1e-9) {
-    return { index: at, stop: true, scroll: true };
+  if (overflowX) {
+    if (at >= last) return { index: at, stop: true, scroll: true };
+    return { index: at + 1, stop: false, scroll: false };
   }
-  return { index: at + 1, stop: false, scroll: false };
+  if (at < tabAtScaleIndexForDigitPx(TAB_AT_FIT_MIN_DIGIT_PX)) {
+    return { index: at + 1, stop: false, scroll: false };
+  }
+  // Не влезло и при ≤ 14 px: откат на самый крупный шаг с цифрой ≥ 16 px.
+  // Если мы уже мельче него (ручной зум, смена длины) — тот же откат.
+  const fallback = tabAtScaleIndexForDigitPx(TAB_AT_MIN_DIGIT_PX);
+  return { index: Math.min(at, fallback), stop: true, scroll: true };
 }
 let tabAtApi = null;
 let tabAtHostEl = null;
@@ -29171,6 +30015,66 @@ function tabGpNotation() {
     ...(tabAtInput.triplet ? { triplet: true } : {}),
   };
 }
+function tabPlayNoteAtEditor(editor, stringIdx, fret) {
+  if (!Number.isInteger(stringIdx) || !Number.isFinite(fret)) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    try { ctx.resume(); } catch (_) {}
+  }
+  const domain = editor && typeof tabInsertEditorDomain === 'function'
+    ? tabInsertEditorDomain()
+    : (typeof tabInsertDomainFrom === 'function' ? tabInsertDomainFrom(null) : null);
+  const freqs = domain && typeof tabInsertStringFreqs === 'function'
+    ? tabInsertStringFreqs(domain)
+    : songLegacyStringFreqs();
+  const base = freqs[stringIdx];
+  if (!base) return;
+  const target = editor ? tabInsertTarget(editor.secId, editor.sqId) : null;
+  const sound = target && typeof songSoundAtEvent === 'function'
+    ? songSoundAtEvent(target.sec, target.sq, 0)
+    : undefined;
+  const notes = editor && editor.gpBars && typeof tabTechDraftNotes === 'function'
+    ? tabTechDraftNotes(editor)
+    : (editor && editor.draft && Array.isArray(editor.draft.notes) ? editor.draft.notes : []);
+  const totalSpan = editor && editor.gpBars && typeof tabGpLayout === 'function'
+    ? tabGpLayout(editor).totalSpan
+    : (editor && editor.draft && editor.draft.beats ? editor.draft.beats : 4);
+  const curStart = typeof tabAtCursor !== 'undefined' && tabAtCursor ? tabAtCursor.start : 0;
+  const event = target && typeof tabTechPerformance === 'function' && typeof tabTechSoundOptions === 'function'
+    ? tabTechPerformance(notes, totalSpan).find((p) =>
+        p.segments.some((seg) => Math.abs(seg.note.start - curStart) < 1e-7 && seg.note.string === stringIdx))
+    : null;
+  if (event && target) {
+    const meter = editor && editor.gpBars ? tabGpMeter(editor) : ((target.sec && target.sec.timeSig) || globalTimeSig);
+    const unit = getGridUnitDurationSeconds(getEffectiveBpm(target.sec), meter);
+    const opts = tabTechSoundOptions(
+      event,
+      unit,
+      freqs,
+      ctx.currentTime + 0.01 - event.start * unit,
+      sound,
+      domain,
+    );
+    if (opts) {
+      if (domain && domain.instrument && !opts.instrument) opts.instrument = domain.instrument;
+      pluckString(ctx, opts);
+      return;
+    }
+  }
+  const freq = base * Math.pow(2, fret / 12);
+  pluckString(ctx, {
+    freq,
+    startTime: ctx.currentTime + 0.01,
+    gain: 0.5,
+    duration: 1.2,
+    brightness: 0.5,
+    pan: 0,
+    ...(sound ? { sound } : {}),
+    ...(domain && domain.instrument ? { instrument: domain.instrument } : {}),
+  });
+}
+
 function tabGpPut(e, digit) {
   const prev = tabAtLastDigit,
     now = Date.now(),
@@ -29220,6 +30124,10 @@ function tabGpPut(e, digit) {
     merge,
   );
   tabAtLastDigit = { key, fret, at: now, changed: ok, historySize: e.history?.length || 0 };
+  const curGroup = tabGpGroup(e);
+  if (ok || (curGroup && curGroup.notes && curGroup.notes.some((n) => n.string === string && n.fret === fret))) {
+    tabPlayNoteAtEditor(e, string, fret);
+  }
 }
 // 0.687: пауза тоже удаляется. Доля паузы исчезает со стана, ноты правее
 // подтягиваются влево, такт становится «не заполнен» с кнопкой «Заполнить паузами»,
@@ -30864,9 +31772,13 @@ function tabAtZoom(editor, mode) {
     editor.manualZoom = false;
     // 0.897: «Авто» — это не фиксированные 1.7, а самый крупный шаг,
     // при котором вставка влезает целиком; подбор идёт после рендера.
+    // 0.903: старт — с самого крупного шага списка, и подбор запрошен явно.
     tabAtScaleIndex = TAB_AT_AUTO_SCALE_INDEX;
+    tabAtFitRequest();
   } else {
     editor.manualZoom = true;
+    tabAtFitPending = false;
+    tabAtFitSetVeil(false);
     const step = Number(mode) > 0 ? -1 : 1;
     tabAtScaleIndex = Math.max(0, Math.min(TAB_AT_SCALES.length - 1, tabAtScaleIndex + step));
   }
@@ -30904,11 +31816,15 @@ function tabAtRender(editor) {
     const built = tabAtBuildScore(alphaTab, editor.draft, target.sec);
     // 0.897: длина вставки изменилась — «Авто» пересчитывается с самого
     // крупного шага, иначе стан остался бы мелким после сокращения.
-    const prevBars = tabAtState ? tabAtState.barCount : null;
-    if (prevBars != null && prevBars !== built.barCount && !editor.manualZoom) {
+    // 0.903: длина меряется ДЛЯМИМИ черновика (неполный такт меняет длину, не
+    // меняя числа тактов), и пересчёт запрашивается явно: правка отдельной
+    // ноты масштаб не трогает — стан не «прыгает» (решение владельца).
+    const prevBeats = tabAtState ? tabAtState.draftBeats : null;
+    if (prevBeats != null && prevBeats !== editor.draft.beats && !editor.manualZoom) {
       tabAtScaleIndex = TAB_AT_AUTO_SCALE_INDEX;
       HOST_SCALE_HINT = TAB_AT_SCALES[tabAtScaleIndex] / 1.15;
       if (tabAtApi && tabAtApi.settings) tabAtApi.settings.display.scale = TAB_AT_SCALES[tabAtScaleIndex];
+      tabAtFitRequest();
     }
     if (!tabAtApi || tabAtHostEl !== host) {
       if (tabAtApi && typeof tabAtApi.destroy === 'function') { try { tabAtApi.destroy(); } catch (_) {} }
@@ -30918,6 +31834,9 @@ function tabAtRender(editor) {
       const settings = tabAtSettings(alphaTab, TAB_AT_SCALES[tabAtScaleIndex], built.barCount);
       tabAtHostEl = host;
       tabAtApi = new alphaTab.AlphaTabApi(host, settings);
+      // 0.903: открытие окна — первый запрос «Авто»; смена размера стана — тоже.
+      tabAtFitRequest();
+      tabAtWatchHost(host);
       tabAtApi.error.on(err => {
         if (status) { status.hidden = false; status.textContent = 'Стан: ' + (err && err.message || err); }
       });
@@ -30929,8 +31848,12 @@ function tabAtRender(editor) {
           if (text.textContent.trim() === 'rendered by alphaTab') text.remove();
         });
         tabTechConsolidateHarmonics(host);
-        if (!editor.manualZoom) tabAtAutoFit();
-        tabAtSyncScrollHint();
+        // 0.903: и подбор масштаба, и признак прокрутки меряют ВЫСОТУ
+        // содержимого, а в момент renderFinished браузер её ещё не разложил
+        // (замер в Chromium 1280×900: scrollHeight == clientHeight == 288 при
+        // содержимом 836 px — поэтому «Авто» 0.897 вживую не шагал ни разу,
+        // а признак прокрутки оставался скрытым). Оба ждут кадры после
+        // раскладки — tabAtFitSchedule → tabAtFitAfterLayout.
         tabAtSyncZoomUi(editor);
         tabAtPlaceCursor();
         tabAtTidyStaffGlyphs(host);
@@ -30938,9 +31861,14 @@ function tabAtRender(editor) {
         // раскладка SVG может быть ещё не посчитана, поэтому повторяем кадром
         // позже. Повтор безопасен: ключ уже скрыт, размер уже в рост цифры.
         if (typeof window !== 'undefined' && window.requestAnimationFrame) {
-          window.requestAnimationFrame(() => { if (tabAtHostEl === host) tabAtTidyStaffGlyphs(host); });
+          window.requestAnimationFrame(() => {
+            if (tabAtHostEl !== host) return;
+            tabAtTidyStaffGlyphs(host);
+            tabAtFitSchedule();
+          });
+        } else {
+          tabAtFitSchedule();
         }
-        tabAtSyncScrollHint();
         if(editor.gpBars)tabGpDecorate(editor);
       });
       const pick = beat => {
@@ -31026,6 +31954,7 @@ function tabAtRender(editor) {
       secId: editor.secId,
       sqId: editor.sqId,
       beats: built.layout.totalSpan || editor.draft.beats,
+      draftBeats: editor.draft.beats,
       ts: tabGpMeter(editor),
       unitsPerBar: built.layout.unitsPerBar,
       denom: built.layout.denom,
@@ -31045,7 +31974,16 @@ function tabAtRender(editor) {
     }
     const isFirstMount = !tabAtMountedOnce;
     tabAtMountedOnce = true;
-    if (isFirstMount && !editor.gpBars) tabAtSetCursor(0, tabAtCursor.string);
+    if (isFirstMount) {
+      const initBar = Number.isInteger(editor.initialBarIndex)
+        ? Math.max(0, Math.min(built.barCount - 1, editor.initialBarIndex))
+        : 0;
+      if (editor.gpBars) {
+        tabGpSetPoint(editor, { bar: initBar, index: 0 }, tabAtCursor.string);
+      } else {
+        tabAtSetCursor(initBar * built.layout.unitsPerBar, tabAtCursor.string);
+      }
+    }
     tabAtApi.load(built.score);
     window.requestAnimationFrame(() => {
       tabAtPlaceCursor();
@@ -31099,6 +32037,10 @@ function tabAtApplyScaleIndex(index) {
 // Авто-масштаб: шагаем вниз не больше одного шага за рендер (рендер
 // асинхронный), пока содержимое не влезет целиком. Как только влезло —
 // останавливаемся: масштаб крупнее подобранного не нужен.
+// 0.903: масштаб меняется только по ЗАПРОСУ (tabAtFitRequest) — открытие
+// окна, смена длины вставки, смена размера стана, кнопка «Авто». Правка ноты
+// рендерит стан снова, но масштаб не трогает: обновляется лишь признак
+// прокрутки, стан не «прыгает» (решение владельца).
 function tabAtAutoFit() {
   const host = tabAtHostEl, editor = tabInsertEditorState;
   if (!host || !tabAtApi || !tabAtApi.settings || host.hidden) return false;
@@ -31106,15 +32048,130 @@ function tabAtAutoFit() {
     tabAtSyncScrollHint();
     return false;
   }
-  const info = tabAtOverflowInfo();
-  const step = tabAtAutoFitStep(tabAtScaleIndex, info);
-  if (step.stop) {
+  if (!tabAtFitPending) {
     tabAtSyncScrollHint();
     return false;
   }
+  const info = tabAtOverflowInfo();
+  const step = tabAtAutoFitStep(tabAtScaleIndex, info);
+  if (step.stop) {
+    tabAtFitPending = false;
+    // 0.903: «стоп» может вернуть ДРУГОЙ шаг — откат с ≤14 px на шаг с
+    // цифрой ≥ 16 px (правило владельца); применяем его, как и обычный шаг.
+    if (step.index !== tabAtScaleIndex) {
+      tabAtApplyScaleIndex(step.index);
+      // Перерисовка снова придёт в renderFinished → tabAtFitSchedule, но
+      // запрос уже снят: там только обновится признак прокрутки и курсор.
+    }
+    tabAtFitSetVeil(false);
+    tabAtSyncScrollHint();
+    return false;
+  }
+  tabAtFitSetVeil(true);
   tabAtApplyScaleIndex(step.index);
   tabAtSyncScrollHint();
   return true;
+}
+
+// 0.903: отложенный замер. На renderFinished содержимое стана ещё не разложено
+// (в Chromium scrollHeight == clientHeight), поэтому подбор и признак
+// прокрутки ждут два кадра и наличие самого <svg>. Стан без размеров (окно
+// скрыто) — пробуем позже, но не вечно.
+let tabAtFitPending = false;
+let tabAtFitFrame = 0;
+let tabAtFitTries = 0;
+// 0.903: пока идёт цепочка подборов (до 7 перерисовок по ≈70 мс), стан
+// скрыт классом is-autofit-pending — иначе владелец видит, как стан
+// «прыгает» по масштабам. Защитный таймаут снимает класс, если цепочка
+// оборвалась (ошибка рендера, закрытие окна).
+let tabAtFitVeilTimer = 0;
+function tabAtFitSetVeil(on) {
+  const host = tabAtHostEl;
+  if (host) host.classList.toggle('is-autofit-pending', !!on);
+  if (tabAtFitVeilTimer) { clearTimeout(tabAtFitVeilTimer); tabAtFitVeilTimer = 0; }
+  if (on && typeof setTimeout === 'function') {
+    tabAtFitVeilTimer = setTimeout(() => {
+      tabAtFitVeilTimer = 0;
+      if (tabAtHostEl) tabAtHostEl.classList.remove('is-autofit-pending');
+    }, 4000);
+  }
+}
+function tabAtFitRequest() {
+  tabAtFitPending = true;
+}
+function tabAtFitSchedule() {
+  const raf = typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+    ? window.requestAnimationFrame.bind(window) : null;
+  if (!raf) { tabAtFitAfterLayout(); return; }
+  if (tabAtFitFrame && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(tabAtFitFrame);
+  tabAtFitFrame = raf(() => {
+    tabAtFitFrame = raf(() => { tabAtFitFrame = 0; tabAtFitAfterLayout(); });
+  });
+}
+function tabAtFitAfterLayout() {
+  const host = tabAtHostEl;
+  if (!host || host.hidden || !tabAtApi) return;
+  if (!(host.clientHeight > 0) || !(host.clientWidth > 0) || !host.querySelector('svg')) {
+    tabAtFitTries += 1;
+    if (tabAtFitTries < 40) tabAtFitSchedule();
+    return;
+  }
+  tabAtFitTries = 0;
+  if (!tabAtFitPending) tabAtFitSetVeil(false);
+  tabAtAutoFit();
+  // Курсор и текущий такт видны после пересчёта (0.875 → 0.903: сам вызов
+  // читает scrollHeight, поэтому тоже после раскладки).
+  tabAtPlaceCursor();
+}
+// 0.903: размер стана изменился (окно редактора или окно браузера) — «Авто»
+// пересчитывается с самого крупного шага. В ручном режиме не вмешивается.
+let tabAtHostObserver = null;
+let tabAtHostObserved = null;
+let tabAtHostSize = '';
+function tabAtWatchHost(host) {
+  if (tabAtHostObserved === host && tabAtHostObserver) return;
+  if (tabAtHostObserver) { try { tabAtHostObserver.disconnect(); } catch (_) {} }
+  tabAtHostObserver = null;
+  tabAtHostObserved = null;
+  tabAtHostSize = '';
+  if (!host || typeof ResizeObserver !== 'function') return;
+  const observer = new ResizeObserver(() => {
+    const el = tabAtHostEl;
+    if (!el || el !== host) return;
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    const key = w + 'x' + h;
+    if (key === tabAtHostSize) return;
+    // Стан без размеров (окно ещё скрыто) — не запоминаем: следующее
+    // сообщение с настоящими размерами считается первым.
+    if (key === '0x0') return;
+    const prev = tabAtHostSize;
+    const first = !prev;
+    const [pw, ph] = prev ? prev.split('x').map(Number) : [0, 0];
+    tabAtHostSize = key;
+    // Первое сообщение — первичная раскладка: подбор уже запрошен открытием.
+    if (first) return;
+    // Шум полосы прокрутки: когда содержимое стана перестаёт помещаться,
+    // появляется вертикальная полоса и клиентская ширина падает на её
+    // ширину (15–17 px); высота при этом та же. Это не смена размера окна —
+    // перезапускать подбор нельзя, иначе он ходил бы по кругу.
+    if (h === ph && Math.abs(w - pw) < 24) return;
+    const editor = tabInsertEditorState;
+    if (!editor || editor.manualZoom || !tabAtApi) return;
+    tabAtFitRequest();
+    if (tabAtScaleIndex !== TAB_AT_AUTO_SCALE_INDEX) {
+      // Перерисовка придёт в renderFinished → tabAtFitSchedule само; явно
+      // планировать нельзя — замер поспешил бы и счёл старую раскладку.
+      tabAtApplyScaleIndex(TAB_AT_AUTO_SCALE_INDEX);
+    } else {
+      // Масштаб уже стартовый: перерисовки может не быть (изменилась только
+      // высота) — меряем сами, после раскладки.
+      tabAtFitSchedule();
+    }
+  });
+  observer.observe(host);
+  tabAtHostObserver = observer;
+  tabAtHostObserved = host;
 }
 
 // Клик и курсор используют одну шкалу времени в СВОЁМ такте/системе.
@@ -31256,7 +32313,10 @@ function tabAtPutFretCore(fret) {
       ...(notation.triplet ? { triplet: true } : {}),
     });
   });
-  if (ok) tabAtRender(editor);
+  if (ok) {
+    tabAtRender(editor);
+    tabPlayNoteAtEditor(editor, string, fret);
+  }
 }
 
 // Две быстрые цифры — один лад, но курсор никогда не уходит сам.
@@ -31549,55 +32609,39 @@ function tabRhythmSnapshotForSquare(sq) {
 function tabCommitInlineInsertionRaw(destSq, mode, idx, tabSpan, cleanNotes, parentTs, domain) {
   if (!destSq || !Array.isArray(destSq.events)) return;
   // 0.870: ячейка получает домен своей вставки (гитара полей не пишет).
+  // 0.905: вставка таб-ячейки в ряд идёт по тем же правилам, что перенос
+  // аккорда — соседние аккорды никогда не обрезаются, меняется длина ряда
+  // (замещается только пустая пауза той же длины прямо в точке вставки).
   const tabEv = { chord: '', span: tabSpan, timeSig: null, isTab: true, tabNotes: cleanNotes,
     ...tabInsertDomainPatch(domain || tabInsertEditorDomain()) };
   const evs = destSq.events;
   const roundSpan = (v) => Math.round(v * 1e6) / 1e6;
-  const totalBefore = getSquareBeats(destSq, parentTs);
+  const syncBeats = () => {
+    const def = getGridUnitsPerBar(parentTs) * 4;
+    const sum = getSquareBeats(destSq, parentTs);
+    destSq.customBeats = Math.abs(sum - def) < 1e-6 ? null : roundSpan(sum);
+  };
   if (mode === 'before') {
     const pos = Math.max(0, Math.min(evs.length, idx));
     const neighbor = evs[pos];
     if (neighbor && !isInlineTabEvent(neighbor) && (!neighbor.chord || !neighbor.chord.trim()) && Math.abs((Number(neighbor.span) || 0) - tabSpan) < 1e-6) {
       evs[pos] = tabEv;
-      return;
-    }
-    if (neighbor && !isInlineTabEvent(neighbor) && (Number(neighbor.span) || 0) > tabSpan + 1e-6) {
-      neighbor.span = roundSpan((Number(neighbor.span) || 0) - tabSpan);
-      evs.splice(pos, 0, tabEv);
-      return;
-    }
-    const emptyIdx = evs.findIndex((e, k) => k !== pos && !isInlineTabEvent(e) && (!e.chord || !e.chord.trim()) && Math.abs((Number(e.span) || 0) - tabSpan) < 1e-6);
-    if (emptyIdx >= 0) {
-      evs.splice(emptyIdx, 1);
-      const insertAt = emptyIdx < pos ? pos - 1 : pos;
-      evs.splice(insertAt, 0, tabEv);
+      syncBeats();
       return;
     }
     evs.splice(pos, 0, tabEv);
-    destSq.customBeats = roundSpan(totalBefore + tabSpan);
+    syncBeats();
     return;
   }
   const afterPos = Math.max(0, Math.min(evs.length, idx + 1));
   const rightNeighbor = evs[afterPos];
-  if (rightNeighbor && !isInlineTabEvent(rightNeighbor) && (!rightNeighbor.chord || !rightNeighbor.chord.trim())) {
-    if (Math.abs((Number(rightNeighbor.span) || 0) - tabSpan) < 1e-6) {
-      evs[afterPos] = tabEv;
-      return;
-    }
-    if ((Number(rightNeighbor.span) || 0) > tabSpan + 1e-6) {
-      rightNeighbor.span = roundSpan((Number(rightNeighbor.span) || 0) - tabSpan);
-      evs.splice(afterPos, 0, tabEv);
-      return;
-    }
-  }
-  const leftNeighbor = evs[idx];
-  if (leftNeighbor && !isInlineTabEvent(leftNeighbor) && (Number(leftNeighbor.span) || 0) > tabSpan + 1e-6) {
-    leftNeighbor.span = roundSpan((Number(leftNeighbor.span) || 0) - tabSpan);
-    evs.splice(afterPos, 0, tabEv);
+  if (rightNeighbor && !isInlineTabEvent(rightNeighbor) && (!rightNeighbor.chord || !rightNeighbor.chord.trim()) && Math.abs((Number(rightNeighbor.span) || 0) - tabSpan) < 1e-6) {
+    evs[afterPos] = tabEv;
+    syncBeats();
     return;
   }
   evs.splice(afterPos, 0, tabEv);
-  destSq.customBeats = roundSpan(totalBefore + tabSpan);
+  syncBeats();
 }
 
 // 0.874: панель ладов 0–9 на компьютере. В 0.680 её убирали с настольных
@@ -32007,8 +33051,11 @@ function openTabInsertEditor(secId, sqId, options) {
   const subBarBeats = (initialDraft.beats < unitsPerBar - 1e-6 && Number.isInteger(Math.round(initialDraft.beats * 1e6) / 1e6))
     ? Math.round(initialDraft.beats * 1e6) / 1e6
     : null;
-  tabAtScaleIndex = (typeof window !== 'undefined' && window.innerWidth >= 769 && window.innerWidth <= 1025) ? 1
-    : (typeof window !== 'undefined' && window.innerWidth <= 480) ? 3 : 2;
+  // 0.903: «Авто» стартует с самого крупного шага на любом устройстве и
+  // идёт вниз до первой ступени, где вставка влезает (раньше старт зависел от
+  // ширины окна: планшет 1.9, телефон 1.35, десктоп 1.7 — и подбор вживую не
+  // шагал, см. tabAtFitAfterLayout). В ручном режиме индекс выставит кнопки.
+  tabAtScaleIndex = TAB_AT_AUTO_SCALE_INDEX;
   const overlay = document.createElement('div');
   overlay.className = 'strum-modal-overlay tab-insert-editor';
   overlay.setAttribute('data-active-tab', 'notes');
@@ -32050,6 +33097,7 @@ function openTabInsertEditor(secId, sqId, options) {
     position: initialPosition,
     placementTarget: initialPlacementTarget,
     initialPlacementTarget,
+    initialBarIndex: (options && Number.isInteger(options.barIndex) && options.barIndex >= 0) ? options.barIndex : null,
     fresh: !!(options && options.fresh),
     creationHistoryIndex: options && options.fresh && window.historyDebugState ? window.historyDebugState().index : null,
     draft: JSON.parse(JSON.stringify(entrySnapshot)),
@@ -32059,6 +33107,16 @@ function openTabInsertEditor(secId, sqId, options) {
   editor.initialDraftJson = JSON.stringify({ beats: editor.draft.beats, notes: editor.draft.notes });
   tabInsertEditorState = editor;
   if(tabAtSupported()){try{tabGpImport(editor);}catch(err){editor.gpError=err.message;editor.gpBars=null;}}
+  if (Number.isInteger(editor.initialBarIndex)) {
+    const maxBars = editor.gpBars
+      ? editor.gpBars.length
+      : Math.max(1, Math.ceil((editor.draft.beats - 1e-6) / unitsPerBar));
+    const initBar = Math.max(0, Math.min(maxBars - 1, editor.initialBarIndex));
+    if (editor.gpBars) editor.gpCursor = { bar: initBar, index: 0 };
+    tabAtCursor = { start: initBar * unitsPerBar, string: tabAtCursor.string };
+  } else {
+    tabAtCursor = { start: 0, string: tabAtCursor.string };
+  }
   editor.initialGpBarsJson = editor.gpBars ? tabGpComparableJson(editor.gpBars) : '';
   tabGpInstallClipboard(editor);
   tabTechEvents(editor);
@@ -32096,7 +33154,11 @@ function openTabInsertEditor(secId, sqId, options) {
     tabAtApi = null;
     tabAtHostEl = null;
     tabAtState = null;
-    tabAtScaleIndex = 2;
+    // 0.903: стартовый шаг «Авто» — константа (2.1), наблюдатель размера снят.
+    tabAtScaleIndex = TAB_AT_AUTO_SCALE_INDEX;
+    tabAtFitPending = false;
+    tabAtFitSetVeil(false);
+    tabAtWatchHost(null);
     tabAtMountedOnce = false;
     tabAtLastDigit = null;
     editor.themeObserver?.disconnect();
@@ -46176,13 +47238,22 @@ function dragBlocked() {
 function dragSuppressClick() { dragSuppressClickUntil = Date.now() + 400; }
 function dragClickSuppressed() { return Date.now() <= dragSuppressClickUntil; }
 
+function dragClearBrowserSelection() {
+  try {
+    const sel = window.getSelection && window.getSelection();
+    if (sel && sel.rangeCount) sel.removeAllRanges();
+  } catch (_) {}
+}
+
 function dragDropPending() {
   const p = dragPending;
   dragPending = null;
+  document.body.classList.remove('is-drag-pending');
   if (!p) return;
   if (p.pressTimer) { clearTimeout(p.pressTimer); p.pressTimer = 0; }
   if (p.holdTimer) { clearTimeout(p.holdTimer); p.holdTimer = 0; }
   if (p.card && p.pressedClass) p.card.classList.remove(p.pressedClass);
+  dragClearBrowserSelection();
 }
 
 // Автопрокрутка: одна на все виды. Шаг зовёт onStep, чтобы цель под курсором
@@ -46234,6 +47305,7 @@ function attachDragGestures() {
   document.addEventListener('pointerdown', (e) => {
     if (dragBlocked()) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) return;
     const target = e.target;
     if (!target || !target.closest) return;
     // Порядок важен: таб регистрируется первым и забирает свои карточки
@@ -46246,6 +47318,7 @@ function attachDragGestures() {
       pending.adapter = DRAG_KINDS[i];
       pending.pointerId = e.pointerId;
       pending.touch = e.pointerType === 'touch';
+      pending.copy = !!e.altKey;
       pending.startX = e.clientX;
       pending.startY = e.clientY;
       pending.pressTimer = setTimeout(() => {
@@ -46258,13 +47331,45 @@ function attachDragGestures() {
         pending.holdTimer = 0;
         if (dragPending !== pending) return;
         dragPending = null;
+        document.body.classList.remove('is-drag-pending');
         // Круг аккордов закрывается здесь, на «взятии»: он висит над сеткой
         // и закрывал бы собой и ярлык, и поиск цели под курсором.
         dragCloseChordWheel();
         pending.adapter.begin(pending);
       }, DRAG_HOLD_MS);
       dragPending = pending;
+      document.body.classList.add('is-drag-pending');
+      if (e.pointerType !== 'touch') {
+        const ae = document.activeElement;
+        if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.blur) ae.blur();
+        if (e.cancelable) e.preventDefault();
+        dragClearBrowserSelection();
+      }
       return;
+    }
+  }, true);
+
+  // Safari/WebKit: пресекаем нативное выделение текста и HTML5 drag на старте
+  // и во время удержания/переноса, иначе при выезде за пределы карточки
+  // браузер выделяет всю секцию синим и рвёт жест через pointercancel.
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (dragPending || dragActiveSession()) {
+      if (e.cancelable) e.preventDefault();
+      dragClearBrowserSelection();
+    }
+  }, true);
+
+  document.addEventListener('selectstart', (e) => {
+    if (dragPending || dragActiveSession()) {
+      if (e.cancelable) e.preventDefault();
+    }
+  }, true);
+
+  document.addEventListener('dragstart', (e) => {
+    if (dragPending || dragActiveSession()
+      || (e.target && e.target.closest && e.target.closest('.tab-insert, .tab-bar-slot, .chord-wrapper'))) {
+      if (e.cancelable) e.preventDefault();
     }
   }, true);
 
@@ -46272,6 +47377,7 @@ function attachDragGestures() {
     const pending = dragPending;
     if (pending) {
       if (e.pointerId !== pending.pointerId) return;
+      pending.copy = !!e.altKey;
       if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) > DRAG_CANCEL_PX) {
         // До «взятия» движение — это наведение или прокрутка, не жест.
         dragDropPending();
@@ -46288,6 +47394,9 @@ function attachDragGestures() {
       cur.adapter.end(cur.st, false);
       return;
     }
+    if (cur.st === dragMove && typeof dragSetCopyMode === 'function') {
+      dragSetCopyMode(cur.st, e.altKey);
+    }
     if (e.cancelable) e.preventDefault();
     cur.adapter.move(cur.st, e.clientX, e.clientY);
   }, { passive: false });
@@ -46295,7 +47404,10 @@ function attachDragGestures() {
   document.addEventListener('pointerup', (e) => {
     if (dragPending) { dragDropPending(); return; }   // обычное нажатие — дальше клик
     const cur = dragActiveEntry();
-    if (cur && (!e || e.pointerId === cur.st.pointerId)) cur.adapter.end(cur.st, true);
+    if (cur && (!e || e.pointerId === cur.st.pointerId)) {
+      if (e && cur.st === dragMove) cur.st.copy = !!e.altKey;
+      cur.adapter.end(cur.st, true);
+    }
   });
 
   document.addEventListener('pointercancel', (e) => {
@@ -46311,9 +47423,27 @@ function attachDragGestures() {
   }, { passive: false });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight') {
+      if (dragPending) dragPending.copy = !!e.altKey;
+      const cur = dragActiveEntry();
+      if (cur && cur.st === dragMove && typeof dragSetCopyMode === 'function') {
+        dragSetCopyMode(cur.st, e.altKey);
+      }
+      return;
+    }
     if (e.key !== 'Escape') return;
     const cur = dragActiveEntry();
     if (cur) cur.adapter.end(cur.st, false);
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight') {
+      if (dragPending) dragPending.copy = !!e.altKey;
+      const cur = dragActiveEntry();
+      if (cur && cur.st === dragMove && typeof dragSetCopyMode === 'function') {
+        dragSetCopyMode(cur.st, e.altKey);
+      }
+    }
   });
 
   // 0.699: окно потеряло фокус (переключились в другую программу, свернули
@@ -46440,20 +47570,39 @@ function fillDragChip(chip, kind, info) {
   if (!chip) return;
   info = info || {};
   const isTab = kind !== 'chord';
+  const isCopy = !!info.copy;
   chip.classList.toggle('is-tab', isTab);
+  chip.classList.toggle('is-copy', isCopy);
+  chip.classList.toggle('is-multi', !!(info.multiCount && info.multiCount > 1));
+  if (info.multiCount && info.multiCount > 1) {
+    const n = info.multiCount;
+    const word = n % 10 === 1 && n % 100 !== 11 ? 'ячейка'
+      : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'ячейки' : 'ячеек';
+    const copyPill = isCopy ? '<span class="drag-chip-copy-pill">+ копия</span>' : '';
+    const tokens = Array.isArray(info.multiTokens) && info.multiTokens.length
+      ? info.multiTokens.slice(0, 4).map((tok) =>
+          '<span class="drag-chip-pill' + (tok === 'TAB' ? ' drag-chip-pill--tab' : '') + '">' + escapeHtml(tok) + '</span>'
+        ).join('') + (n > 4 ? '<span class="drag-chip-pill drag-chip-pill--more">+' + (n - 4) + '</span>' : '')
+      : '<span class="drag-chip-hint">' + escapeHtml(info.multiTitle || (n + ' ' + word)) + '</span>';
+    chip.innerHTML =
+      '<div class="drag-chip-multi-head"><strong>' + escapeHtml(n + ' ' + word) + '</strong>' + copyPill + '</div>' +
+      '<div class="drag-chip-multi-pills">' + tokens + '</div>';
+    return;
+  }
   if (!isTab) {
+    const prefix = isCopy ? '<span class="drag-chip-copy-tag">+ копия · </span>' : '';
     chip.innerHTML =
       '<strong>' + escapeHtml(info.chord || '') + '</strong>' +
-      '<span class="drag-chip-hint">' + escapeHtml(info.hint || '') + '</span>';
+      '<span class="drag-chip-hint">' + prefix + escapeHtml(info.hint || '') + '</span>';
     return;
   }
   const count = (info.notes || []).filter((n) => !n.pause).length;
   const noteWord = count % 10 === 1 && count % 100 !== 11 ? 'нота'
     : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? 'ноты' : 'нот';
   chip.innerHTML =
-    '<span class="tab-drag-chip-head"><strong>TAB</strong>' +
+    '<span class="tab-drag-chip-head"><strong>' + (isCopy ? 'TAB · + КОПИЯ' : 'TAB') + '</strong>' +
     '<span class="tab-drag-chip-count">' + count + ' ' + noteWord + ' · ' + dragLengthLabel(info.beats, info.ts) + '</span></span>' +
-    '<span class="tab-drag-chip-bars">отпустите над нужным местом</span>';
+    '<span class="tab-drag-chip-bars">' + (isCopy ? 'отпустите, чтобы вставить копию' : 'отпустите над нужным местом') + '</span>';
 }
 
 // ── Полезный груз «аккорд»: что считается аккордом и как едет длина ──────
@@ -46521,6 +47670,24 @@ function dragItemOf(st, sec) {
       notes: JSON.parse(JSON.stringify(sq.notes || [])),
     };
   }
+  if (st.kind === 'tab-bar') {
+    const sq = (sec.squares || []).find((q) => q && q.id === st.sqId && q.type === 'tab');
+    if (!sq) return null;
+    const ts = sec.timeSig || globalTimeSig;
+    const domain = tabInsertDomainFrom(sq);
+    const bars = tabBlockBars(getTabInsertBeats(sq, ts), getGridUnitsPerBar(ts));
+    const b = bars[st.barIndex];
+    if (!b) return null;
+    return {
+      kind: 'tab-bar',
+      sq,
+      barIndex: b.barIndex,
+      barStart: b.start,
+      barEnd: b.end,
+      beats: b.beats,
+      notes: tabSliceBarNotes(sq.notes, b.start, b.end, ts, domain),
+    };
+  }
   if (st.kind === 'cell') {
     const sq = (sec.squares || []).find((q) => q && q.id === st.sqId);
     const ev = sq && Array.isArray(sq.events) ? sq.events[st.ei] : null;
@@ -46553,10 +47720,8 @@ function tabRemoveInlineCellAt(sec, sq, ei) {
   if (sq.events.length <= 1) {
     sq.events[0] = { chord: '', span: oldSpan, timeSig: null };
   } else {
-    const giveIdx = ei > 0 ? ei - 1 : 1;
-    const give = sq.events[giveIdx];
-    if (give) give.span = Math.round(((Number(give.span) || 0) + oldSpan) * 1e6) / 1e6;
     sq.events.splice(ei, 1);
+    cellMoveSyncOwnBeats(sq, sec);
   }
   rhythmWindowRestore(snap);
 }
@@ -46623,6 +47788,7 @@ function dragHitTestAt(st, x, y) {
   if (el.closest('#dragChip, #dragCellGap, .drag-drop-gap, #fingering-tooltip, #preview-tooltip, #chordWheelModal')) return null;
   const card = el.closest('.chord-wrapper[data-ei]');
   if (!card || card === st.card) return null;
+  if (st.multiKeys && st.multiKeys.has(cellSelKey(card.dataset.sec, card.dataset.square, card.dataset.ei))) return null;
   if (card.classList.contains('chord-wrapper--tab') || card.closest('.square--tab')) return null;
   if (card.classList.contains('is-drag-source')) return null;
   const sqEl = card.closest('.square');
@@ -46683,12 +47849,17 @@ function dragTargetAt(st, x, y) {
     const shift = gapH > 0 && belowGap(el) ? gapH : 0;
     rows.push({ el, r, top: r.top - shift, bottom: r.bottom - shift });
   }
-  // 1) Внутрь ряда, между ячейками: у самого края ряда — не считаем, там
-  //    честнее предложить отдельный такт.
+  // 1) Внутрь ряда, между ячейками (или на границу такта внутри таб-блока):
+  //    у самого края ряда — не считаем, там честнее предложить отдельный такт.
   for (const row of rows) {
-    if (row.el.classList.contains('square--tab')) continue;
     if (yLog < row.top + DRAG_ROW_EDGE_PX || yLog > row.bottom - DRAG_ROW_EDGE_PX) continue;
     if (x < row.r.left - 12 || x > row.r.right + 12) continue;
+    if (row.el.classList.contains('square--tab')) {
+      if (st.kind === 'chord') continue;
+      const tabBar = dragTabBarInsertIndex(st, row.el, best.secId, x);
+      if (tabBar) return Object.assign({}, best, { mode: 'tab-bar', tabBar });
+      continue;
+    }
     const inline = dragInlineInsertIndex(row.el, x);
     if (inline) return Object.assign({}, best, { mode: 'cell', inline });
   }
@@ -46700,13 +47871,87 @@ function dragTargetAt(st, x, y) {
   return Object.assign({}, best, { mode: 'row', beforeEl });
 }
 
+function dragTabBarInsertIndex(st, rowEl, secId, x) {
+  if (!st || st.kind === 'chord' || !rowEl) return null;
+  const sqId = parseInt(rowEl.dataset.square, 10);
+  if (!Number.isFinite(sqId)) return null;
+  const dstSec = sections.find((s) => s && s.id === secId);
+  const dstSq = dstSec && Array.isArray(dstSec.squares)
+    ? dstSec.squares.find((q) => q && q.id === sqId && q.type === 'tab')
+    : null;
+  if (!dstSec || !dstSq) return null;
+  const srcSec = sections.find((s) => s && s.id === st.secId);
+  if (!srcSec) return null;
+  const srcTs = srcSec.timeSig || globalTimeSig;
+  const dstTs = dstSec.timeSig || globalTimeSig;
+  let srcDomain = { instrument: 'guitar' };
+  let draggedBeats = Number(st.beats) || getGridUnitsPerBar(srcTs);
+  let srcMeter = srcTs;
+  if (st.kind === 'cell') {
+    const sSq = (srcSec.squares || []).find((q) => q && q.id === st.sqId);
+    const ev = sSq && Array.isArray(sSq.events) ? sSq.events[st.ei] : null;
+    if (!ev) return null;
+    srcDomain = tabInsertDomainFrom(ev);
+    srcMeter = ev.timeSig || srcTs;
+    draggedBeats = Math.max(1 / 16, Number(ev.span) || 1);
+  } else {
+    const sSq = (srcSec.squares || []).find((q) => q && q.id === st.sqId && q.type === 'tab');
+    if (!sSq) return null;
+    srcDomain = tabInsertDomainFrom(sSq);
+    draggedBeats = st.kind === 'tab-bar' ? (Number(st.barBeats) || getGridUnitsPerBar(srcTs)) : getTabInsertBeats(sSq, srcTs);
+  }
+  if (tabInsertDomainFrom(dstSq).instrument !== srcDomain.instrument) return null;
+  if (srcMeter !== dstTs) {
+    const conv = tabInsertConvertMeter({ beats: draggedBeats, notes: [] }, srcMeter, dstTs);
+    if (!conv) return null;
+    draggedBeats = conv.beats;
+  }
+  const perBar = getGridUnitsPerBar(dstTs);
+  const barRatio = draggedBeats / Math.max(1 / 16, perBar);
+  if (barRatio < 1 - 1e-6 || Math.abs(barRatio - Math.round(barRatio)) > 1e-6) return null;
+  const bars = tabBlockBarRangesForSquare(dstSq, dstTs, rowEl);
+  if (!bars.length) return null;
+  const boundaries = [bars[0].x0];
+  for (let i = 1; i < bars.length; i += 1) boundaries.push(bars[i].x0);
+  boundaries.push(bars[bars.length - 1].x1);
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  boundaries.forEach((bx, idx) => {
+    const d = Math.abs(x - bx);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = idx;
+    }
+  });
+  return {
+    inner: rowEl.querySelector('.square-inner') || rowEl,
+    rowEl,
+    x: boundaries[bestIdx],
+    barIndex: bestIdx,
+  };
+}
+
 // Точное место броска берём по уже показанной метке: что человек видит, то и
 // получит.
 function dragDropTarget(st) {
+  if (st.tabBarTarget) {
+    const t = st.tabBarTarget;
+    return { kind: 'tab-bar', secId: t.secId, sqId: t.sqId, barIndex: t.barIndex };
+  }
   if (st.cellTarget) {
     const t = st.cellTarget;
     let ei = t.ei;
-    if (st.kind !== 'row' && st.secId === t.secId && st.sqId === t.sqId && st.ei < ei) ei -= 1;
+    if (!st.copy) {
+      if (st.multiItems && st.multiItems.length > 1) {
+        let before = 0;
+        for (const m of st.multiItems) {
+          if (m.secId === t.secId && m.sqId === t.sqId && m.ei < t.ei) before += 1;
+        }
+        ei -= before;
+      } else {
+        if (st.kind !== 'row' && st.secId === t.secId && st.sqId === t.sqId && st.ei < ei) ei -= 1;
+      }
+    }
     return { kind: 'cell', secId: t.secId, sqId: t.sqId, ei };
   }
   if (!st.gap || !st.gap.parentElement) return null;
@@ -46724,10 +47969,10 @@ function dragDropTarget(st) {
   }
   const sec = sections.find((s) => s.id === secId);
   if (!sec) return null;
-  // Груз-строку считаем «уже снятой»; у груза-ячейки квадрат-хозяин остаётся
-  // на месте, поэтому его id не выкидываем.
+  // Груз-строку считаем «уже снятой» только при переносе; при копировании (Option)
+  // исходная строка остаётся на месте.
   const without = sec.squares.map((q) => q && q.id)
-    .filter((id) => st.kind !== 'row' || id !== st.sqId);
+    .filter((id) => st.copy || st.kind !== 'row' || id !== st.sqId);
   let index = 0;
   for (const id of beforeIds) {
     if (without.indexOf(id) >= 0) index++;
@@ -46740,6 +47985,7 @@ function dragClearCellLine(st) {
   if (st.cellRow && st.cellRow !== st.gapRow) st.cellRow.classList.remove('is-drag-cell-target');
   st.cellRow = null;
   st.cellTarget = null;
+  st.tabBarTarget = null;
 }
 
 function dragClearRowGap(st) {
@@ -46750,17 +47996,21 @@ function dragClearRowGap(st) {
 function dragPlaceCellLine(st, target) {
   dragClearRowGap(st);
   const line = st.cellGap || (st.cellGap = dragCellGapEl());
-  if (st.cellRow && st.cellRow !== target.inline.rowEl) st.cellRow.classList.remove('is-drag-cell-target');
-  st.cellRow = target.inline.rowEl;
+  const box = target.mode === 'tab-bar' ? target.tabBar : target.inline;
+  if (st.cellRow && st.cellRow !== box.rowEl) st.cellRow.classList.remove('is-drag-cell-target');
+  st.cellRow = box.rowEl;
   st.cellRow.classList.add('is-drag-cell-target');
-  st.cellTarget = {
-    secId: target.secId,
-    sqId: parseInt(target.inline.rowEl.dataset.square, 10),
-    ei: target.inline.ei,
-  };
-  const innerRect = target.inline.inner.getBoundingClientRect();
+  const sqId = parseInt(box.rowEl.dataset.square, 10);
+  if (target.mode === 'tab-bar') {
+    st.cellTarget = null;
+    st.tabBarTarget = { secId: target.secId, sqId, barIndex: box.barIndex };
+  } else {
+    st.tabBarTarget = null;
+    st.cellTarget = { secId: target.secId, sqId, ei: box.ei };
+  }
+  const innerRect = box.inner.getBoundingClientRect();
   line.style.display = 'block';
-  line.style.left = Math.round(target.inline.x) + 'px';
+  line.style.left = Math.round(box.x) + 'px';
   line.style.top = Math.round(innerRect.top) + 'px';
   line.style.height = Math.round(innerRect.height) + 'px';
 }
@@ -46772,12 +48022,14 @@ function dragPlaceCellLine(st, target) {
 function dragRowBeatsForProbe(st, sec) {
   const srcSec = sections.find((s) => s.id === st.secId);
   if (!srcSec || !sec) return null;
-  if (st.kind !== 'cell') return null;
-  const sq = srcSec.squares.find((q) => q && q.id === st.sqId);
-  const ev = sq && Array.isArray(sq.events) ? sq.events[st.ei] : null;
-  let beats = Math.max(1 / 16, Number(ev && ev.span) || 1);
+  if (st.kind !== 'cell' && st.kind !== 'tab-bar') return null;
   const srcTs = srcSec.timeSig || globalTimeSig;
   const dstTs = sec.timeSig || globalTimeSig;
+  const sq = srcSec.squares.find((q) => q && q.id === st.sqId);
+  const ev = st.kind === 'cell' && sq && Array.isArray(sq.events) ? sq.events[st.ei] : null;
+  let beats = st.kind === 'tab-bar'
+    ? Math.max(1 / 16, Number(st.barBeats) || getGridUnitsPerBar(srcTs))
+    : Math.max(1 / 16, Number(ev && ev.span) || 1);
   // 0.895: у таб-ячейки может быть свой размер — переводим от него, как в
   // dragMoveCommit, иначе открытое место под грузом примеряет не тот размер.
   const srcMeter = (ev && ev.timeSig) ? ev.timeSig : srcTs;
@@ -46952,7 +48204,7 @@ function dragChordHint(st, target) {
 function dragPaintTarget(st) {
   const target = dragTargetAt(st, st.lastX, st.lastY);
   st.target = target || null;
-  if (target && target.mode === 'cell') {
+  if (target && (target.mode === 'cell' || target.mode === 'tab-bar')) {
     document.querySelectorAll('.section-card.is-drag-drop-target')
       .forEach((el) => { if (el !== target.card) el.classList.remove('is-drag-drop-target'); });
     target.card.classList.add('is-drag-drop-target');
@@ -46961,7 +48213,25 @@ function dragPaintTarget(st) {
     dragPlaceGap(st, target);
   }
   st.chip.classList.toggle('is-outside', !target);
-  if (st.kind === 'chord') fillDragChip(st.chip, st.kind, { chord: st.chord, hint: dragChordHint(st, target) });
+  fillDragChip(st.chip, st.kind, {
+    chord: st.chord,
+    beats: st.beats,
+    notes: st.notes,
+    ts: (st.sec && st.sec.timeSig) || globalTimeSig,
+    hint: st.kind === 'chord' ? dragChordHint(st, target) : '',
+    copy: !!st.copy,
+    multiCount: st.multiItems ? st.multiItems.length : 0,
+    multiTitle: st.multiTitle || '',
+    multiTokens: st.multiTokens || null,
+  });
+}
+
+function dragSetCopyMode(st, copy) {
+  const next = !!copy;
+  if (!st || !!st.copy === next) return;
+  st.copy = next;
+  document.body.classList.toggle('is-drag-copy', next);
+  dragPaintTarget(st);
 }
 
 // Источник ОСТАЁТСЯ на месте и тускнеет (0.891 для таба, 0.888 для ячейки):
@@ -46969,8 +48239,17 @@ function dragPaintTarget(st) {
 // неизменной раскладке, и страница не прыгает.
 function dragTakeSource(st) {
   const src = dragSourceEl(st);
-  if (!src) return;
-  src.classList.add('is-drag-source');
+  if (src) src.classList.add('is-drag-source');
+  if (st.multiItems && st.multiItems.length > 1) {
+    st.srcEls = [];
+    for (const m of st.multiItems) {
+      const el = document.querySelector(`.chord-wrapper[data-sec="${m.secId}"][data-square="${m.sqId}"][data-ei="${m.ei}"]`);
+      if (el) {
+        el.classList.add('is-drag-source');
+        st.srcEls.push(el);
+      }
+    }
+  }
 }
 
 // Уборка за старым рендером: до 0.891 источник таба схлопывался, и на
@@ -46983,9 +48262,11 @@ function dragUnlockPageHeight(st) {
 
 function dragSourceEl(st) {
   if (st.srcEl && st.srcEl.isConnected) return st.srcEl;
-  const sel = st.kind === 'row'
-    ? '.square--tab[data-square="' + st.sqId + '"]'
-    : '.chord-wrapper[data-square="' + st.sqId + '"][data-ei="' + st.ei + '"]';
+  const sel = st.kind === 'tab-bar'
+    ? '.square--tab[data-square="' + st.sqId + '"] .tab-bar-slot[data-bar-index="' + st.barIndex + '"]'
+    : (st.kind === 'row'
+      ? '.square--tab[data-square="' + st.sqId + '"]'
+      : '.chord-wrapper[data-square="' + st.sqId + '"][data-ei="' + st.ei + '"]');
   st.srcEl = document.querySelector(sel);
   return st.srcEl;
 }
@@ -47020,15 +48301,36 @@ function beginDrag(pending) {
   clearTimeout(pending.holdTimer); pending.holdTimer = 0;
   const sec = sections.find((s) => s.id === pending.secId);
   const item = sec ? dragItemOf(pending, sec) : null;
-  if (!item) { dragMove = null; pending.card.classList.remove('is-drag-pressed'); return; }
+  if (!item) {
+    dragMove = null;
+    pending.card.classList.remove('is-drag-pressed');
+    return;
+  }
   // Наведение «забыто»: после жеста мышью в прежней ячейке его не будет.
   currentTooltipWrapper = null;
   const rect = pending.card.getBoundingClientRect();
-  const rowEl = pending.card.closest('.square');
+  const rowEl = pending.rowEl || pending.card.closest('.square');
   const rowRect = rowEl ? rowEl.getBoundingClientRect() : rect;
   const chip = dragChipEl();
+  let multiItems = null;
+  let multiKeys = null;
+  let multiTitle = '';
+  let multiTokens = null;
+  if ((pending.kind === 'chord' || pending.kind === 'cell') && typeof cellSelOrderedItems === 'function') {
+    const srcKey = cellSelKey(pending.secId, pending.sqId, pending.ei);
+    if (cellSelKeys.has(srcKey) && cellSelKeys.size > 1) {
+      const ordered = cellSelOrderedItems();
+      if (ordered.length > 1) {
+        multiItems = ordered;
+        multiKeys = new Set(ordered.map((m) => m.key));
+        multiTokens = ordered.map((m) => (m.kind === 'tab-cell' ? 'TAB' : (m.ev.chord || '—')));
+        multiTitle = multiTokens.slice(0, 4).join(' · ') + (ordered.length > 4 ? ' …' : '');
+      }
+    }
+  }
   fillDragChip(chip, pending.kind, { chord: item.chord, beats: item.beats, notes: item.notes,
-    ts: sec.timeSig || globalTimeSig, hint: pending.kind === 'chord' ? 'перетащи в другой такт' : '' });
+    ts: sec.timeSig || globalTimeSig, hint: pending.kind === 'chord' ? 'перетащи в другой такт' : '',
+    copy: !!pending.copy, multiCount: multiItems ? multiItems.length : 0, multiTitle, multiTokens });
   chip.style.display = 'flex';
   chip.style.transition = 'none';
   chip.style.opacity = '0';
@@ -47037,10 +48339,16 @@ function beginDrag(pending) {
   const st = {
     phase: 'active',
     kind: pending.kind,
-    secId: pending.secId, sqId: pending.sqId, ei: pending.kind === 'row' ? null : pending.ei,
+    secId: pending.secId, sqId: pending.sqId,
+    ei: (pending.kind === 'row' || pending.kind === 'tab-bar') ? null : pending.ei,
+    barIndex: pending.kind === 'tab-bar' ? pending.barIndex : null,
+    barStart: pending.kind === 'tab-bar' ? pending.barStart : null,
+    barEnd: pending.kind === 'tab-bar' ? pending.barEnd : null,
+    barBeats: pending.kind === 'tab-bar' ? pending.barBeats : null,
     sec, card: pending.card, srcEl: pending.card, rowEl,
     chord: item.chord || '', beats: item.beats, notes: item.notes || [],
-    pointerId: pending.pointerId, touch: pending.touch,
+    multiItems, multiKeys, multiTitle, multiTokens,
+    pointerId: pending.pointerId, touch: pending.touch, copy: !!pending.copy,
     chip, chipW, chipH,
     dx: Math.max(16, Math.min(pending.startX - rect.left, chipW - 16)),
     dy: Math.max(16, Math.min(pending.startY - rect.top, chipH - 16)),
@@ -47048,7 +48356,7 @@ function beginDrag(pending) {
     tgtX: pending.startX, tgtY: pending.startY,
     lastX: pending.startX, lastY: pending.startY,
     cardH: rect.height || 64, rowH: rowRect.height || 0,
-    gap: null, gapRow: null, cellGap: null, cellRow: null, cellTarget: null, target: null,
+    gap: null, gapRow: null, cellGap: null, cellRow: null, cellTarget: null, tabBarTarget: null, target: null,
     rectsDirty: true, lists: null, autoScroll: 0, autoRaf: 0,
     pageSpacer: null, landedId: null,
   };
@@ -47061,7 +48369,12 @@ function beginDrag(pending) {
   chip.style.transition = 'opacity 150ms ease';
   chip.style.opacity = '1';
   pending.card.classList.remove('is-drag-pressed');
+  document.body.classList.remove('is-drag-pending');
   document.body.classList.add('is-drag-moving');
+  document.body.classList.toggle('is-drag-copy', !!st.copy);
+  dragClearBrowserSelection();
+  document.querySelectorAll('.chord-wrapper.is-buttons-armed').forEach((el) => el.classList.remove('is-buttons-armed'));
+  if (typeof armedChordWrapper !== 'undefined') armedChordWrapper = null;
   hideFingeringTooltip();
   hideFingeringTooltip(true);
   dragMove = st;
@@ -47092,11 +48405,14 @@ function dragClearVisuals(st) {
   if (st.cellGap) st.cellGap.style.display = 'none';
   dragRestoreSource(st);
   if (st.srcEl) st.srcEl.classList.remove('is-drag-pressed', 'is-drag-source');
+  if (st.srcEls) { st.srcEls.forEach((el) => el.classList.remove('is-drag-pressed', 'is-drag-source')); st.srcEls = null; }
   st.card.classList.remove('is-drag-pressed', 'is-drag-source');
   dragClearHighlights();
   st.gapRow = null;
   st.cellRow = null;
-  document.body.classList.remove('is-drag-moving');
+  document.body.classList.remove('is-drag-pending', 'is-drag-moving', 'is-drag-copy');
+  if (st.chip) st.chip.classList.remove('is-copy');
+  dragClearBrowserSelection();
 }
 
 // Бросок на то же место: ни правки, ни новой записи истории.
@@ -47113,9 +48429,26 @@ function dragSameRowOrder(st, drop) {
 
 function dragDropSame(st, drop) {
   if (!drop) return true;
+  if (st.copy) return false;
+  if (st.multiItems && st.multiItems.length > 1) {
+    if (drop.kind !== 'cell') return false;
+    const allInTarget = st.multiItems.every((m) => m.secId === drop.secId && m.sqId === drop.sqId);
+    if (!allInTarget) return false;
+    const targetSq = sections.find((s) => s.id === drop.secId)?.squares?.find((q) => q.id === drop.sqId);
+    if (!targetSq) return false;
+    const movedSet = new Set(st.multiItems.map((m) => m.ev));
+    const remaining = targetSq.events.filter((ev) => !movedSet.has(ev));
+    const at = Math.max(0, Math.min(drop.ei, remaining.length));
+    const reordered = remaining.slice(0, at).concat(st.multiItems.map((m) => m.ev), remaining.slice(at));
+    return reordered.length === targetSq.events.length && reordered.every((ev, idx) => ev === targetSq.events[idx]);
+  }
+  if (drop.kind === 'tab-bar') {
+    if (st.kind !== 'tab-bar' || drop.secId !== st.secId || drop.sqId !== st.sqId) return false;
+    return drop.barIndex === st.barIndex || drop.barIndex === st.barIndex + 1;
+  }
   if (drop.kind === 'cell') {
     if (drop.secId !== st.secId || drop.sqId !== st.sqId) return false;
-    if (st.kind === 'row') return false;
+    if (st.kind === 'row' || st.kind === 'tab-bar') return false;
     return drop.ei === st.ei;
   }
   return dragSameRowOrder(st, drop);
@@ -47123,24 +48456,217 @@ function dragDropSame(st, drop) {
 
 // Подпись после броска: говорит, что получилось на самом деле.
 function dragToastText(st, item, drop, chordAfter) {
+  if (st && st.copy) {
+    if (item.kind === 'chord') {
+      if (drop.kind === 'row') return '«' + item.chord + '» скопирован в отдельный такт';
+      return chordAfter
+        ? '«' + item.chord + '» скопирован перед «' + chordAfter + '»'
+        : '«' + item.chord + '» скопирован';
+    }
+    if (drop.kind === 'tab-bar') return 'Такт таба скопирован во вставку';
+    if (drop.kind === 'cell') {
+      return st.kind === 'tab-bar' ? 'Такт таба скопирован в ряд' : 'Таб-ячейка скопирована';
+    }
+    return st.kind === 'tab-bar' ? 'Такт таба скопирован отдельной строкой' : 'Таб-вставка скопирована';
+  }
   if (item.kind === 'chord') {
     if (drop.kind === 'row') return '«' + item.chord + '» вынесен в отдельный такт';
     return chordAfter
       ? '«' + item.chord + '» встал перед «' + chordAfter + '»'
       : '«' + item.chord + '» переехал на новое место';
   }
+  if (drop.kind === 'tab-bar') {
+    const sameSq = st.kind === 'tab-bar' && drop.secId === st.secId && drop.sqId === st.sqId;
+    return sameSq ? 'Такт таба переставлен' : 'Такт добавлен во вставку';
+  }
   if (drop.kind === 'cell') {
+    if (st.kind === 'tab-bar') return 'Такт таба перенесён в ряд';
     const sameRow = st.kind === 'cell' && drop.secId === st.secId && drop.sqId === st.sqId;
     return sameRow ? 'Таб-ячейка переставлена' : 'Таб-вставка стала ячейкой ряда';
   }
+  if (st.kind === 'tab-bar') return 'Такт таба вынесен отдельной строкой';
   return 'Таб-вставка перемещена';
+}
+
+// Вынесено перед dragMoveCommit, чтобы у самого dragMoveCommit оставались
+// ровно две штатные ветки записи (cell и row).
+function dragMoveCommitTabBar(srcSec, dstSec, st, drop, item) {
+  const destSq = (dstSec.squares || []).find((q) => q && q.id === drop.sqId && q.type === 'tab');
+  if (!destSq) return false;
+  const srcTs = srcSec.timeSig || globalTimeSig;
+  const dstTs = dstSec.timeSig || globalTimeSig;
+  const srcDomain = tabInsertDomainFrom(item.sq || item.ev);
+  const dstDomain = tabInsertDomainFrom(destSq);
+  if (srcDomain.instrument !== dstDomain.instrument) {
+    showToast('Нельзя объединить табы разных инструментов');
+    return false;
+  }
+  let beats = item.beats;
+  let notes = item.notes || [];
+  const srcMeter = (item.ev && item.ev.timeSig) ? item.ev.timeSig : srcTs;
+  if (srcMeter !== dstTs) {
+    const conv = tabInsertConvertMeter({ beats, notes }, srcMeter, dstTs);
+    if (!conv) {
+      showToast('Нельзя перенести: таб не помещается в размер этой секции');
+      return false;
+    }
+    beats = conv.beats;
+    notes = conv.notes;
+  }
+  const isCopy = !!st.copy;
+  const sameSq = st.kind === 'tab-bar' && st.secId === drop.secId && st.sqId === drop.sqId;
+  let landed = false;
+  songStore.dispatch('drag/move', () => {
+    if (sameSq && !isCopy) {
+      landed = tabMoveBarWithinSquare(destSq, st.barIndex, drop.barIndex, dstTs, dstDomain);
+    } else {
+      if (!isCopy) {
+        if (item.kind === 'tab-bar') {
+          tabExtractBarFromSquare(item.sq, st.barIndex, srcTs, srcDomain);
+        } else if (item.kind === 'tab-row') {
+          srcSec.squares = srcSec.squares.filter((q) => q && q.id !== st.sqId);
+        } else if (item.kind === 'tab-cell') {
+          tabDetachInlineCell(srcSec, item.sq, st.ei);
+        } else {
+          return;
+        }
+      }
+      landed = tabInsertBarIntoSquare(destSq, drop.barIndex, beats, notes, dstTs, dstDomain);
+    }
+    if (landed) st.landedId = destSq.id;
+  }, { quiet: true, history: 'atomic' });
+  if (!landed) return false;
+  let full = false;
+  if (!rerenderSectionSquaresDom(srcSec)) full = true;
+  if (dstSec !== srcSec && !rerenderSectionSquaresDom(dstSec)) full = true;
+  if (full) requestRender();
+  if (typeof renderSongMap === 'function') renderSongMap();
+  showToast(dragToastText(st, item, drop, ''));
+  return true;
 }
 
 // ── Запись (одна на все виды груза) ──────────────────────────────────────
 // drop.kind 'cell' — груз встаёт ячейкой ряда (перед drop.ei);
 // drop.kind 'row'  — груз становится отдельным тактом на месте drop.index.
 // Одна команда `drag/move`, одна запись истории.
+function dragMoveCommitMulti(st, drop) {
+  const items = st.multiItems;
+  if (!items || items.length < 2 || !drop || drop.kind === 'tab-bar') return false;
+  if (dragDropSame(st, drop)) return false;
+  const dstSec = sections.find((s) => s && s.id === drop.secId);
+  if (!dstSec) return false;
+  const dstTs = dstSec.timeSig || globalTimeSig;
+  const isCopy = !!st.copy;
+  let destSq = null;
+  if (drop.kind === 'cell') {
+    destSq = (dstSec.squares || []).find((q) => q && q.id === drop.sqId && q.type !== 'tab');
+    if (!destSq) return false;
+  } else if (dstSec.squares.length >= CONFIG.MAX_SQUARES_PER_SECTION) {
+    return false;
+  }
+
+  const affectedSquares = [];
+  const seenSq = new Set();
+  const trackAffected = (sec, sq) => {
+    if (!sec || !sq || seenSq.has(sq)) return;
+    seenSq.add(sq);
+    affectedSquares.push({ sec, sq });
+  };
+  if (!isCopy) items.forEach((m) => trackAffected(m.sec, m.sq));
+  if (destSq) trackAffected(dstSec, destSq);
+
+  const trackAliases = isCopy ? new Map() : null;
+  const payloads = [];
+  for (const m of items) {
+    const ev = isCopy ? JSON.parse(JSON.stringify(m.ev)) : m.ev;
+    if (isCopy) trackAliases.set(ev, m.ev);
+    if (m.kind === 'tab-cell') {
+      const srcMeter = ev.timeSig || m.sec.timeSig || globalTimeSig;
+      if (srcMeter !== dstTs && typeof tabInsertConvertMeter === 'function') {
+        const conv = tabInsertConvertMeter({ beats: Number(ev.span) || 1, notes: ev.tabNotes || ev.notes || [] }, srcMeter, dstTs);
+        if (!conv) {
+          showToast('Нельзя перенести: таб не помещается в размер этой секции');
+          return false;
+        }
+        ev.span = conv.beats;
+        ev.tabNotes = conv.notes;
+        ev.timeSig = dstTs;
+      }
+    } else {
+      ev.span = cellMoveSpanFor(m.ev, m.sec, dstSec);
+    }
+    payloads.push(ev);
+  }
+
+  let landedSq = destSq;
+  let landedAt = 0;
+  let landed = false;
+
+  songStore.dispatch('drag/move', () => {
+    const snaps = affectedSquares.map(({ sec, sq }) => rhythmWindowSnapshot(sec, sq));
+    if (!isCopy) {
+      const bySq = new Map();
+      items.forEach((m) => {
+        if (!bySq.has(m.sq)) bySq.set(m.sq, []);
+        bySq.get(m.sq).push(m);
+      });
+      bySq.forEach((list, sq) => {
+        const sec = list[0].sec;
+        const restSpan = getGridUnitsPerBar(sec.timeSig || globalTimeSig);
+        list.slice().sort((a, b) => b.ei - a.ei).forEach((m) => {
+          const idx = sq.events.indexOf(m.ev);
+          if (idx >= 0) {
+            sq.events.splice(idx, 1);
+            dropPreferredFingeringsAt(sec.id, sq.id, idx);
+          }
+        });
+        if (!sq.events.length) sq.events.push({ chord: '', span: restSpan, timeSig: null });
+      });
+    }
+
+    if (drop.kind === 'cell') {
+      landedAt = Math.max(0, Math.min(drop.ei, destSq.events.length));
+      destSq.events.splice(landedAt, 0, ...payloads);
+      landedSq = destSq;
+    } else {
+      const square = { id: nextId++, repeat: 1, events: payloads, customBeats: null };
+      const at = Math.max(0, Math.min(drop.index, dstSec.squares.length));
+      dstSec.squares.splice(at, 0, square);
+      landedSq = square;
+      landedAt = 0;
+      trackAffected(dstSec, square);
+    }
+
+    affectedSquares.forEach(({ sec, sq }) => cellMoveSyncOwnBeats(sq, sec));
+    snaps.forEach((snap) => rhythmWindowRestore(snap));
+    for (let k = 0; k < payloads.length; k += 1) {
+      dropPreferredFingeringsAt(dstSec.id, landedSq.id, landedAt + k);
+    }
+
+    const secs = Array.from(new Set([...(isCopy ? [] : items.map((m) => m.sec)), dstSec]));
+    if (window.StruChordNoteCandidate && typeof window.StruChordNoteCandidate.refreshManaged === 'function') {
+      secs.forEach((sec) => {
+        try { window.StruChordNoteCandidate.refreshManaged(sec); } catch (_) {}
+      });
+    }
+    if (keyMode === 'auto') refreshAutoDetectedKey();
+
+    if (typeof cellSelSetKeys === 'function') {
+      const nextKeys = payloads.map((_, k) => cellSelKey(dstSec.id, landedSq.id, landedAt + k));
+      cellSelSetKeys(nextKeys, { secId: dstSec.id, sqId: landedSq.id, ei: landedAt });
+    }
+    st.landedId = landedSq.id;
+    landed = true;
+  }, { quiet: true, history: 'atomic', ...(trackAliases ? { trackAliases } : {}) });
+
+  if (!landed) return false;
+  if (typeof render === 'function') render();
+  showToast((isCopy ? 'Скопировано ячеек: ' : 'Перенесено ячеек: ') + payloads.length);
+  return true;
+}
+
 function dragMoveCommit(st, drop) {
+  if (st.multiItems && st.multiItems.length > 1) return dragMoveCommitMulti(st, drop);
   const srcSec = sections.find((s) => s && s.id === st.secId);
   if (!srcSec || !drop) return false;
   const dstSec = drop.secId === st.secId ? srcSec : sections.find((s) => s && s.id === drop.secId);
@@ -47150,6 +48676,12 @@ function dragMoveCommit(st, drop) {
   const item = dragItemOf(st, srcSec);
   if (!item) return false;
   const isChord = item.kind === 'chord';
+  const isCopy = !!st.copy;
+  if (drop.kind === 'tab-bar') {
+    if (isChord) return false;
+    return dragMoveCommitTabBar(srcSec, dstSec, st, drop, item);
+  }
+  const itemDomain = !isChord ? tabInsertDomainFrom(item.sq || item.ev) : null;
 
   // Длина груза в единицах приёмника.
   let beats = item.beats;
@@ -47187,10 +48719,18 @@ function dragMoveCommit(st, drop) {
   let landed = false;
   let squaresChanged = !isChord;       // таб всегда меняет набор строк/квадратов
   let srcSqAfter = null, dstSqAfter = null, srcAt = -1, dstAt = -1;
+  const clonedEv = isChord && isCopy ? JSON.parse(JSON.stringify(item.ev)) : null;
+  const trackAliases = clonedEv ? new Map([[clonedEv, item.ev]]) : null;
 
   const takeSource = () => {
+    if (isCopy) return;
     if (item.kind === 'tab-row') {
       srcSec.squares = srcSec.squares.filter((q) => q && q.id !== st.sqId);
+      squaresChanged = true;
+      return;
+    }
+    if (item.kind === 'tab-bar') {
+      tabExtractBarFromSquare(item.sq, st.barIndex, srcTs, itemDomain);
       squaresChanged = true;
       return;
     }
@@ -47208,15 +48748,17 @@ function dragMoveCommit(st, drop) {
 
   const afterChordMove = () => {
     if (!isChord) return;
-    cellMoveSyncOwnBeats(item.sq, srcSec);
-    if (!squaresChanged) {
-      // Ритм-рулоны привязаны к номеру ячейки: после сдвига окна пересобираем.
-      if (typeof regridSquareRollsToFit === 'function') {
-        try { regridSquareRollsToFit(srcSec, item.sq); } catch (_) { /* не валим */ }
+    if (!isCopy) {
+      cellMoveSyncOwnBeats(item.sq, srcSec);
+      if (!squaresChanged) {
+        // Ритм-рулоны привязаны к номеру ячейки: после сдвига окна пересобираем.
+        if (typeof regridSquareRollsToFit === 'function') {
+          try { regridSquareRollsToFit(srcSec, item.sq); } catch (_) { /* не валим */ }
+        }
       }
+      // Запомненный хват привязан к (аккорд, место): старое место его теряет.
+      dropPreferredFingeringsAt(srcSec.id, item.sq.id, srcAt);
     }
-    // Запомненный хват привязан к (аккорд, место): старое место его теряет.
-    dropPreferredFingeringsAt(srcSec.id, item.sq.id, srcAt);
     // Автоаккомпанемент разделов (notes-v1) выводится из аккордов —
     // пересчитываем внутри той же записи истории, чтобы отмена вернула и его.
     const secs = srcSec === dstSec ? [srcSec] : [srcSec, dstSec];
@@ -47236,7 +48778,15 @@ function dragMoveCommit(st, drop) {
     const sameSq = st.secId === drop.secId && st.sqId === drop.sqId && st.kind !== 'row';
     songStore.dispatch('drag/move', () => {
       if (isChord) {
-        if (sameSq) {
+        if (isCopy) {
+          const snap = rhythmWindowSnapshot(dstSec, destSq);
+          clonedEv.span = cellMoveSpanFor(item.ev, srcSec, dstSec);
+          dstAt = Math.max(0, Math.min(drop.ei, destSq.events.length));
+          destSq.events.splice(dstAt, 0, clonedEv);
+          cellMoveSyncOwnBeats(destSq, dstSec);
+          rhythmWindowRestore(snap);
+          dstSqAfter = destSq;
+        } else if (sameSq) {
           // Перестановка внутри того же ряда — двигаем сам объект: длины
           // соседей не меняются.
           const [ev] = destSq.events.splice(st.ei, 1);
@@ -47258,6 +48808,15 @@ function dragMoveCommit(st, drop) {
         return;
       }
       if (st.kind === 'cell' && sameSq) {
+        if (isCopy) {
+          tabCommitInlineInsertion(destSq, 'before', drop.ei, cellBeats,
+            tabInsertCleanNotes(notes, cellBeats, dstTs, itemDomain), dstTs, itemDomain);
+          cellMoveSyncOwnBeats(destSq, dstSec);
+          dstSqAfter = destSq;
+          st.landedId = destSq.id;
+          landed = true;
+          return;
+        }
         // 0.898: перенос таб-ячейки ВНУТРИ своего ряда — это перестановка
         // событий, а окна ритма лежат в пуле по НОМЕРУ события. Без перевеса
         // окон соседи получали чужие окна, а на таб-ячейку попадало окно
@@ -47273,18 +48832,22 @@ function dragMoveCommit(st, drop) {
       } else {
         takeSource();
         tabCommitInlineInsertion(destSq, 'before', drop.ei, cellBeats,
-          tabInsertCleanNotes(notes, cellBeats, dstTs), dstTs);
-        cellMoveSyncOwnBeats(srcSec === dstSec ? destSq : destSq, dstSec);
+          tabInsertCleanNotes(notes, cellBeats, dstTs, itemDomain), dstTs, itemDomain);
+        cellMoveSyncOwnBeats(destSq, dstSec);
+        if (isCopy) dstSqAfter = destSq;
       }
       st.landedId = destSq.id;
       landed = true;
-    }, { quiet: true, history: 'atomic' });
+    }, { quiet: true, history: 'atomic', ...(trackAliases ? { trackAliases } : {}) });
   } else {
     songStore.dispatch('drag/move', () => {
       if (isChord) {
         takeSource();
-        item.ev.span = cellMoveSpanFor(item.ev, srcSec, dstSec);
-        const square = { id: nextId++, repeat: 1, events: [item.ev], customBeats: null };
+        const ev = isCopy ? clonedEv : item.ev;
+        ev.span = cellMoveSpanFor(item.ev, srcSec, dstSec);
+        const square = isCopy
+          ? { id: nextId++, repeat: 1, events: [clonedEv], customBeats: null }
+          : { id: nextId++, repeat: 1, events: [item.ev], customBeats: null };
         const at = Math.max(0, Math.min(drop.index, dstSec.squares.length));
         dstSec.squares.splice(at, 0, square);
         cellMoveSyncOwnBeats(square, dstSec);
@@ -47296,9 +48859,9 @@ function dragMoveCommit(st, drop) {
         landed = true;
         return;
       }
-      // Таб: строка меняет только место (тот же квадрат), ячейка становится
-      // отдельной строкой.
-      const kept = st.kind === 'row' ? srcSec.squares.find((q) => q && q.id === st.sqId) : null;
+      // Таб: при переносе строка меняет только место (тот же квадрат),
+      // при копировании или из ячейки/такта создаётся новый квадрат.
+      const kept = (!isCopy && st.kind === 'row') ? srcSec.squares.find((q) => q && q.id === st.sqId) : null;
       takeSource();
       let target = kept;
       if (target) {
@@ -47310,7 +48873,8 @@ function dragMoveCommit(st, drop) {
           type: 'tab',
           repeat: 1,
           beats: rowBeats,
-          notes: tabInsertCleanNotes(notes, rowBeats, dstTs),
+          notes: tabInsertCleanNotes(notes, rowBeats, dstTs, itemDomain),
+          ...tabInsertDomainPatch(itemDomain),
           events: [],
           customBeats: null,
         };
@@ -47319,7 +48883,7 @@ function dragMoveCommit(st, drop) {
       dstSec.squares.splice(at, 0, target);
       st.landedId = target.id;
       landed = true;
-    }, { quiet: true, history: 'atomic' });
+    }, { quiet: true, history: 'atomic', ...(trackAliases ? { trackAliases } : {}) });
   }
 
   if (!landed) return false;
@@ -47417,6 +48981,30 @@ function dragMatch(target, e) {
   let kind = 'chord';
   let ei = null;
   if (rowCard) {
+    const sec = sections.find((s) => s && s.id === secId);
+    const sq = sec && Array.isArray(sec.squares) ? sec.squares.find((q) => q && q.id === sqId && q.type === 'tab') : null;
+    const ts = (sec && sec.timeSig) || globalTimeSig;
+    const bars = sq ? tabBlockBarRangesForSquare(sq, ts, rowCard) : [];
+    if (bars.length > 1) {
+      const hit = tabBlockBarAtRanges(bars, e && Number.isFinite(e.clientX) ? e.clientX : NaN);
+      if (hit) {
+        const slot = pressTarget.closest('.tab-bar-slot')
+          || rowCard.querySelector('.tab-bar-slot[data-bar-index="' + hit.barIndex + '"]');
+        return {
+          kind: 'tab-bar',
+          ei: null,
+          barIndex: hit.barIndex,
+          barStart: hit.start,
+          barEnd: hit.end,
+          barBeats: hit.beats,
+          card: slot || rowCard.querySelector('.tab-insert') || rowCard,
+          rowEl: rowCard,
+          secId,
+          sqId,
+          pressedClass: 'is-drag-pressed',
+        };
+      }
+    }
     kind = 'row';
   } else {
     ei = Number.parseInt(card.dataset.ei, 10);
@@ -54104,15 +55692,23 @@ function pluckString(ctx, opts) {
   }
 }
 
-// B-12.12: проигрывание одной таб-ноты тембром песни (гитарный пресет).
+// B-12.12: проигрывание одной таб-ноты тембром песни (гитара / укулеле).
 function playTabNote(stringIdx, fret) {
-  const ctx = audioCtx;
+  const editor = typeof tabInsertEditorState !== 'undefined' ? tabInsertEditorState : null;
+  if (editor && typeof tabPlayNoteAtEditor === 'function') {
+    tabPlayNoteAtEditor(editor, stringIdx, fret);
+    return;
+  }
+  const ctx = getAudioContext();
   if (!ctx) return;
+  if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    try { ctx.resume(); } catch (_) {}
+  }
   const freqs = songLegacyStringFreqs();
   const base = freqs[stringIdx];
   if (!base) return;
   const freq = base * Math.pow(2, fret / 12);
-  pluckString(ctx, { freq, startTime: ctx.currentTime, gain: 0.5, duration: 1.2, brightness: 0.5, pan: 0 });
+  pluckString(ctx, { freq, startTime: ctx.currentTime + 0.01, gain: 0.5, duration: 1.2, brightness: 0.5, pan: 0 });
 }
 
 // Проигрывает все ноты таб-квадрата в момент времени evStart, позиционируя
@@ -63276,6 +64872,11 @@ function initContextualChordWheel() {
     if (container?.contains(event.target) || owner?.contains(event.target)) return;
     const nextOwner = event.target.closest?.('.chord-wrapper');
     const nextInput = nextOwner?.querySelector('.chord-input');
+    if (event.shiftKey || event.metaKey || event.ctrlKey) {
+      if (nextOwner && typeof cellSelSeedFromOwner === 'function') cellSelSeedFromOwner(owner);
+      closeChordWheel();
+      return;
+    }
     // Один click по другой readonly-ячейке меняет owner: круг не исчезает,
     // а спокойно переезжает. Контролы ячейки остаются обычными внешними
     // действиями и, как прежде, закрывают круг.
@@ -66853,8 +68454,466 @@ function updateMetronomeUIForTimeSig(ts) {
     // (subdivision не меняем автоматически – оставляем выбор пользователя)
   }
 }
+// ========== МНОЖЕСТВЕННОЕ ВЫДЕЛЕНИЕ И ОПЕРАЦИИ С ГРУППОЙ ЯЧЕЕК (B-33) ==========
+let cellSelKeys = new Set();
+let cellSelAnchor = null;
+let cellSelClipboard = null;
+
+function cellSelKey(secId, sqId, ei) {
+  return String(secId) + ':' + String(sqId) + ':' + String(ei);
+}
+
+function cellSelParseKey(key) {
+  const parts = String(key || '').split(':');
+  if (parts.length !== 3) return null;
+  const secId = Number(parts[0]), sqId = Number(parts[1]), ei = Number(parts[2]);
+  if (!Number.isFinite(secId) || !Number.isFinite(sqId) || !Number.isFinite(ei)) return null;
+  return { secId, sqId, ei };
+}
+
+function cellSelAllLinear() {
+  const list = [];
+  for (const sec of (sections || [])) {
+    if (!sec || !Array.isArray(sec.squares)) continue;
+    for (const sq of sec.squares) {
+      if (!sq || sq.type === 'tab' || !Array.isArray(sq.events)) continue;
+      for (let ei = 0; ei < sq.events.length; ei += 1) {
+        const ev = sq.events[ei];
+        if (!ev) continue;
+        list.push({
+          secId: sec.id,
+          sqId: sq.id,
+          ei,
+          key: cellSelKey(sec.id, sq.id, ei),
+          sec,
+          sq,
+          ev,
+          kind: isInlineTabEvent(ev) ? 'tab-cell' : 'chord',
+        });
+      }
+    }
+  }
+  return list;
+}
+
+function cellSelOrderedItems() {
+  if (!cellSelKeys.size) return [];
+  return cellSelAllLinear().filter((item) => cellSelKeys.has(item.key));
+}
+
+function cellSelSetKeys(keys, anchor) {
+  cellSelKeys = new Set(keys || []);
+  cellSelAnchor = anchor ? { secId: Number(anchor.secId), sqId: Number(anchor.sqId), ei: Number(anchor.ei) } : null;
+  syncCellSelectionDom();
+}
+
+function cellSelClear() {
+  if (!cellSelKeys.size && !cellSelAnchor) return;
+  cellSelKeys.clear();
+  cellSelAnchor = null;
+  syncCellSelectionDom();
+}
+
+function cellSelSeedFromOwner(owner) {
+  if (!owner || !owner.dataset) return;
+  const secId = Number(owner.dataset.sec), sqId = Number(owner.dataset.square), ei = Number(owner.dataset.ei);
+  if (!Number.isFinite(secId) || !Number.isFinite(sqId) || !Number.isFinite(ei)) return;
+  if (cellSelKeys.size === 0) {
+    const k = cellSelKey(secId, sqId, ei);
+    cellSelKeys.add(k);
+    cellSelAnchor = { secId, sqId, ei };
+  }
+}
+
+function cellSelCountWord(n) {
+  return n % 10 === 1 && n % 100 !== 11 ? 'ячейка'
+    : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'ячейки' : 'ячеек';
+}
+
+function cellSelSyncBar() {
+  if (typeof document === 'undefined' || !document.body) return;
+  let bar = document.getElementById('cellSelectionBar');
+  const items = cellSelOrderedItems();
+  if (!items.length) {
+    if (bar) bar.classList.remove('is-open');
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'cellSelectionBar';
+    bar.className = 'cell-sel-bar';
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', 'Операции с выделенными ячейками');
+    const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+    const mod = isMac ? '⌘' : 'Ctrl+';
+    bar.innerHTML =
+      '<div class="cell-sel-bar-meta">' +
+        '<span class="cell-sel-bar-dot" aria-hidden="true"></span>' +
+        '<span class="cell-sel-bar-count"></span>' +
+        '<span class="cell-sel-bar-preview"></span>' +
+      '</div>' +
+      '<span class="cell-sel-bar-sep" aria-hidden="true"></span>' +
+      '<div class="cell-sel-bar-actions">' +
+        '<button type="button" class="cell-sel-bar-btn" data-sel-act="copy" title="Копировать (' + mod + 'C)">Копировать <span class="cell-sel-bar-kbd">' + mod + 'C</span></button>' +
+        '<button type="button" class="cell-sel-bar-btn" data-sel-act="cut" title="Вырезать (' + mod + 'X)">Вырезать <span class="cell-sel-bar-kbd">' + mod + 'X</span></button>' +
+        '<button type="button" class="cell-sel-bar-btn" data-sel-act="paste" title="Вставить (' + mod + 'V)">Вставить <span class="cell-sel-bar-kbd">' + mod + 'V</span></button>' +
+        '<button type="button" class="cell-sel-bar-btn cell-sel-bar-btn--danger" data-sel-act="delete" title="Удалить (Delete)">Удалить <span class="cell-sel-bar-kbd">⌫</span></button>' +
+        '<button type="button" class="cell-sel-bar-close" data-sel-act="clear" title="Снять выделение (Esc)" aria-label="Снять выделение">×</button>' +
+      '</div>';
+    bar.addEventListener('click', (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-sel-act]') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const act = btn.dataset.selAct;
+      if (act === 'copy') cellSelCopySelected();
+      else if (act === 'cut') cellSelCutSelected();
+      else if (act === 'paste') cellSelPasteAtSelection();
+      else if (act === 'delete') cellSelDeleteSelected();
+      else if (act === 'clear') cellSelClear();
+    });
+    document.body.appendChild(bar);
+  }
+  const n = items.length;
+  const countEl = bar.querySelector('.cell-sel-bar-count');
+  const prevEl = bar.querySelector('.cell-sel-bar-preview');
+  const pasteBtn = bar.querySelector('[data-sel-act="paste"]');
+  if (countEl) countEl.textContent = n + ' ' + cellSelCountWord(n);
+  if (prevEl) {
+    const tokens = items.slice(0, 3).map((m) => (m.kind === 'tab-cell' ? 'TAB' : (m.ev.chord || '—')));
+    prevEl.textContent = tokens.join(' · ') + (n > 3 ? ' …' : '');
+  }
+  if (pasteBtn) pasteBtn.disabled = !(cellSelClipboard && Array.isArray(cellSelClipboard.items) && cellSelClipboard.items.length);
+  bar.classList.add('is-open');
+}
+
+function syncCellSelectionDom() {
+  const valid = new Set(cellSelAllLinear().map((item) => item.key));
+  for (const k of Array.from(cellSelKeys)) {
+    if (!valid.has(k)) cellSelKeys.delete(k);
+  }
+  if (cellSelAnchor && !valid.has(cellSelKey(cellSelAnchor.secId, cellSelAnchor.sqId, cellSelAnchor.ei))) {
+    cellSelAnchor = null;
+  }
+  const anchorKey = cellSelAnchor ? cellSelKey(cellSelAnchor.secId, cellSelAnchor.sqId, cellSelAnchor.ei) : null;
+  document.querySelectorAll('#sectionsContainer .square-inner').forEach((inner) => {
+    const wrappers = Array.from(inner.querySelectorAll(':scope > .chord-wrapper[data-sec][data-square][data-ei]'));
+    for (let i = 0; i < wrappers.length; i += 1) {
+      const w = wrappers[i];
+      const k = cellSelKey(w.dataset.sec, w.dataset.square, w.dataset.ei);
+      const isMulti = cellSelKeys.has(k);
+      const prev = i > 0 ? wrappers[i - 1] : null;
+      const next = i < wrappers.length - 1 ? wrappers[i + 1] : null;
+      const joinLeft = isMulti && prev && cellSelKeys.has(cellSelKey(prev.dataset.sec, prev.dataset.square, prev.dataset.ei));
+      const joinRight = isMulti && next && cellSelKeys.has(cellSelKey(next.dataset.sec, next.dataset.square, next.dataset.ei));
+      const isWheel = typeof activeChordInput !== 'undefined' && activeChordInput && w.contains(activeChordInput) &&
+        (DOM.chordWheelModal?.classList.contains('open') || !activeChordInput.hasAttribute('readonly'));
+      w.classList.toggle('is-cell-selected', isMulti || !!isWheel);
+      w.classList.toggle('is-cell-multi-selected', isMulti);
+      w.classList.toggle('is-cell-sel-join-left', !!joinLeft);
+      w.classList.toggle('is-cell-sel-join-right', !!joinRight);
+      w.classList.toggle('is-cell-sel-anchor', isMulti && k === anchorKey);
+    }
+  });
+  cellSelSyncBar();
+}
+
+function cellSelHandleClick(w, e) {
+  if (!w || !w.dataset) return;
+  if (e) { e.preventDefault(); e.stopPropagation(); }
+  const secId = Number(w.dataset.sec), sqId = Number(w.dataset.square), ei = Number(w.dataset.ei);
+  if (!Number.isFinite(secId) || !Number.isFinite(sqId) || !Number.isFinite(ei)) return;
+  const clickedKey = cellSelKey(secId, sqId, ei);
+
+  const isCmd = !!(e && (e.metaKey || e.ctrlKey));
+  const isShift = !!(e && e.shiftKey);
+
+  if (cellSelKeys.size === 0 && typeof wheelOwnerFor === 'function') {
+    const openOwner = (DOM.chordWheelModal?.classList.contains('open') || (typeof activeChordInput !== 'undefined' && activeChordInput && !activeChordInput.hasAttribute('readonly')))
+      ? wheelOwnerFor()
+      : null;
+    if (openOwner && (isShift || openOwner !== w)) cellSelSeedFromOwner(openOwner);
+  }
+  if (typeof closeChordWheel === 'function' && DOM.chordWheelModal?.classList.contains('open')) {
+    closeChordWheel();
+  }
+  if (typeof hideFingeringTooltip === 'function') {
+    hideFingeringTooltip();
+    hideFingeringTooltip(true);
+  }
+
+  if (isShift) {
+    const all = cellSelAllLinear();
+    const targetIdx = all.findIndex((item) => item.key === clickedKey);
+    if (targetIdx < 0) return;
+    const anchorIdx = cellSelAnchor
+      ? all.findIndex((item) => item.key === cellSelKey(cellSelAnchor.secId, cellSelAnchor.sqId, cellSelAnchor.ei))
+      : -1;
+    if (anchorIdx < 0) {
+      cellSelAnchor = { secId, sqId, ei };
+      cellSelKeys = new Set([clickedKey]);
+    } else {
+      const from = Math.min(anchorIdx, targetIdx);
+      const to = Math.max(anchorIdx, targetIdx);
+      if (!isCmd) cellSelKeys.clear();
+      for (let i = from; i <= to; i += 1) cellSelKeys.add(all[i].key);
+    }
+    syncCellSelectionDom();
+    return;
+  }
+
+  if (isCmd) {
+    if (cellSelKeys.has(clickedKey)) {
+      cellSelKeys.delete(clickedKey);
+      if (cellSelAnchor && cellSelKey(cellSelAnchor.secId, cellSelAnchor.sqId, cellSelAnchor.ei) === clickedKey) {
+        const lastKey = Array.from(cellSelKeys).pop() || null;
+        cellSelAnchor = lastKey ? cellSelParseKey(lastKey) : null;
+      }
+    } else {
+      cellSelKeys.add(clickedKey);
+      cellSelAnchor = { secId, sqId, ei };
+    }
+    syncCellSelectionDom();
+  }
+}
+
+function handleInlineTabCellClick(sid, sqid, ei, event) {
+  if (typeof isResizing !== 'undefined' && isResizing) return;
+  if (event && event.target && event.target.closest('.chord-buttons,.resize-handle,.square-resize-handle')) return;
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  const w = event && event.currentTarget && event.currentTarget.closest
+    ? event.currentTarget.closest('.chord-wrapper[data-sec][data-square][data-ei]')
+    : document.querySelector(`.chord-wrapper[data-sec="${sid}"][data-square="${sqid}"][data-ei="${ei}"]`);
+  if (event && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+    if (w) cellSelHandleClick(w, event);
+    return;
+  }
+  if (cellSelKeys.size > 0) cellSelClear();
+  openTabInsertEditor(sid, sqid, { ei });
+}
+
+function cellSelCopySelected() {
+  let items = cellSelOrderedItems();
+  if (!items.length && typeof wheelOwnerFor === 'function' && DOM.chordWheelModal?.classList.contains('open')) {
+    const owner = wheelOwnerFor();
+    if (owner) {
+      cellSelSeedFromOwner(owner);
+      items = cellSelOrderedItems();
+    }
+  }
+  if (!items.length) return false;
+  const T = window.StruChordTracks;
+  cellSelClipboard = {
+    items: items.map((m) => ({
+      ev: JSON.parse(JSON.stringify(m.ev)),
+      srcTimeSig: m.sec.timeSig || globalTimeSig,
+      trackData: T && typeof T.snapshotCellData === 'function' ? T.snapshotCellData(m.key) : null,
+    })),
+  };
+  cellSelSyncBar();
+  showToast('Скопировано ячеек: ' + items.length);
+  return true;
+}
+
+function cellSelDeleteSelected(toastVerb) {
+  const items = cellSelOrderedItems();
+  if (!items.length) return false;
+  const affectedSquares = [];
+  const seenSq = new Set();
+  items.forEach((m) => {
+    if (!seenSq.has(m.sq)) { seenSq.add(m.sq); affectedSquares.push({ sec: m.sec, sq: m.sq }); }
+  });
+
+  songStore.dispatch('cells/delete', () => {
+    const snaps = affectedSquares.map(({ sec, sq }) => rhythmWindowSnapshot(sec, sq));
+    const bySq = new Map();
+    items.forEach((m) => {
+      if (!bySq.has(m.sq)) bySq.set(m.sq, []);
+      bySq.get(m.sq).push(m);
+    });
+    bySq.forEach((list, sq) => {
+      const sec = list[0].sec;
+      const restSpan = getGridUnitsPerBar(sec.timeSig || globalTimeSig);
+      list.slice().sort((a, b) => b.ei - a.ei).forEach((m) => {
+        const idx = sq.events.indexOf(m.ev);
+        if (idx >= 0) {
+          sq.events.splice(idx, 1);
+          dropPreferredFingeringsAt(sec.id, sq.id, idx);
+        }
+      });
+      if (!sq.events.length) sq.events.push({ chord: '', span: restSpan, timeSig: null });
+    });
+
+    affectedSquares.forEach(({ sec, sq }) => cellMoveSyncOwnBeats(sq, sec));
+    snaps.forEach((snap) => rhythmWindowRestore(snap));
+    const secs = Array.from(new Set(items.map((m) => m.sec)));
+    if (window.StruChordNoteCandidate && typeof window.StruChordNoteCandidate.refreshManaged === 'function') {
+      secs.forEach((sec) => {
+        try { window.StruChordNoteCandidate.refreshManaged(sec); } catch (_) {}
+      });
+    }
+    if (keyMode === 'auto') refreshAutoDetectedKey();
+  }, { quiet: true, history: 'atomic' });
+
+  cellSelClear();
+  if (typeof render === 'function') render();
+  showToast((toastVerb || 'Удалено ячеек: ') + items.length);
+  return true;
+}
+
+function cellSelCutSelected() {
+  const items = cellSelOrderedItems();
+  if (!items.length) return false;
+  cellSelCopySelected();
+  return cellSelDeleteSelected('Вырезано ячеек: ');
+}
+
+function cellSelPasteAtSelection() {
+  if (!cellSelClipboard || !Array.isArray(cellSelClipboard.items) || !cellSelClipboard.items.length) return false;
+  let items = cellSelOrderedItems();
+  if (!items.length && typeof wheelOwnerFor === 'function' && DOM.chordWheelModal?.classList.contains('open')) {
+    const owner = wheelOwnerFor();
+    if (owner) {
+      cellSelSeedFromOwner(owner);
+      items = cellSelOrderedItems();
+    }
+  }
+  if (!items.length) return false;
+
+  const anchorItem = items[items.length - 1];
+  const dstSec = anchorItem.sec;
+  const destSq = anchorItem.sq;
+  const dstTs = dstSec.timeSig || globalTimeSig;
+  const replaceSingleEmpty = items.length === 1 && !isInlineTabEvent(anchorItem.ev) &&
+    (!anchorItem.ev.chord || !anchorItem.ev.chord.trim());
+  const insertAt = replaceSingleEmpty ? anchorItem.ei : anchorItem.ei + 1;
+
+  const payloads = [];
+  for (const clip of cellSelClipboard.items) {
+    const ev = JSON.parse(JSON.stringify(clip.ev));
+    if (isInlineTabEvent(ev)) {
+      const srcMeter = ev.timeSig || clip.srcTimeSig || globalTimeSig;
+      if (srcMeter !== dstTs && typeof tabInsertConvertMeter === 'function') {
+        const conv = tabInsertConvertMeter({ beats: Number(ev.span) || 1, notes: ev.tabNotes || ev.notes || [] }, srcMeter, dstTs);
+        if (!conv) {
+          showToast('Нельзя вставить: таб не помещается в размер этой секции');
+          return false;
+        }
+        ev.span = conv.beats;
+        ev.tabNotes = conv.notes;
+        ev.timeSig = dstTs;
+      }
+    } else {
+      const own = Number(ev.span) || 1;
+      if (!ev.timeSig && clip.srcTimeSig && clip.srcTimeSig !== dstTs && typeof convertSpanBetweenTimeSigs === 'function') {
+        ev.span = convertSpanBetweenTimeSigs(own, clip.srcTimeSig, dstTs);
+      }
+    }
+    payloads.push(ev);
+  }
+
+  const T = window.StruChordTracks;
+  const pasteTrackEntries = [];
+  if (T && typeof T.restoreCellData === 'function') {
+    for (let k = 0; k < payloads.length; k += 1) {
+      const data = cellSelClipboard.items[k]?.trackData;
+      if (data && Object.keys(data).length) {
+        pasteTrackEntries.push({ key: cellSelKey(dstSec.id, destSq.id, insertAt + k), data });
+      }
+    }
+  }
+
+  songStore.dispatch('cells/paste', () => {
+    const snap = rhythmWindowSnapshot(dstSec, destSq);
+    if (replaceSingleEmpty) {
+      dropPreferredFingeringsAt(dstSec.id, destSq.id, anchorItem.ei);
+      destSq.events.splice(anchorItem.ei, 1, ...payloads);
+    } else {
+      destSq.events.splice(insertAt, 0, ...payloads);
+    }
+    cellMoveSyncOwnBeats(destSq, dstSec);
+    rhythmWindowRestore(snap);
+    for (let k = 0; k < payloads.length; k += 1) {
+      dropPreferredFingeringsAt(dstSec.id, destSq.id, insertAt + k);
+    }
+    if (window.StruChordNoteCandidate && typeof window.StruChordNoteCandidate.refreshManaged === 'function') {
+      try { window.StruChordNoteCandidate.refreshManaged(dstSec); } catch (_) {}
+    }
+    if (keyMode === 'auto') refreshAutoDetectedKey();
+  }, {
+    quiet: true,
+    history: 'atomic',
+    ...(pasteTrackEntries.length ? { afterTrackReconcile: () => T.restoreCellData(pasteTrackEntries) } : {}),
+  });
+
+  const nextKeys = payloads.map((_, k) => cellSelKey(dstSec.id, destSq.id, insertAt + k));
+  cellSelSetKeys(nextKeys, { secId: dstSec.id, sqId: destSq.id, ei: insertAt });
+  if (typeof closeChordWheel === 'function' && DOM.chordWheelModal?.classList.contains('open')) {
+    closeChordWheel();
+  }
+  if (typeof render === 'function') render();
+  showToast('Вставлено ячеек: ' + payloads.length);
+  return true;
+}
+
+if (!window.__cellSelGlobalReady) {
+  window.__cellSelGlobalReady = true;
+  document.addEventListener('click', (e) => {
+    if (!cellSelKeys.size) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) return;
+    if (typeof dragClickSuppressed === 'function' && dragClickSuppressed()) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('.chord-wrapper, .chord-wheel-modal, .tab-insert-editor, .cell-sel-bar, button, a, input, select, textarea, .modal')) return;
+    cellSelClear();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    const inField = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !t.readOnly) || t.isContentEditable);
+    if (inField) return;
+    if (typeof tabInsertEditorState !== 'undefined' && tabInsertEditorState) return;
+    const smPanel = document.getElementById('songmap');
+    if (smPanel && smPanel.classList.contains('is-open')) return;
+    if (typeof dragActiveSession === 'function' && dragActiveSession()) return;
+
+    if (e.key === 'Escape' && cellSelKeys.size > 0) {
+      e.preventDefault();
+      cellSelClear();
+      return;
+    }
+
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (cellSelKeys.size > 0) {
+        e.preventDefault();
+        cellSelDeleteSelected();
+      }
+      return;
+    }
+
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const code = e.code || '';
+    const k = (e.key || '').toLowerCase();
+    if (code === 'KeyC' || k === 'c' || k === 'с') {
+      if (cellSelKeys.size > 0 || (DOM.chordWheelModal?.classList.contains('open') && typeof wheelOwnerFor === 'function' && wheelOwnerFor())) {
+        if (cellSelCopySelected()) e.preventDefault();
+      }
+    } else if (code === 'KeyX' || k === 'x' || k === 'ч') {
+      if (cellSelKeys.size > 0) {
+        if (cellSelCutSelected()) e.preventDefault();
+      }
+    } else if (code === 'KeyV' || k === 'v' || k === 'м') {
+      if (cellSelClipboard && cellSelClipboard.items.length > 0 &&
+          (cellSelKeys.size > 0 || (DOM.chordWheelModal?.classList.contains('open') && typeof wheelOwnerFor === 'function' && wheelOwnerFor()))) {
+        if (cellSelPasteAtSelection()) e.preventDefault();
+      }
+    }
+  });
+}
+
 // ========== РЕНДЕР ==========
 function attachChordWheelEvents() {
+  if (typeof syncCellSelectionDom === 'function') syncCellSelectionDom();
   document.querySelectorAll('.chord-wrapper').forEach((w) => {
     if (w._clickController) w._clickController.abort();
     w._clickController = new AbortController();
@@ -66873,6 +68932,12 @@ function attachChordWheelEvents() {
         )
           return;
         if (consumeWheelRetargetClick(inp)) return;
+        if (e.shiftKey || e.metaKey || e.ctrlKey) {
+          if (timer) { clearTimeout(timer); timer = null; }
+          if (typeof cellSelHandleClick === 'function') cellSelHandleClick(w, e);
+          return;
+        }
+        if (typeof cellSelClear === 'function' && cellSelKeys.size > 0) cellSelClear();
         if (window.StruChordKeys && window.StruChordKeys.focusCell) {
           window.StruChordKeys.focusCell(w.dataset.sec + ':' + w.dataset.square + ':' + w.dataset.ei);
         }
@@ -67663,6 +69728,10 @@ function setArmedChordWrapper(wrapperEl) {
 }
 
 document.addEventListener('mousemove', (e) => {
+  if (document.body.classList.contains('is-drag-moving') || document.body.classList.contains('is-drag-pending')) {
+    if (armedChordWrapper) setArmedChordWrapper(null);
+    return;
+  }
   ensureChordWrapperRects();
   if (!chordWrapperRectCache.length) return;
   const { x, y } = mouseEventToLayoutXY(e);
@@ -82303,7 +84372,7 @@ function buildInlineTabCellHtml(sec, sq, ev, ei, effectiveSpan, isLastEvent, par
   // 0.877: клетка таба больше не держит мелкую линейку «1 1 и 2 2 та и та» —
   // крупные номера долей рисует сам стан. data-tab-span нужен раскладке:
   // если стан шире своей доли, клетка уезжает на свою строку сетки.
-  return `<div class="chord-wrapper chord-wrapper--tab" style="grid-column:span ${effectiveSpan};" data-tab-span="${effectiveSpan}" data-sec="${sec.id}" data-square="${sq.id}" data-ei="${ei}" onclick="if((typeof isResizing==='undefined'||!isResizing)&&!event.target.closest('.chord-buttons,.resize-handle,.square-resize-handle'))openTabInsertEditor(${sec.id},${sq.id},{ei:${ei}})">
+  return `<div class="chord-wrapper chord-wrapper--tab" style="grid-column:span ${effectiveSpan};" data-tab-span="${effectiveSpan}" data-sec="${sec.id}" data-square="${sq.id}" data-ei="${ei}" onclick="handleInlineTabCellClick(${sec.id},${sq.id},${ei},event)">
     <div class="chord-content">
       ${renderTabInsertHtml(sec, sq, parentTs, true, { isCell: true, ei, event: ev, beatOffset: epochOwnOffset })}
     </div>

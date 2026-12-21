@@ -82,10 +82,10 @@ const toHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join(''
 // 1. Версия и статические инварианты
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
-  assert(README.includes('`0.902`'), 'README header is 0.902');
-  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
+  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
+  assert(README.includes('`0.908`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.908**'), 'ROADMAP header is 0.906');
   assert(CHANGELOG.includes('## 0.879'), 'CHANGELOG has 0.879 entry');
 
   for (const fn of [
@@ -467,7 +467,7 @@ async function main() {
     const blocks = Array.from(doc.querySelectorAll('.tab-insert--digits:not(.tab-insert--cell)'));
     assert.strictEqual(blocks.length, 3, 'три отдельные строки таба');
     blocks.forEach((b) => {
-      assert(b.querySelector('.tab-insert-heading'), 'у отдельного блока заголовок остался');
+      assert(!b.querySelector('.tab-insert-heading'), 'у отдельного блока заголовка со счётом нот и тактов больше нет (0.904)');
       assert.strictEqual(b.dataset.tabLayout, 'block', 'блок помечен как block');
     });
     assert.strictEqual(ctx.errors.length, 0, 'страница без ошибок: ' + ctx.errors.slice(0, 2).join(' | '));

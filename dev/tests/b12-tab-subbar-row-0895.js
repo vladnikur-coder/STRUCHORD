@@ -53,11 +53,11 @@ const TWO_NOTES = [{ start: 0, dur: 1, string: 5, fret: 1 }, { start: 1, dur: 1,
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.902'), 'STRUCHORD.html header is ver 0.902');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v902';"), 'sw.js CACHE_NAME is struchord-v902');
-  assert(README.includes('`0.902`'), 'README header is 0.902');
-  assert(ROADMAP.includes('**0.902**'), 'ROADMAP header is 0.902');
-  assert(CHANGELOG.includes('## 0.902'), 'CHANGELOG has 0.902 entry');
+  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
+  assert(README.includes('`0.908`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.908**'), 'ROADMAP header is 0.906');
+  assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.907 entry');
 
   // А. Правило длины строки.
   const rule = between('function tabInsertValidRowBeats(', '// Длина, с которой таб встаёт в отдельную строку');
@@ -242,9 +242,9 @@ async function runLive() {
     assert.strictEqual(res.notes.length, 2, 'обе ноты на месте');
     assert.deepStrictEqual(Array.from(res.notes, (n) => [n.start, n.string, n.fret]),
       [[0, 5, 1], [1, 5, 0]], 'ноты не сдвинулись и не растянулись');
-    // Освободившиеся доли ряда аккордовые ячейки забирают себе (правило ряда:
-    // аккорды всегда покрывают целое число тактов) — Am растянулся до 3 долей.
-    assert.deepStrictEqual(Array.from(res.chordRow), ['Am:3', 'E:1'], 'ряд остался полным тактом, место ячейки отдано соседям');
+    // 0.905: освободившееся место не отдаётся соседям — соседние аккорды
+    // сохраняют свои длины, пересчитывается customBeats ряда (как при переносе аккорда).
+    assert.deepStrictEqual(Array.from(res.chordRow), ['Am:1', 'E:1'], 'соседи сохранили свои длины, Am не раздулся');
     assert.strictEqual(res.count, 3, 'строк стало три');
     ok('Бросок ячейки на половину такта в пустое место: таб стал строкой на 2 доли, ноты и соседи целы');
   }
