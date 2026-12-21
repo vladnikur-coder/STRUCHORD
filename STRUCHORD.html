@@ -7978,6 +7978,15 @@ html:not([data-theme='dark']) #circleSvg .wheel-secondary-function-label.is-whee
   box-shadow: inset 0 0 0 0.0625rem var(--color-accent), 0 0 1rem rgba(var(--color-accent-rgb), 0.24);
   transition: box-shadow 0.16s ease, background 0.16s ease;
 }
+.chord-wrapper.is-cell-multi-selected {
+  z-index: 2;
+  box-shadow: inset 0 0 0 2px var(--color-accent), 0 0 0.85rem rgba(var(--color-accent-rgb), 0.24);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+.chord-wrapper--tab.is-cell-multi-selected .tab-insert {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
 .chord-wrapper.wheel-preview .chord-display {
   color: var(--color-accent);
   transition: color 0.14s ease, opacity 0.14s ease;
@@ -16713,7 +16722,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.907</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.908</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -22878,6 +22887,37 @@ let activeSectionKey = null;
     trackChord: trackChord, ghostChord: ghostChord, isDefault: isDefaultState,
     keyRange: keyRange, sizes: function () { return B39_KEYBOARD_SIZES.slice(); },
     ranges: function () { return b39Clone(B39_KEY_RANGES); },
+    snapshotCellData: function (key) {
+      var out = {};
+      state.tracks.forEach(function (t) {
+        var row = null;
+        CELL_MAP_FIELDS.forEach(function (field) {
+          var map = t[field];
+          if (b39IsObj(map) && Object.prototype.hasOwnProperty.call(map, key)) {
+            if (!row) row = {};
+            row[field] = b39Clone(map[key]);
+          }
+        });
+        if (row) out[t.id] = row;
+      });
+      return out;
+    },
+    restoreCellData: function (entries) {
+      if (!Array.isArray(entries)) return;
+      entries.forEach(function (entry) {
+        if (!entry || !entry.key || !entry.data) return;
+        state.tracks.forEach(function (t) {
+          var row = entry.data[t.id];
+          if (!row) return;
+          CELL_MAP_FIELDS.forEach(function (field) {
+            if (Object.prototype.hasOwnProperty.call(row, field)) {
+              if (!b39IsObj(t[field])) t[field] = {};
+              t[field][entry.key] = b39Clone(row[field]);
+            }
+          });
+        });
+      });
+    },
     cellKey: cellKey, eachCell: function (cb) { eachCell(null, cb); }, snapshotCellIdentities:snapshotCellIdentities, reconcileCellIdentities:reconcileCellIdentities, swapCellMaps:swapCellMaps, cloneCellMaps:cloneCellMaps, cloneSectionPatterns:cloneSectionPatterns, purgeSectionPatterns:purgeSectionPatterns, cloneSectionManaged:cloneSectionManaged, sectionMetadataCompatible:sectionMetadataCompatible, remapSectionMetadata:remapSectionMetadata,
     // мутации
     setActive: setActive, setInstrument: setInstrument, setVolume: setVolume, tuning:tuning, activeTuning:function(){return tuning(state.activeTrackId);}, setTuning:setTuning,
@@ -22927,7 +22967,7 @@ const songStore = (function () {
     // состояние.
     const outermost = dispatchDepth === 0;
     const atomicHistory = outermost && opts && opts.history === 'atomic';
-    const trackStructural = outermost && /^(drag\/move|cell\/(add|remove)|square\/remove|section\/(split|remove))$/.test(String(label)) && window.StruChordTracks;
+    const trackStructural = outermost && /^(drag\/move|cell\/(add|remove)|cells\/(delete|paste)|square\/remove|section\/(split|remove))$/.test(String(label)) && window.StruChordTracks;
     const trackCellsBefore = trackStructural ? trackStructural.snapshotCellIdentities() : null;
     if (atomicHistory && window.captureHistorySnapshot) window.captureHistorySnapshot();
     dispatchDepth++;
@@ -22938,6 +22978,7 @@ const songStore = (function () {
       dispatchDepth--;
     }
     if (trackStructural) trackStructural.reconcileCellIdentities(trackCellsBefore, opts && opts.trackAliases);
+    if (opts && typeof opts.afterTrackReconcile === 'function') opts.afterTrackReconcile();
     // Объект команды передаётся каждому подписчику: рендеру нужно
     // видеть quiet, истории и логу хватает метки.
     const command = { label: String(label), quiet: !!(opts && opts.quiet) };
@@ -28161,7 +28202,7 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
     ? `<div class="square-resize-handle" data-sec="${sec.id}" data-square="${sq.id}"></div>`
     : '';
   const openCall = isCell
-    ? `openTabInsertEditor(${sec.id},${sq.id},{ei:${ei}})`
+    ? `handleInlineTabCellClick(${sec.id},${sq.id},${ei},event)`
     : `tabOpenBlockAtClick(${sec.id},${sq.id},event)`;
   const blockBars = (!isCell && canEdit && !inTimeline) ? tabBlockBars(beats, beatsPerBar) : [];
   const blockBarSlotsHtml = blockBars.length > 1
@@ -46995,6 +47036,7 @@ function attachDragGestures() {
   document.addEventListener('pointerdown', (e) => {
     if (dragBlocked()) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) return;
     const target = e.target;
     if (!target || !target.closest) return;
     // Порядок важен: таб регистрируется первым и забирает свои карточки
@@ -47262,6 +47304,17 @@ function fillDragChip(chip, kind, info) {
   const isCopy = !!info.copy;
   chip.classList.toggle('is-tab', isTab);
   chip.classList.toggle('is-copy', isCopy);
+  if (info.multiCount && info.multiCount > 1) {
+    const n = info.multiCount;
+    const word = n % 10 === 1 && n % 100 !== 11 ? 'ячейка'
+      : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'ячейки' : 'ячеек';
+    const prefix = isCopy ? '<span class="drag-chip-copy-tag">+ копия · </span>' : '';
+    const title = info.multiTitle || (n + ' ' + word);
+    chip.innerHTML =
+      '<strong>' + escapeHtml(n + ' ' + word) + '</strong>' +
+      '<span class="drag-chip-hint">' + prefix + escapeHtml(title) + '</span>';
+    return;
+  }
   if (!isTab) {
     const prefix = isCopy ? '<span class="drag-chip-copy-tag">+ копия · </span>' : '';
     chip.innerHTML =
@@ -47461,6 +47514,7 @@ function dragHitTestAt(st, x, y) {
   if (el.closest('#dragChip, #dragCellGap, .drag-drop-gap, #fingering-tooltip, #preview-tooltip, #chordWheelModal')) return null;
   const card = el.closest('.chord-wrapper[data-ei]');
   if (!card || card === st.card) return null;
+  if (st.multiKeys && st.multiKeys.has(cellSelKey(card.dataset.sec, card.dataset.square, card.dataset.ei))) return null;
   if (card.classList.contains('chord-wrapper--tab') || card.closest('.square--tab')) return null;
   if (card.classList.contains('is-drag-source')) return null;
   const sqEl = card.closest('.square');
@@ -47614,7 +47668,15 @@ function dragDropTarget(st) {
     const t = st.cellTarget;
     let ei = t.ei;
     if (!st.copy) {
-      if (st.kind !== 'row' && st.secId === t.secId && st.sqId === t.sqId && st.ei < ei) ei -= 1;
+      if (st.multiItems && st.multiItems.length > 1) {
+        let before = 0;
+        for (const m of st.multiItems) {
+          if (m.secId === t.secId && m.sqId === t.sqId && m.ei < t.ei) before += 1;
+        }
+        ei -= before;
+      } else {
+        if (st.kind !== 'row' && st.secId === t.secId && st.sqId === t.sqId && st.ei < ei) ei -= 1;
+      }
     }
     return { kind: 'cell', secId: t.secId, sqId: t.sqId, ei };
   }
@@ -47884,6 +47946,8 @@ function dragPaintTarget(st) {
     ts: (st.sec && st.sec.timeSig) || globalTimeSig,
     hint: st.kind === 'chord' ? dragChordHint(st, target) : '',
     copy: !!st.copy,
+    multiCount: st.multiItems ? st.multiItems.length : 0,
+    multiTitle: st.multiTitle || '',
   });
 }
 
@@ -47900,8 +47964,17 @@ function dragSetCopyMode(st, copy) {
 // неизменной раскладке, и страница не прыгает.
 function dragTakeSource(st) {
   const src = dragSourceEl(st);
-  if (!src) return;
-  src.classList.add('is-drag-source');
+  if (src) src.classList.add('is-drag-source');
+  if (st.multiItems && st.multiItems.length > 1) {
+    st.srcEls = [];
+    for (const m of st.multiItems) {
+      const el = document.querySelector(`.chord-wrapper[data-sec="${m.secId}"][data-square="${m.sqId}"][data-ei="${m.ei}"]`);
+      if (el) {
+        el.classList.add('is-drag-source');
+        st.srcEls.push(el);
+      }
+    }
+  }
 }
 
 // Уборка за старым рендером: до 0.891 источник таба схлопывался, и на
@@ -47964,9 +48037,24 @@ function beginDrag(pending) {
   const rowEl = pending.rowEl || pending.card.closest('.square');
   const rowRect = rowEl ? rowEl.getBoundingClientRect() : rect;
   const chip = dragChipEl();
+  let multiItems = null;
+  let multiKeys = null;
+  let multiTitle = '';
+  if ((pending.kind === 'chord' || pending.kind === 'cell') && typeof cellSelOrderedItems === 'function') {
+    const srcKey = cellSelKey(pending.secId, pending.sqId, pending.ei);
+    if (cellSelKeys.has(srcKey) && cellSelKeys.size > 1) {
+      const ordered = cellSelOrderedItems();
+      if (ordered.length > 1) {
+        multiItems = ordered;
+        multiKeys = new Set(ordered.map((m) => m.key));
+        multiTitle = ordered.slice(0, 4).map((m) => (m.kind === 'tab-cell' ? 'TAB' : (m.ev.chord || '—'))).join(' · ')
+          + (ordered.length > 4 ? ' …' : '');
+      }
+    }
+  }
   fillDragChip(chip, pending.kind, { chord: item.chord, beats: item.beats, notes: item.notes,
     ts: sec.timeSig || globalTimeSig, hint: pending.kind === 'chord' ? 'перетащи в другой такт' : '',
-    copy: !!pending.copy });
+    copy: !!pending.copy, multiCount: multiItems ? multiItems.length : 0, multiTitle });
   chip.style.display = 'flex';
   chip.style.transition = 'none';
   chip.style.opacity = '0';
@@ -47983,6 +48071,7 @@ function beginDrag(pending) {
     barBeats: pending.kind === 'tab-bar' ? pending.barBeats : null,
     sec, card: pending.card, srcEl: pending.card, rowEl,
     chord: item.chord || '', beats: item.beats, notes: item.notes || [],
+    multiItems, multiKeys, multiTitle,
     pointerId: pending.pointerId, touch: pending.touch, copy: !!pending.copy,
     chip, chipW, chipH,
     dx: Math.max(16, Math.min(pending.startX - rect.left, chipW - 16)),
@@ -48040,6 +48129,7 @@ function dragClearVisuals(st) {
   if (st.cellGap) st.cellGap.style.display = 'none';
   dragRestoreSource(st);
   if (st.srcEl) st.srcEl.classList.remove('is-drag-pressed', 'is-drag-source');
+  if (st.srcEls) { st.srcEls.forEach((el) => el.classList.remove('is-drag-pressed', 'is-drag-source')); st.srcEls = null; }
   st.card.classList.remove('is-drag-pressed', 'is-drag-source');
   dragClearHighlights();
   st.gapRow = null;
@@ -48064,6 +48154,18 @@ function dragSameRowOrder(st, drop) {
 function dragDropSame(st, drop) {
   if (!drop) return true;
   if (st.copy) return false;
+  if (st.multiItems && st.multiItems.length > 1) {
+    if (drop.kind !== 'cell') return false;
+    const allInTarget = st.multiItems.every((m) => m.secId === drop.secId && m.sqId === drop.sqId);
+    if (!allInTarget) return false;
+    const targetSq = sections.find((s) => s.id === drop.secId)?.squares?.find((q) => q.id === drop.sqId);
+    if (!targetSq) return false;
+    const movedSet = new Set(st.multiItems.map((m) => m.ev));
+    const remaining = targetSq.events.filter((ev) => !movedSet.has(ev));
+    const at = Math.max(0, Math.min(drop.ei, remaining.length));
+    const reordered = remaining.slice(0, at).concat(st.multiItems.map((m) => m.ev), remaining.slice(at));
+    return reordered.length === targetSq.events.length && reordered.every((ev, idx) => ev === targetSq.events[idx]);
+  }
   if (drop.kind === 'tab-bar') {
     if (st.kind !== 'tab-bar' || drop.secId !== st.secId || drop.sqId !== st.sqId) return false;
     return drop.barIndex === st.barIndex || drop.barIndex === st.barIndex + 1;
@@ -48171,7 +48273,124 @@ function dragMoveCommitTabBar(srcSec, dstSec, st, drop, item) {
 // drop.kind 'cell' — груз встаёт ячейкой ряда (перед drop.ei);
 // drop.kind 'row'  — груз становится отдельным тактом на месте drop.index.
 // Одна команда `drag/move`, одна запись истории.
+function dragMoveCommitMulti(st, drop) {
+  const items = st.multiItems;
+  if (!items || items.length < 2 || !drop || drop.kind === 'tab-bar') return false;
+  if (dragDropSame(st, drop)) return false;
+  const dstSec = sections.find((s) => s && s.id === drop.secId);
+  if (!dstSec) return false;
+  const dstTs = dstSec.timeSig || globalTimeSig;
+  const isCopy = !!st.copy;
+  let destSq = null;
+  if (drop.kind === 'cell') {
+    destSq = (dstSec.squares || []).find((q) => q && q.id === drop.sqId && q.type !== 'tab');
+    if (!destSq) return false;
+  } else if (dstSec.squares.length >= CONFIG.MAX_SQUARES_PER_SECTION) {
+    return false;
+  }
+
+  const affectedSquares = [];
+  const seenSq = new Set();
+  const trackAffected = (sec, sq) => {
+    if (!sec || !sq || seenSq.has(sq)) return;
+    seenSq.add(sq);
+    affectedSquares.push({ sec, sq });
+  };
+  if (!isCopy) items.forEach((m) => trackAffected(m.sec, m.sq));
+  if (destSq) trackAffected(dstSec, destSq);
+
+  const trackAliases = isCopy ? new Map() : null;
+  const payloads = [];
+  for (const m of items) {
+    const ev = isCopy ? JSON.parse(JSON.stringify(m.ev)) : m.ev;
+    if (isCopy) trackAliases.set(ev, m.ev);
+    if (m.kind === 'tab-cell') {
+      const srcMeter = ev.timeSig || m.sec.timeSig || globalTimeSig;
+      if (srcMeter !== dstTs && typeof tabInsertConvertMeter === 'function') {
+        const conv = tabInsertConvertMeter({ beats: Number(ev.span) || 1, notes: ev.tabNotes || ev.notes || [] }, srcMeter, dstTs);
+        if (!conv) {
+          showToast('Нельзя перенести: таб не помещается в размер этой секции');
+          return false;
+        }
+        ev.span = conv.beats;
+        ev.tabNotes = conv.notes;
+        ev.timeSig = dstTs;
+      }
+    } else {
+      ev.span = cellMoveSpanFor(m.ev, m.sec, dstSec);
+    }
+    payloads.push(ev);
+  }
+
+  let landedSq = destSq;
+  let landedAt = 0;
+  let landed = false;
+
+  songStore.dispatch('drag/move', () => {
+    const snaps = affectedSquares.map(({ sec, sq }) => rhythmWindowSnapshot(sec, sq));
+    if (!isCopy) {
+      const bySq = new Map();
+      items.forEach((m) => {
+        if (!bySq.has(m.sq)) bySq.set(m.sq, []);
+        bySq.get(m.sq).push(m);
+      });
+      bySq.forEach((list, sq) => {
+        const sec = list[0].sec;
+        const restSpan = getGridUnitsPerBar(sec.timeSig || globalTimeSig);
+        list.slice().sort((a, b) => b.ei - a.ei).forEach((m) => {
+          const idx = sq.events.indexOf(m.ev);
+          if (idx >= 0) {
+            sq.events.splice(idx, 1);
+            dropPreferredFingeringsAt(sec.id, sq.id, idx);
+          }
+        });
+        if (!sq.events.length) sq.events.push({ chord: '', span: restSpan, timeSig: null });
+      });
+    }
+
+    if (drop.kind === 'cell') {
+      landedAt = Math.max(0, Math.min(drop.ei, destSq.events.length));
+      destSq.events.splice(landedAt, 0, ...payloads);
+      landedSq = destSq;
+    } else {
+      const square = { id: nextId++, repeat: 1, events: payloads, customBeats: null };
+      const at = Math.max(0, Math.min(drop.index, dstSec.squares.length));
+      dstSec.squares.splice(at, 0, square);
+      landedSq = square;
+      landedAt = 0;
+      trackAffected(dstSec, square);
+    }
+
+    affectedSquares.forEach(({ sec, sq }) => cellMoveSyncOwnBeats(sq, sec));
+    snaps.forEach((snap) => rhythmWindowRestore(snap));
+    for (let k = 0; k < payloads.length; k += 1) {
+      dropPreferredFingeringsAt(dstSec.id, landedSq.id, landedAt + k);
+    }
+
+    const secs = Array.from(new Set([...(isCopy ? [] : items.map((m) => m.sec)), dstSec]));
+    if (window.StruChordNoteCandidate && typeof window.StruChordNoteCandidate.refreshManaged === 'function') {
+      secs.forEach((sec) => {
+        try { window.StruChordNoteCandidate.refreshManaged(sec); } catch (_) {}
+      });
+    }
+    if (keyMode === 'auto') refreshAutoDetectedKey();
+
+    if (typeof cellSelSetKeys === 'function') {
+      const nextKeys = payloads.map((_, k) => cellSelKey(dstSec.id, landedSq.id, landedAt + k));
+      cellSelSetKeys(nextKeys, { secId: dstSec.id, sqId: landedSq.id, ei: landedAt });
+    }
+    st.landedId = landedSq.id;
+    landed = true;
+  }, { quiet: true, history: 'atomic', ...(trackAliases ? { trackAliases } : {}) });
+
+  if (!landed) return false;
+  if (typeof render === 'function') render();
+  showToast((isCopy ? 'Скопировано ячеек: ' : 'Перенесено ячеек: ') + payloads.length);
+  return true;
+}
+
 function dragMoveCommit(st, drop) {
+  if (st.multiItems && st.multiItems.length > 1) return dragMoveCommitMulti(st, drop);
   const srcSec = sections.find((s) => s && s.id === st.secId);
   if (!srcSec || !drop) return false;
   const dstSec = drop.secId === st.secId ? srcSec : sections.find((s) => s && s.id === drop.secId);
@@ -64377,6 +64596,11 @@ function initContextualChordWheel() {
     if (container?.contains(event.target) || owner?.contains(event.target)) return;
     const nextOwner = event.target.closest?.('.chord-wrapper');
     const nextInput = nextOwner?.querySelector('.chord-input');
+    if (event.shiftKey || event.metaKey || event.ctrlKey) {
+      if (nextOwner && typeof cellSelSeedFromOwner === 'function') cellSelSeedFromOwner(owner);
+      closeChordWheel();
+      return;
+    }
     // Один click по другой readonly-ячейке меняет owner: круг не исчезает,
     // а спокойно переезжает. Контролы ячейки остаются обычными внешними
     // действиями и, как прежде, закрывают круг.
@@ -67954,8 +68178,390 @@ function updateMetronomeUIForTimeSig(ts) {
     // (subdivision не меняем автоматически – оставляем выбор пользователя)
   }
 }
+// ========== МНОЖЕСТВЕННОЕ ВЫДЕЛЕНИЕ И ОПЕРАЦИИ С ГРУППОЙ ЯЧЕЕК (B-33) ==========
+let cellSelKeys = new Set();
+let cellSelAnchor = null;
+let cellSelClipboard = null;
+
+function cellSelKey(secId, sqId, ei) {
+  return String(secId) + ':' + String(sqId) + ':' + String(ei);
+}
+
+function cellSelParseKey(key) {
+  const parts = String(key || '').split(':');
+  if (parts.length !== 3) return null;
+  const secId = Number(parts[0]), sqId = Number(parts[1]), ei = Number(parts[2]);
+  if (!Number.isFinite(secId) || !Number.isFinite(sqId) || !Number.isFinite(ei)) return null;
+  return { secId, sqId, ei };
+}
+
+function cellSelAllLinear() {
+  const list = [];
+  for (const sec of (sections || [])) {
+    if (!sec || !Array.isArray(sec.squares)) continue;
+    for (const sq of sec.squares) {
+      if (!sq || sq.type === 'tab' || !Array.isArray(sq.events)) continue;
+      for (let ei = 0; ei < sq.events.length; ei += 1) {
+        const ev = sq.events[ei];
+        if (!ev) continue;
+        list.push({
+          secId: sec.id,
+          sqId: sq.id,
+          ei,
+          key: cellSelKey(sec.id, sq.id, ei),
+          sec,
+          sq,
+          ev,
+          kind: isInlineTabEvent(ev) ? 'tab-cell' : 'chord',
+        });
+      }
+    }
+  }
+  return list;
+}
+
+function cellSelOrderedItems() {
+  if (!cellSelKeys.size) return [];
+  return cellSelAllLinear().filter((item) => cellSelKeys.has(item.key));
+}
+
+function cellSelSetKeys(keys, anchor) {
+  cellSelKeys = new Set(keys || []);
+  cellSelAnchor = anchor ? { secId: Number(anchor.secId), sqId: Number(anchor.sqId), ei: Number(anchor.ei) } : null;
+  syncCellSelectionDom();
+}
+
+function cellSelClear() {
+  if (!cellSelKeys.size && !cellSelAnchor) return;
+  cellSelKeys.clear();
+  cellSelAnchor = null;
+  syncCellSelectionDom();
+}
+
+function cellSelSeedFromOwner(owner) {
+  if (!owner || !owner.dataset) return;
+  const secId = Number(owner.dataset.sec), sqId = Number(owner.dataset.square), ei = Number(owner.dataset.ei);
+  if (!Number.isFinite(secId) || !Number.isFinite(sqId) || !Number.isFinite(ei)) return;
+  if (cellSelKeys.size === 0) {
+    const k = cellSelKey(secId, sqId, ei);
+    cellSelKeys.add(k);
+    cellSelAnchor = { secId, sqId, ei };
+  }
+}
+
+function syncCellSelectionDom() {
+  const valid = new Set(cellSelAllLinear().map((item) => item.key));
+  for (const k of Array.from(cellSelKeys)) {
+    if (!valid.has(k)) cellSelKeys.delete(k);
+  }
+  if (cellSelAnchor && !valid.has(cellSelKey(cellSelAnchor.secId, cellSelAnchor.sqId, cellSelAnchor.ei))) {
+    cellSelAnchor = null;
+  }
+  document.querySelectorAll('#sectionsContainer .chord-wrapper[data-sec][data-square][data-ei]').forEach((w) => {
+    const k = cellSelKey(w.dataset.sec, w.dataset.square, w.dataset.ei);
+    const isMulti = cellSelKeys.has(k);
+    const isWheel = typeof activeChordInput !== 'undefined' && activeChordInput && w.contains(activeChordInput) &&
+      (DOM.chordWheelModal?.classList.contains('open') || !activeChordInput.hasAttribute('readonly'));
+    w.classList.toggle('is-cell-selected', isMulti || !!isWheel);
+    w.classList.toggle('is-cell-multi-selected', isMulti);
+  });
+}
+
+function cellSelHandleClick(w, e) {
+  if (!w || !w.dataset) return;
+  if (e) { e.preventDefault(); e.stopPropagation(); }
+  const secId = Number(w.dataset.sec), sqId = Number(w.dataset.square), ei = Number(w.dataset.ei);
+  if (!Number.isFinite(secId) || !Number.isFinite(sqId) || !Number.isFinite(ei)) return;
+  const clickedKey = cellSelKey(secId, sqId, ei);
+
+  const isCmd = !!(e && (e.metaKey || e.ctrlKey));
+  const isShift = !!(e && e.shiftKey);
+
+  if (cellSelKeys.size === 0 && typeof wheelOwnerFor === 'function') {
+    const openOwner = (DOM.chordWheelModal?.classList.contains('open') || (typeof activeChordInput !== 'undefined' && activeChordInput && !activeChordInput.hasAttribute('readonly')))
+      ? wheelOwnerFor()
+      : null;
+    if (openOwner && (isShift || openOwner !== w)) cellSelSeedFromOwner(openOwner);
+  }
+  if (typeof closeChordWheel === 'function' && DOM.chordWheelModal?.classList.contains('open')) {
+    closeChordWheel();
+  }
+  if (typeof hideFingeringTooltip === 'function') {
+    hideFingeringTooltip();
+    hideFingeringTooltip(true);
+  }
+
+  if (isShift) {
+    const all = cellSelAllLinear();
+    const targetIdx = all.findIndex((item) => item.key === clickedKey);
+    if (targetIdx < 0) return;
+    const anchorIdx = cellSelAnchor
+      ? all.findIndex((item) => item.key === cellSelKey(cellSelAnchor.secId, cellSelAnchor.sqId, cellSelAnchor.ei))
+      : -1;
+    if (anchorIdx < 0) {
+      cellSelAnchor = { secId, sqId, ei };
+      cellSelKeys = new Set([clickedKey]);
+    } else {
+      const from = Math.min(anchorIdx, targetIdx);
+      const to = Math.max(anchorIdx, targetIdx);
+      if (!isCmd) cellSelKeys.clear();
+      for (let i = from; i <= to; i += 1) cellSelKeys.add(all[i].key);
+    }
+    syncCellSelectionDom();
+    return;
+  }
+
+  if (isCmd) {
+    if (cellSelKeys.has(clickedKey)) {
+      cellSelKeys.delete(clickedKey);
+      if (cellSelAnchor && cellSelKey(cellSelAnchor.secId, cellSelAnchor.sqId, cellSelAnchor.ei) === clickedKey) {
+        const lastKey = Array.from(cellSelKeys).pop() || null;
+        cellSelAnchor = lastKey ? cellSelParseKey(lastKey) : null;
+      }
+    } else {
+      cellSelKeys.add(clickedKey);
+      cellSelAnchor = { secId, sqId, ei };
+    }
+    syncCellSelectionDom();
+  }
+}
+
+function handleInlineTabCellClick(sid, sqid, ei, event) {
+  if (typeof isResizing !== 'undefined' && isResizing) return;
+  if (event && event.target && event.target.closest('.chord-buttons,.resize-handle,.square-resize-handle')) return;
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  const w = event && event.currentTarget && event.currentTarget.closest
+    ? event.currentTarget.closest('.chord-wrapper[data-sec][data-square][data-ei]')
+    : document.querySelector(`.chord-wrapper[data-sec="${sid}"][data-square="${sqid}"][data-ei="${ei}"]`);
+  if (event && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+    if (w) cellSelHandleClick(w, event);
+    return;
+  }
+  if (cellSelKeys.size > 0) cellSelClear();
+  openTabInsertEditor(sid, sqid, { ei });
+}
+
+function cellSelCopySelected() {
+  let items = cellSelOrderedItems();
+  if (!items.length && typeof wheelOwnerFor === 'function' && DOM.chordWheelModal?.classList.contains('open')) {
+    const owner = wheelOwnerFor();
+    if (owner) {
+      cellSelSeedFromOwner(owner);
+      items = cellSelOrderedItems();
+    }
+  }
+  if (!items.length) return false;
+  const T = window.StruChordTracks;
+  cellSelClipboard = {
+    items: items.map((m) => ({
+      ev: JSON.parse(JSON.stringify(m.ev)),
+      srcTimeSig: m.sec.timeSig || globalTimeSig,
+      trackData: T && typeof T.snapshotCellData === 'function' ? T.snapshotCellData(m.key) : null,
+    })),
+  };
+  showToast('Скопировано ячеек: ' + items.length);
+  return true;
+}
+
+function cellSelDeleteSelected(toastVerb) {
+  const items = cellSelOrderedItems();
+  if (!items.length) return false;
+  const affectedSquares = [];
+  const seenSq = new Set();
+  items.forEach((m) => {
+    if (!seenSq.has(m.sq)) { seenSq.add(m.sq); affectedSquares.push({ sec: m.sec, sq: m.sq }); }
+  });
+
+  songStore.dispatch('cells/delete', () => {
+    const snaps = affectedSquares.map(({ sec, sq }) => rhythmWindowSnapshot(sec, sq));
+    const bySq = new Map();
+    items.forEach((m) => {
+      if (!bySq.has(m.sq)) bySq.set(m.sq, []);
+      bySq.get(m.sq).push(m);
+    });
+    bySq.forEach((list, sq) => {
+      const sec = list[0].sec;
+      const restSpan = getGridUnitsPerBar(sec.timeSig || globalTimeSig);
+      list.slice().sort((a, b) => b.ei - a.ei).forEach((m) => {
+        const idx = sq.events.indexOf(m.ev);
+        if (idx >= 0) {
+          sq.events.splice(idx, 1);
+          dropPreferredFingeringsAt(sec.id, sq.id, idx);
+        }
+      });
+      if (!sq.events.length) sq.events.push({ chord: '', span: restSpan, timeSig: null });
+    });
+
+    affectedSquares.forEach(({ sec, sq }) => cellMoveSyncOwnBeats(sq, sec));
+    snaps.forEach((snap) => rhythmWindowRestore(snap));
+    const secs = Array.from(new Set(items.map((m) => m.sec)));
+    if (window.StruChordNoteCandidate && typeof window.StruChordNoteCandidate.refreshManaged === 'function') {
+      secs.forEach((sec) => {
+        try { window.StruChordNoteCandidate.refreshManaged(sec); } catch (_) {}
+      });
+    }
+    if (keyMode === 'auto') refreshAutoDetectedKey();
+  }, { quiet: true, history: 'atomic' });
+
+  cellSelClear();
+  if (typeof render === 'function') render();
+  showToast((toastVerb || 'Удалено ячеек: ') + items.length);
+  return true;
+}
+
+function cellSelCutSelected() {
+  const items = cellSelOrderedItems();
+  if (!items.length) return false;
+  cellSelCopySelected();
+  return cellSelDeleteSelected('Вырезано ячеек: ');
+}
+
+function cellSelPasteAtSelection() {
+  if (!cellSelClipboard || !Array.isArray(cellSelClipboard.items) || !cellSelClipboard.items.length) return false;
+  let items = cellSelOrderedItems();
+  if (!items.length && typeof wheelOwnerFor === 'function' && DOM.chordWheelModal?.classList.contains('open')) {
+    const owner = wheelOwnerFor();
+    if (owner) {
+      cellSelSeedFromOwner(owner);
+      items = cellSelOrderedItems();
+    }
+  }
+  if (!items.length) return false;
+
+  const anchorItem = items[items.length - 1];
+  const dstSec = anchorItem.sec;
+  const destSq = anchorItem.sq;
+  const dstTs = dstSec.timeSig || globalTimeSig;
+  const replaceSingleEmpty = items.length === 1 && !isInlineTabEvent(anchorItem.ev) &&
+    (!anchorItem.ev.chord || !anchorItem.ev.chord.trim());
+  const insertAt = replaceSingleEmpty ? anchorItem.ei : anchorItem.ei + 1;
+
+  const payloads = [];
+  for (const clip of cellSelClipboard.items) {
+    const ev = JSON.parse(JSON.stringify(clip.ev));
+    if (isInlineTabEvent(ev)) {
+      const srcMeter = ev.timeSig || clip.srcTimeSig || globalTimeSig;
+      if (srcMeter !== dstTs && typeof tabInsertConvertMeter === 'function') {
+        const conv = tabInsertConvertMeter({ beats: Number(ev.span) || 1, notes: ev.tabNotes || ev.notes || [] }, srcMeter, dstTs);
+        if (!conv) {
+          showToast('Нельзя вставить: таб не помещается в размер этой секции');
+          return false;
+        }
+        ev.span = conv.beats;
+        ev.tabNotes = conv.notes;
+        ev.timeSig = dstTs;
+      }
+    } else {
+      const own = Number(ev.span) || 1;
+      if (!ev.timeSig && clip.srcTimeSig && clip.srcTimeSig !== dstTs && typeof convertSpanBetweenTimeSigs === 'function') {
+        ev.span = convertSpanBetweenTimeSigs(own, clip.srcTimeSig, dstTs);
+      }
+    }
+    payloads.push(ev);
+  }
+
+  const T = window.StruChordTracks;
+  const pasteTrackEntries = [];
+  if (T && typeof T.restoreCellData === 'function') {
+    for (let k = 0; k < payloads.length; k += 1) {
+      const data = cellSelClipboard.items[k]?.trackData;
+      if (data && Object.keys(data).length) {
+        pasteTrackEntries.push({ key: cellSelKey(dstSec.id, destSq.id, insertAt + k), data });
+      }
+    }
+  }
+
+  songStore.dispatch('cells/paste', () => {
+    const snap = rhythmWindowSnapshot(dstSec, destSq);
+    if (replaceSingleEmpty) {
+      dropPreferredFingeringsAt(dstSec.id, destSq.id, anchorItem.ei);
+      destSq.events.splice(anchorItem.ei, 1, ...payloads);
+    } else {
+      destSq.events.splice(insertAt, 0, ...payloads);
+    }
+    cellMoveSyncOwnBeats(destSq, dstSec);
+    rhythmWindowRestore(snap);
+    for (let k = 0; k < payloads.length; k += 1) {
+      dropPreferredFingeringsAt(dstSec.id, destSq.id, insertAt + k);
+    }
+    if (window.StruChordNoteCandidate && typeof window.StruChordNoteCandidate.refreshManaged === 'function') {
+      try { window.StruChordNoteCandidate.refreshManaged(dstSec); } catch (_) {}
+    }
+    if (keyMode === 'auto') refreshAutoDetectedKey();
+  }, {
+    quiet: true,
+    history: 'atomic',
+    ...(pasteTrackEntries.length ? { afterTrackReconcile: () => T.restoreCellData(pasteTrackEntries) } : {}),
+  });
+
+  const nextKeys = payloads.map((_, k) => cellSelKey(dstSec.id, destSq.id, insertAt + k));
+  cellSelSetKeys(nextKeys, { secId: dstSec.id, sqId: destSq.id, ei: insertAt });
+  if (typeof closeChordWheel === 'function' && DOM.chordWheelModal?.classList.contains('open')) {
+    closeChordWheel();
+  }
+  if (typeof render === 'function') render();
+  showToast('Вставлено ячеек: ' + payloads.length);
+  return true;
+}
+
+if (!window.__cellSelGlobalReady) {
+  window.__cellSelGlobalReady = true;
+  document.addEventListener('click', (e) => {
+    if (!cellSelKeys.size) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) return;
+    if (typeof dragClickSuppressed === 'function' && dragClickSuppressed()) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('.chord-wrapper, .chord-wheel-modal, .tab-insert-editor, button, a, input, select, textarea, .modal')) return;
+    cellSelClear();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    const inField = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !t.readOnly) || t.isContentEditable);
+    if (inField) return;
+    if (typeof tabInsertEditorState !== 'undefined' && tabInsertEditorState) return;
+    const smPanel = document.getElementById('songmap');
+    if (smPanel && smPanel.classList.contains('is-open')) return;
+    if (typeof dragActiveSession === 'function' && dragActiveSession()) return;
+
+    if (e.key === 'Escape' && cellSelKeys.size > 0) {
+      e.preventDefault();
+      cellSelClear();
+      return;
+    }
+
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (cellSelKeys.size > 0) {
+        e.preventDefault();
+        cellSelDeleteSelected();
+      }
+      return;
+    }
+
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const code = e.code || '';
+    const k = (e.key || '').toLowerCase();
+    if (code === 'KeyC' || k === 'c' || k === 'с') {
+      if (cellSelKeys.size > 0 || (DOM.chordWheelModal?.classList.contains('open') && typeof wheelOwnerFor === 'function' && wheelOwnerFor())) {
+        if (cellSelCopySelected()) e.preventDefault();
+      }
+    } else if (code === 'KeyX' || k === 'x' || k === 'ч') {
+      if (cellSelKeys.size > 0) {
+        if (cellSelCutSelected()) e.preventDefault();
+      }
+    } else if (code === 'KeyV' || k === 'v' || k === 'м') {
+      if (cellSelClipboard && cellSelClipboard.items.length > 0 &&
+          (cellSelKeys.size > 0 || (DOM.chordWheelModal?.classList.contains('open') && typeof wheelOwnerFor === 'function' && wheelOwnerFor()))) {
+        if (cellSelPasteAtSelection()) e.preventDefault();
+      }
+    }
+  });
+}
+
 // ========== РЕНДЕР ==========
 function attachChordWheelEvents() {
+  if (typeof syncCellSelectionDom === 'function') syncCellSelectionDom();
   document.querySelectorAll('.chord-wrapper').forEach((w) => {
     if (w._clickController) w._clickController.abort();
     w._clickController = new AbortController();
@@ -67974,6 +68580,12 @@ function attachChordWheelEvents() {
         )
           return;
         if (consumeWheelRetargetClick(inp)) return;
+        if (e.shiftKey || e.metaKey || e.ctrlKey) {
+          if (timer) { clearTimeout(timer); timer = null; }
+          if (typeof cellSelHandleClick === 'function') cellSelHandleClick(w, e);
+          return;
+        }
+        if (typeof cellSelClear === 'function' && cellSelKeys.size > 0) cellSelClear();
         if (window.StruChordKeys && window.StruChordKeys.focusCell) {
           window.StruChordKeys.focusCell(w.dataset.sec + ':' + w.dataset.square + ':' + w.dataset.ei);
         }
@@ -83408,7 +84020,7 @@ function buildInlineTabCellHtml(sec, sq, ev, ei, effectiveSpan, isLastEvent, par
   // 0.877: клетка таба больше не держит мелкую линейку «1 1 и 2 2 та и та» —
   // крупные номера долей рисует сам стан. data-tab-span нужен раскладке:
   // если стан шире своей доли, клетка уезжает на свою строку сетки.
-  return `<div class="chord-wrapper chord-wrapper--tab" style="grid-column:span ${effectiveSpan};" data-tab-span="${effectiveSpan}" data-sec="${sec.id}" data-square="${sq.id}" data-ei="${ei}" onclick="if((typeof isResizing==='undefined'||!isResizing)&&!event.target.closest('.chord-buttons,.resize-handle,.square-resize-handle'))openTabInsertEditor(${sec.id},${sq.id},{ei:${ei}})">
+  return `<div class="chord-wrapper chord-wrapper--tab" style="grid-column:span ${effectiveSpan};" data-tab-span="${effectiveSpan}" data-sec="${sec.id}" data-square="${sq.id}" data-ei="${ei}" onclick="handleInlineTabCellClick(${sec.id},${sq.id},${ei},event)">
     <div class="chord-content">
       ${renderTabInsertHtml(sec, sq, parentTs, true, { isCell: true, ei, event: ev, beatOffset: epochOwnOffset })}
     </div>

@@ -67,10 +67,10 @@ function cssRule(selector) {
 // 1. Статические инварианты 0.883
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.907'), 'STRUCHORD.html header is ver 0.907');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v907';"), 'sw.js CACHE_NAME is struchord-v907');
-  assert(README.includes('`0.907`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.907**'), 'ROADMAP header is 0.906');
+  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
+  assert(README.includes('`0.908`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.908**'), 'ROADMAP header is 0.906');
   assert(CHANGELOG.includes('## 0.883'), 'CHANGELOG has 0.883 entry');
 
   // А. Никакого неравномерного масштаба: в таб-станции «none» не осталось.
