@@ -5643,6 +5643,22 @@ body.is-drag-moving .square-actions-row {
 }
 /* Курсор вне допустимой цели — ярлык гаснет: бросок здесь ничего не сделает. */
 #dragChip.is-outside { opacity: 0.55; }
+body.is-drag-moving.is-drag-copy,
+body.is-drag-moving.is-drag-copy .tab-insert,
+body.is-drag-moving.is-drag-copy .chord-wrapper,
+body.is-drag-moving.is-drag-copy .tab-bar-slot {
+  cursor: copy !important;
+}
+body.is-drag-moving.is-drag-copy .is-drag-source {
+  opacity: 0.85;
+}
+#dragChip.is-copy {
+  border-color: #2f9e44;
+}
+#dragChip.is-copy.is-tab strong,
+#dragChip.is-copy .drag-chip-copy-tag {
+  color: #2f9e44;
+}
 
 /* ===== Окно редактора таб-вставки (эталон палитры Guitar Pro 8) ===== */
 /* 0.874: высоты окна редактора. Стан ограничен и прокручивается сам,
@@ -16697,7 +16713,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.906</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.907</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -22921,7 +22937,7 @@ const songStore = (function () {
     } finally {
       dispatchDepth--;
     }
-    if (trackStructural) trackStructural.reconcileCellIdentities(trackCellsBefore);
+    if (trackStructural) trackStructural.reconcileCellIdentities(trackCellsBefore, opts && opts.trackAliases);
     // Объект команды передаётся каждому подписчику: рендеру нужно
     // видеть quiet, истории и логу хватает метки.
     const command = { label: String(label), quiet: !!(opts && opts.quiet) };
@@ -29689,6 +29705,66 @@ function tabGpNotation() {
     ...(tabAtInput.triplet ? { triplet: true } : {}),
   };
 }
+function tabPlayNoteAtEditor(editor, stringIdx, fret) {
+  if (!Number.isInteger(stringIdx) || !Number.isFinite(fret)) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    try { ctx.resume(); } catch (_) {}
+  }
+  const domain = editor && typeof tabInsertEditorDomain === 'function'
+    ? tabInsertEditorDomain()
+    : (typeof tabInsertDomainFrom === 'function' ? tabInsertDomainFrom(null) : null);
+  const freqs = domain && typeof tabInsertStringFreqs === 'function'
+    ? tabInsertStringFreqs(domain)
+    : songLegacyStringFreqs();
+  const base = freqs[stringIdx];
+  if (!base) return;
+  const target = editor ? tabInsertTarget(editor.secId, editor.sqId) : null;
+  const sound = target && typeof songSoundAtEvent === 'function'
+    ? songSoundAtEvent(target.sec, target.sq, 0)
+    : undefined;
+  const notes = editor && editor.gpBars && typeof tabTechDraftNotes === 'function'
+    ? tabTechDraftNotes(editor)
+    : (editor && editor.draft && Array.isArray(editor.draft.notes) ? editor.draft.notes : []);
+  const totalSpan = editor && editor.gpBars && typeof tabGpLayout === 'function'
+    ? tabGpLayout(editor).totalSpan
+    : (editor && editor.draft && editor.draft.beats ? editor.draft.beats : 4);
+  const curStart = typeof tabAtCursor !== 'undefined' && tabAtCursor ? tabAtCursor.start : 0;
+  const event = target && typeof tabTechPerformance === 'function' && typeof tabTechSoundOptions === 'function'
+    ? tabTechPerformance(notes, totalSpan).find((p) =>
+        p.segments.some((seg) => Math.abs(seg.note.start - curStart) < 1e-7 && seg.note.string === stringIdx))
+    : null;
+  if (event && target) {
+    const meter = editor && editor.gpBars ? tabGpMeter(editor) : ((target.sec && target.sec.timeSig) || globalTimeSig);
+    const unit = getGridUnitDurationSeconds(getEffectiveBpm(target.sec), meter);
+    const opts = tabTechSoundOptions(
+      event,
+      unit,
+      freqs,
+      ctx.currentTime + 0.01 - event.start * unit,
+      sound,
+      domain,
+    );
+    if (opts) {
+      if (domain && domain.instrument && !opts.instrument) opts.instrument = domain.instrument;
+      pluckString(ctx, opts);
+      return;
+    }
+  }
+  const freq = base * Math.pow(2, fret / 12);
+  pluckString(ctx, {
+    freq,
+    startTime: ctx.currentTime + 0.01,
+    gain: 0.5,
+    duration: 1.2,
+    brightness: 0.5,
+    pan: 0,
+    ...(sound ? { sound } : {}),
+    ...(domain && domain.instrument ? { instrument: domain.instrument } : {}),
+  });
+}
+
 function tabGpPut(e, digit) {
   const prev = tabAtLastDigit,
     now = Date.now(),
@@ -29738,6 +29814,10 @@ function tabGpPut(e, digit) {
     merge,
   );
   tabAtLastDigit = { key, fret, at: now, changed: ok, historySize: e.history?.length || 0 };
+  const curGroup = tabGpGroup(e);
+  if (ok || (curGroup && curGroup.notes && curGroup.notes.some((n) => n.string === string && n.fret === fret))) {
+    tabPlayNoteAtEditor(e, string, fret);
+  }
 }
 // 0.687: пауза тоже удаляется. Доля паузы исчезает со стана, ноты правее
 // подтягиваются влево, такт становится «не заполнен» с кнопкой «Заполнить паузами»,
@@ -31923,7 +32003,10 @@ function tabAtPutFretCore(fret) {
       ...(notation.triplet ? { triplet: true } : {}),
     });
   });
-  if (ok) tabAtRender(editor);
+  if (ok) {
+    tabAtRender(editor);
+    tabPlayNoteAtEditor(editor, string, fret);
+  }
 }
 
 // Две быстрые цифры — один лад, но курсор никогда не уходит сам.
@@ -46924,6 +47007,7 @@ function attachDragGestures() {
       pending.adapter = DRAG_KINDS[i];
       pending.pointerId = e.pointerId;
       pending.touch = e.pointerType === 'touch';
+      pending.copy = !!e.altKey;
       pending.startX = e.clientX;
       pending.startY = e.clientY;
       pending.pressTimer = setTimeout(() => {
@@ -46982,6 +47066,7 @@ function attachDragGestures() {
     const pending = dragPending;
     if (pending) {
       if (e.pointerId !== pending.pointerId) return;
+      pending.copy = !!e.altKey;
       if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) > DRAG_CANCEL_PX) {
         // До «взятия» движение — это наведение или прокрутка, не жест.
         dragDropPending();
@@ -46998,6 +47083,9 @@ function attachDragGestures() {
       cur.adapter.end(cur.st, false);
       return;
     }
+    if (cur.st === dragMove && typeof dragSetCopyMode === 'function') {
+      dragSetCopyMode(cur.st, e.altKey);
+    }
     if (e.cancelable) e.preventDefault();
     cur.adapter.move(cur.st, e.clientX, e.clientY);
   }, { passive: false });
@@ -47005,7 +47093,10 @@ function attachDragGestures() {
   document.addEventListener('pointerup', (e) => {
     if (dragPending) { dragDropPending(); return; }   // обычное нажатие — дальше клик
     const cur = dragActiveEntry();
-    if (cur && (!e || e.pointerId === cur.st.pointerId)) cur.adapter.end(cur.st, true);
+    if (cur && (!e || e.pointerId === cur.st.pointerId)) {
+      if (e && cur.st === dragMove) cur.st.copy = !!e.altKey;
+      cur.adapter.end(cur.st, true);
+    }
   });
 
   document.addEventListener('pointercancel', (e) => {
@@ -47021,9 +47112,27 @@ function attachDragGestures() {
   }, { passive: false });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight') {
+      if (dragPending) dragPending.copy = !!e.altKey;
+      const cur = dragActiveEntry();
+      if (cur && cur.st === dragMove && typeof dragSetCopyMode === 'function') {
+        dragSetCopyMode(cur.st, e.altKey);
+      }
+      return;
+    }
     if (e.key !== 'Escape') return;
     const cur = dragActiveEntry();
     if (cur) cur.adapter.end(cur.st, false);
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight') {
+      if (dragPending) dragPending.copy = !!e.altKey;
+      const cur = dragActiveEntry();
+      if (cur && cur.st === dragMove && typeof dragSetCopyMode === 'function') {
+        dragSetCopyMode(cur.st, e.altKey);
+      }
+    }
   });
 
   // 0.699: окно потеряло фокус (переключились в другую программу, свернули
@@ -47150,20 +47259,23 @@ function fillDragChip(chip, kind, info) {
   if (!chip) return;
   info = info || {};
   const isTab = kind !== 'chord';
+  const isCopy = !!info.copy;
   chip.classList.toggle('is-tab', isTab);
+  chip.classList.toggle('is-copy', isCopy);
   if (!isTab) {
+    const prefix = isCopy ? '<span class="drag-chip-copy-tag">+ копия · </span>' : '';
     chip.innerHTML =
       '<strong>' + escapeHtml(info.chord || '') + '</strong>' +
-      '<span class="drag-chip-hint">' + escapeHtml(info.hint || '') + '</span>';
+      '<span class="drag-chip-hint">' + prefix + escapeHtml(info.hint || '') + '</span>';
     return;
   }
   const count = (info.notes || []).filter((n) => !n.pause).length;
   const noteWord = count % 10 === 1 && count % 100 !== 11 ? 'нота'
     : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? 'ноты' : 'нот';
   chip.innerHTML =
-    '<span class="tab-drag-chip-head"><strong>TAB</strong>' +
+    '<span class="tab-drag-chip-head"><strong>' + (isCopy ? 'TAB · + КОПИЯ' : 'TAB') + '</strong>' +
     '<span class="tab-drag-chip-count">' + count + ' ' + noteWord + ' · ' + dragLengthLabel(info.beats, info.ts) + '</span></span>' +
-    '<span class="tab-drag-chip-bars">отпустите над нужным местом</span>';
+    '<span class="tab-drag-chip-bars">' + (isCopy ? 'отпустите, чтобы вставить копию' : 'отпустите над нужным местом') + '</span>';
 }
 
 // ── Полезный груз «аккорд»: что считается аккордом и как едет длина ──────
@@ -47501,7 +47613,9 @@ function dragDropTarget(st) {
   if (st.cellTarget) {
     const t = st.cellTarget;
     let ei = t.ei;
-    if (st.kind !== 'row' && st.secId === t.secId && st.sqId === t.sqId && st.ei < ei) ei -= 1;
+    if (!st.copy) {
+      if (st.kind !== 'row' && st.secId === t.secId && st.sqId === t.sqId && st.ei < ei) ei -= 1;
+    }
     return { kind: 'cell', secId: t.secId, sqId: t.sqId, ei };
   }
   if (!st.gap || !st.gap.parentElement) return null;
@@ -47519,10 +47633,10 @@ function dragDropTarget(st) {
   }
   const sec = sections.find((s) => s.id === secId);
   if (!sec) return null;
-  // Груз-строку считаем «уже снятой»; у груза-ячейки квадрат-хозяин остаётся
-  // на месте, поэтому его id не выкидываем.
+  // Груз-строку считаем «уже снятой» только при переносе; при копировании (Option)
+  // исходная строка остаётся на месте.
   const without = sec.squares.map((q) => q && q.id)
-    .filter((id) => st.kind !== 'row' || id !== st.sqId);
+    .filter((id) => st.copy || st.kind !== 'row' || id !== st.sqId);
   let index = 0;
   for (const id of beforeIds) {
     if (without.indexOf(id) >= 0) index++;
@@ -47763,7 +47877,22 @@ function dragPaintTarget(st) {
     dragPlaceGap(st, target);
   }
   st.chip.classList.toggle('is-outside', !target);
-  if (st.kind === 'chord') fillDragChip(st.chip, st.kind, { chord: st.chord, hint: dragChordHint(st, target) });
+  fillDragChip(st.chip, st.kind, {
+    chord: st.chord,
+    beats: st.beats,
+    notes: st.notes,
+    ts: (st.sec && st.sec.timeSig) || globalTimeSig,
+    hint: st.kind === 'chord' ? dragChordHint(st, target) : '',
+    copy: !!st.copy,
+  });
+}
+
+function dragSetCopyMode(st, copy) {
+  const next = !!copy;
+  if (!st || !!st.copy === next) return;
+  st.copy = next;
+  document.body.classList.toggle('is-drag-copy', next);
+  dragPaintTarget(st);
 }
 
 // Источник ОСТАЁТСЯ на месте и тускнеет (0.891 для таба, 0.888 для ячейки):
@@ -47836,7 +47965,8 @@ function beginDrag(pending) {
   const rowRect = rowEl ? rowEl.getBoundingClientRect() : rect;
   const chip = dragChipEl();
   fillDragChip(chip, pending.kind, { chord: item.chord, beats: item.beats, notes: item.notes,
-    ts: sec.timeSig || globalTimeSig, hint: pending.kind === 'chord' ? 'перетащи в другой такт' : '' });
+    ts: sec.timeSig || globalTimeSig, hint: pending.kind === 'chord' ? 'перетащи в другой такт' : '',
+    copy: !!pending.copy });
   chip.style.display = 'flex';
   chip.style.transition = 'none';
   chip.style.opacity = '0';
@@ -47853,7 +47983,7 @@ function beginDrag(pending) {
     barBeats: pending.kind === 'tab-bar' ? pending.barBeats : null,
     sec, card: pending.card, srcEl: pending.card, rowEl,
     chord: item.chord || '', beats: item.beats, notes: item.notes || [],
-    pointerId: pending.pointerId, touch: pending.touch,
+    pointerId: pending.pointerId, touch: pending.touch, copy: !!pending.copy,
     chip, chipW, chipH,
     dx: Math.max(16, Math.min(pending.startX - rect.left, chipW - 16)),
     dy: Math.max(16, Math.min(pending.startY - rect.top, chipH - 16)),
@@ -47876,6 +48006,7 @@ function beginDrag(pending) {
   pending.card.classList.remove('is-drag-pressed');
   document.body.classList.remove('is-drag-pending');
   document.body.classList.add('is-drag-moving');
+  document.body.classList.toggle('is-drag-copy', !!st.copy);
   dragClearBrowserSelection();
   document.querySelectorAll('.chord-wrapper.is-buttons-armed').forEach((el) => el.classList.remove('is-buttons-armed'));
   if (typeof armedChordWrapper !== 'undefined') armedChordWrapper = null;
@@ -47913,7 +48044,8 @@ function dragClearVisuals(st) {
   dragClearHighlights();
   st.gapRow = null;
   st.cellRow = null;
-  document.body.classList.remove('is-drag-pending', 'is-drag-moving');
+  document.body.classList.remove('is-drag-pending', 'is-drag-moving', 'is-drag-copy');
+  if (st.chip) st.chip.classList.remove('is-copy');
   dragClearBrowserSelection();
 }
 
@@ -47931,6 +48063,7 @@ function dragSameRowOrder(st, drop) {
 
 function dragDropSame(st, drop) {
   if (!drop) return true;
+  if (st.copy) return false;
   if (drop.kind === 'tab-bar') {
     if (st.kind !== 'tab-bar' || drop.secId !== st.secId || drop.sqId !== st.sqId) return false;
     return drop.barIndex === st.barIndex || drop.barIndex === st.barIndex + 1;
@@ -47945,6 +48078,19 @@ function dragDropSame(st, drop) {
 
 // Подпись после броска: говорит, что получилось на самом деле.
 function dragToastText(st, item, drop, chordAfter) {
+  if (st && st.copy) {
+    if (item.kind === 'chord') {
+      if (drop.kind === 'row') return '«' + item.chord + '» скопирован в отдельный такт';
+      return chordAfter
+        ? '«' + item.chord + '» скопирован перед «' + chordAfter + '»'
+        : '«' + item.chord + '» скопирован';
+    }
+    if (drop.kind === 'tab-bar') return 'Такт таба скопирован во вставку';
+    if (drop.kind === 'cell') {
+      return st.kind === 'tab-bar' ? 'Такт таба скопирован в ряд' : 'Таб-ячейка скопирована';
+    }
+    return st.kind === 'tab-bar' ? 'Такт таба скопирован отдельной строкой' : 'Таб-вставка скопирована';
+  }
   if (item.kind === 'chord') {
     if (drop.kind === 'row') return '«' + item.chord + '» вынесен в отдельный такт';
     return chordAfter
@@ -47989,20 +48135,23 @@ function dragMoveCommitTabBar(srcSec, dstSec, st, drop, item) {
     beats = conv.beats;
     notes = conv.notes;
   }
+  const isCopy = !!st.copy;
   const sameSq = st.kind === 'tab-bar' && st.secId === drop.secId && st.sqId === drop.sqId;
   let landed = false;
   songStore.dispatch('drag/move', () => {
-    if (sameSq) {
+    if (sameSq && !isCopy) {
       landed = tabMoveBarWithinSquare(destSq, st.barIndex, drop.barIndex, dstTs, dstDomain);
     } else {
-      if (item.kind === 'tab-bar') {
-        tabExtractBarFromSquare(item.sq, st.barIndex, srcTs, srcDomain);
-      } else if (item.kind === 'tab-row') {
-        srcSec.squares = srcSec.squares.filter((q) => q && q.id !== st.sqId);
-      } else if (item.kind === 'tab-cell') {
-        tabDetachInlineCell(srcSec, item.sq, st.ei);
-      } else {
-        return;
+      if (!isCopy) {
+        if (item.kind === 'tab-bar') {
+          tabExtractBarFromSquare(item.sq, st.barIndex, srcTs, srcDomain);
+        } else if (item.kind === 'tab-row') {
+          srcSec.squares = srcSec.squares.filter((q) => q && q.id !== st.sqId);
+        } else if (item.kind === 'tab-cell') {
+          tabDetachInlineCell(srcSec, item.sq, st.ei);
+        } else {
+          return;
+        }
       }
       landed = tabInsertBarIntoSquare(destSq, drop.barIndex, beats, notes, dstTs, dstDomain);
     }
@@ -48032,6 +48181,7 @@ function dragMoveCommit(st, drop) {
   const item = dragItemOf(st, srcSec);
   if (!item) return false;
   const isChord = item.kind === 'chord';
+  const isCopy = !!st.copy;
   if (drop.kind === 'tab-bar') {
     if (isChord) return false;
     return dragMoveCommitTabBar(srcSec, dstSec, st, drop, item);
@@ -48074,8 +48224,11 @@ function dragMoveCommit(st, drop) {
   let landed = false;
   let squaresChanged = !isChord;       // таб всегда меняет набор строк/квадратов
   let srcSqAfter = null, dstSqAfter = null, srcAt = -1, dstAt = -1;
+  const clonedEv = isChord && isCopy ? JSON.parse(JSON.stringify(item.ev)) : null;
+  const trackAliases = clonedEv ? new Map([[clonedEv, item.ev]]) : null;
 
   const takeSource = () => {
+    if (isCopy) return;
     if (item.kind === 'tab-row') {
       srcSec.squares = srcSec.squares.filter((q) => q && q.id !== st.sqId);
       squaresChanged = true;
@@ -48100,15 +48253,17 @@ function dragMoveCommit(st, drop) {
 
   const afterChordMove = () => {
     if (!isChord) return;
-    cellMoveSyncOwnBeats(item.sq, srcSec);
-    if (!squaresChanged) {
-      // Ритм-рулоны привязаны к номеру ячейки: после сдвига окна пересобираем.
-      if (typeof regridSquareRollsToFit === 'function') {
-        try { regridSquareRollsToFit(srcSec, item.sq); } catch (_) { /* не валим */ }
+    if (!isCopy) {
+      cellMoveSyncOwnBeats(item.sq, srcSec);
+      if (!squaresChanged) {
+        // Ритм-рулоны привязаны к номеру ячейки: после сдвига окна пересобираем.
+        if (typeof regridSquareRollsToFit === 'function') {
+          try { regridSquareRollsToFit(srcSec, item.sq); } catch (_) { /* не валим */ }
+        }
       }
+      // Запомненный хват привязан к (аккорд, место): старое место его теряет.
+      dropPreferredFingeringsAt(srcSec.id, item.sq.id, srcAt);
     }
-    // Запомненный хват привязан к (аккорд, место): старое место его теряет.
-    dropPreferredFingeringsAt(srcSec.id, item.sq.id, srcAt);
     // Автоаккомпанемент разделов (notes-v1) выводится из аккордов —
     // пересчитываем внутри той же записи истории, чтобы отмена вернула и его.
     const secs = srcSec === dstSec ? [srcSec] : [srcSec, dstSec];
@@ -48128,7 +48283,15 @@ function dragMoveCommit(st, drop) {
     const sameSq = st.secId === drop.secId && st.sqId === drop.sqId && st.kind !== 'row';
     songStore.dispatch('drag/move', () => {
       if (isChord) {
-        if (sameSq) {
+        if (isCopy) {
+          const snap = rhythmWindowSnapshot(dstSec, destSq);
+          clonedEv.span = cellMoveSpanFor(item.ev, srcSec, dstSec);
+          dstAt = Math.max(0, Math.min(drop.ei, destSq.events.length));
+          destSq.events.splice(dstAt, 0, clonedEv);
+          cellMoveSyncOwnBeats(destSq, dstSec);
+          rhythmWindowRestore(snap);
+          dstSqAfter = destSq;
+        } else if (sameSq) {
           // Перестановка внутри того же ряда — двигаем сам объект: длины
           // соседей не меняются.
           const [ev] = destSq.events.splice(st.ei, 1);
@@ -48150,6 +48313,15 @@ function dragMoveCommit(st, drop) {
         return;
       }
       if (st.kind === 'cell' && sameSq) {
+        if (isCopy) {
+          tabCommitInlineInsertion(destSq, 'before', drop.ei, cellBeats,
+            tabInsertCleanNotes(notes, cellBeats, dstTs, itemDomain), dstTs, itemDomain);
+          cellMoveSyncOwnBeats(destSq, dstSec);
+          dstSqAfter = destSq;
+          st.landedId = destSq.id;
+          landed = true;
+          return;
+        }
         // 0.898: перенос таб-ячейки ВНУТРИ своего ряда — это перестановка
         // событий, а окна ритма лежат в пуле по НОМЕРУ события. Без перевеса
         // окон соседи получали чужие окна, а на таб-ячейку попадало окно
@@ -48167,16 +48339,20 @@ function dragMoveCommit(st, drop) {
         tabCommitInlineInsertion(destSq, 'before', drop.ei, cellBeats,
           tabInsertCleanNotes(notes, cellBeats, dstTs, itemDomain), dstTs, itemDomain);
         cellMoveSyncOwnBeats(destSq, dstSec);
+        if (isCopy) dstSqAfter = destSq;
       }
       st.landedId = destSq.id;
       landed = true;
-    }, { quiet: true, history: 'atomic' });
+    }, { quiet: true, history: 'atomic', ...(trackAliases ? { trackAliases } : {}) });
   } else {
     songStore.dispatch('drag/move', () => {
       if (isChord) {
         takeSource();
-        item.ev.span = cellMoveSpanFor(item.ev, srcSec, dstSec);
-        const square = { id: nextId++, repeat: 1, events: [item.ev], customBeats: null };
+        const ev = isCopy ? clonedEv : item.ev;
+        ev.span = cellMoveSpanFor(item.ev, srcSec, dstSec);
+        const square = isCopy
+          ? { id: nextId++, repeat: 1, events: [clonedEv], customBeats: null }
+          : { id: nextId++, repeat: 1, events: [item.ev], customBeats: null };
         const at = Math.max(0, Math.min(drop.index, dstSec.squares.length));
         dstSec.squares.splice(at, 0, square);
         cellMoveSyncOwnBeats(square, dstSec);
@@ -48188,9 +48364,9 @@ function dragMoveCommit(st, drop) {
         landed = true;
         return;
       }
-      // Таб: строка меняет только место (тот же квадрат), ячейка становится
-      // отдельной строкой.
-      const kept = st.kind === 'row' ? srcSec.squares.find((q) => q && q.id === st.sqId) : null;
+      // Таб: при переносе строка меняет только место (тот же квадрат),
+      // при копировании или из ячейки/такта создаётся новый квадрат.
+      const kept = (!isCopy && st.kind === 'row') ? srcSec.squares.find((q) => q && q.id === st.sqId) : null;
       takeSource();
       let target = kept;
       if (target) {
@@ -48212,7 +48388,7 @@ function dragMoveCommit(st, drop) {
       dstSec.squares.splice(at, 0, target);
       st.landedId = target.id;
       landed = true;
-    }, { quiet: true, history: 'atomic' });
+    }, { quiet: true, history: 'atomic', ...(trackAliases ? { trackAliases } : {}) });
   }
 
   if (!landed) return false;
@@ -55021,15 +55197,23 @@ function pluckString(ctx, opts) {
   }
 }
 
-// B-12.12: проигрывание одной таб-ноты тембром песни (гитарный пресет).
+// B-12.12: проигрывание одной таб-ноты тембром песни (гитара / укулеле).
 function playTabNote(stringIdx, fret) {
-  const ctx = audioCtx;
+  const editor = typeof tabInsertEditorState !== 'undefined' ? tabInsertEditorState : null;
+  if (editor && typeof tabPlayNoteAtEditor === 'function') {
+    tabPlayNoteAtEditor(editor, stringIdx, fret);
+    return;
+  }
+  const ctx = getAudioContext();
   if (!ctx) return;
+  if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    try { ctx.resume(); } catch (_) {}
+  }
   const freqs = songLegacyStringFreqs();
   const base = freqs[stringIdx];
   if (!base) return;
   const freq = base * Math.pow(2, fret / 12);
-  pluckString(ctx, { freq, startTime: ctx.currentTime, gain: 0.5, duration: 1.2, brightness: 0.5, pan: 0 });
+  pluckString(ctx, { freq, startTime: ctx.currentTime + 0.01, gain: 0.5, duration: 1.2, brightness: 0.5, pan: 0 });
 }
 
 // Проигрывает все ноты таб-квадрата в момент времени evStart, позиционируя

@@ -78,11 +78,11 @@ const between = (from, to) => {
 // 1. Статика: одно ядро, два адаптера, одна операция
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.906'), 'STRUCHORD.html header is ver 0.906');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v906';"), 'sw.js CACHE_NAME is struchord-v906');
-  assert(README.includes('`0.906`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.906**'), 'ROADMAP header is 0.906');
-  assert(CHANGELOG.includes('## 0.906'), 'CHANGELOG has 0.906 entry');
+  assert(HTML.includes('ver 0.907'), 'STRUCHORD.html header is ver 0.907');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v907';"), 'sw.js CACHE_NAME is struchord-v907');
+  assert(README.includes('`0.907`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.907**'), 'ROADMAP header is 0.906');
+  assert(CHANGELOG.includes('## 0.907'), 'CHANGELOG has 0.907 entry');
 
   // А. Ядро жеста — одно на оба вида.
   assert(/const DRAG_HOLD_MS = 500;/.test(HTML), 'удержание до «взятия» — 500 мс (одно на все виды)');
