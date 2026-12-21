@@ -140,14 +140,22 @@ function boot() {
       check(!DOM.chordWheelModal.classList.contains('open'), 'wheel closed on Shift+Click');
       check(cellSelKeys.size === 3, 'Shift+Click from wheel owner selected 3 cells: ' + cellSelKeys.size);
       check(w(101, 0).classList.contains('is-cell-multi-selected'), 'cell 0 multi-selected');
+      check(w(101, 0).classList.contains('is-cell-sel-anchor'), 'cell 0 marked anchor');
+      check(w(101, 0).classList.contains('is-cell-sel-join-right') && !w(101, 0).classList.contains('is-cell-sel-join-left'), 'cell 0 joined right');
       check(w(101, 1).classList.contains('is-cell-multi-selected'), 'cell 1 multi-selected');
+      check(w(101, 1).classList.contains('is-cell-sel-join-left') && w(101, 1).classList.contains('is-cell-sel-join-right'), 'cell 1 joined both sides');
       check(w(101, 2).classList.contains('is-cell-multi-selected'), 'tab-cell 2 multi-selected');
+      check(w(101, 2).classList.contains('is-cell-sel-join-left') && !w(101, 2).classList.contains('is-cell-sel-join-right'), 'tab-cell 2 joined left');
       check(!w(101, 3).classList.contains('is-cell-multi-selected'), 'cell 3 not selected');
+      const selBar = document.getElementById('cellSelectionBar');
+      check(selBar && selBar.classList.contains('is-open'), 'floating selection bar opened');
+      check(selBar.querySelector('.cell-sel-bar-count').textContent === '3 ячейки', 'selection bar count matches');
 
       // Escape снимает выделение
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       check(cellSelKeys.size === 0, 'Escape cleared selection');
       check(!w(101, 0).classList.contains('is-cell-multi-selected'), 'DOM class cleared on Escape');
+      check(!selBar.classList.contains('is-open'), 'selection bar closed on Escape');
 
       // Cmd/Ctrl+клик без открытого круга выделяет ячейку без открытия круга
       w(101, 0).dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));

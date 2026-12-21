@@ -156,9 +156,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const afterShift = await page.evaluate(() => ({
       open: document.getElementById('chordWheelModal')?.classList.contains('open'),
       multi: document.querySelectorAll('.chord-wrapper.is-cell-multi-selected').length,
+      barOpen: !!document.getElementById('cellSelectionBar')?.classList.contains('is-open'),
+      barCount: document.querySelector('#cellSelectionBar .cell-sel-bar-count')?.textContent || '',
+      joined: document.querySelectorAll('.chord-wrapper.is-cell-sel-join-right').length,
     }));
     assert.strictEqual(afterShift.open, false, 'Shift+Click closed chord wheel');
     assert.strictEqual(afterShift.multi, 3, 'Shift+Click selected 3 cells (c10..c12)');
+    assert.strictEqual(afterShift.barOpen, true, 'floating #cellSelectionBar opened');
+    assert.strictEqual(afterShift.barCount, '3 ячейки', '#cellSelectionBar count matches');
+    assert.strictEqual(afterShift.joined, 2, 'contiguous range joined inner edges');
     console.log('  ok  1. Обычный клик открывает круг; Shift+клик выделяет диапазон (3 ячейки) и закрывает круг');
 
     // 3. Escape снимает выделение
