@@ -11200,47 +11200,6 @@ html[data-theme='dark'] .tuner-string-btn {
   align-items: center;
   gap: 0.25rem;
 }
-/* Звёздочка умолчания для НОВЫХ вхождений: абсолютный слой в углу тултипа,
-   вне потока flex — ни размер, ни положение рисунка/имени не меняются. */
-#fingering-tooltip .tooltip-star-btn {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.3125rem;
-  width: 1.375rem;
-  height: 1.375rem;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: var(--color-text-secondary, #6b7280);
-  opacity: 0.65;
-  z-index: 5;
-  pointer-events: auto;
-}
-#fingering-tooltip .tooltip-star-btn:hover {
-  opacity: 1;
-  background: rgba(217, 138, 0, 0.14);
-}
-#fingering-tooltip .tooltip-star-btn.is-active {
-  color: #d98a00;
-  opacity: 1;
-}
-#fingering-tooltip .tooltip-star-btn svg {
-  width: 1.0625rem;
-  height: 1.0625rem;
-  display: block;
-  pointer-events: none;
-}
-#fingering-tooltip .tooltip-star-btn svg path {
-  pointer-events: none;
-}
-#fingering-tooltip .tooltip-star-btn.is-active svg path {
-  fill: #d98a00;
-}
 /* Контейнер грифа — точка отсчёта для превью-бейджа и для строки
    управления, которая лежит в запасе под сеткой абсолютным слоем. */
 .fingering-svg-container {
@@ -39376,8 +39335,6 @@ let fingeringEventsAttached = false;
 const tooltip = document.getElementById('fingering-tooltip');
 let lastTooltipWrapper = null;
 const preferredFingeringByChord = new Map();
-// Выбор звёздочкой в тултипе для НОВЫХ вхождений аккорда (ключ: имя|суффикс строя).
-const starredFingerings = new Map();
 
 // Круг и живой текстовый ввод уже занимают owner-ячейку. Тултип грифа в
 // этот момент конкурировал бы и за видимость, и за pointer-фокус, поэтому
@@ -39759,279 +39716,6 @@ function resolveFingeringShape(chordName, key, posKey, ev) {
   // нельзя, поэтому откатываемся на первую.
   const firstOrdinary = methods.findIndex((m) => m !== 'user' && m !== 'derived');
   return firstOrdinary === -1 ? variants[0] : variants[firstOrdinary];
-}
-
-// ---- ТРИ УРОВНЯ ХВАТА ДЛЯ НОВЫХ ВХОЖДЕНИЙ ПРИ РУЧНОМ ВВОДЕ ----
-//   1) Звёздочка из тултипа (starredFingerings: «имя|суффикс строя», БЕЗ тональности —
-//      поэтому переживает смену тональности песни/секции и работает в своём строе
-//      на гитаре и на укулеле);
-//   2) Библиотека и семья — штатный resolveFingeringShape / defaultGuitarShape
-//      (мы не перезаписываем их выбор, если 1 и 3 не сработали);
-//   3) Мягкий сосед — только ручной ввод на 6-струнной гитаре в стандартном строе,
-//      не слэш, не укулеле и не клавиши. Библиотека/свои формы (user/derived) и
-//      открытая база («open») побеждают соседа — «мягкость» означает, что при
-//      сомнении остаётся обычный хват. Стоящие ячейки задним числом не меняются.
-
-function starredFingeringKey(chordName) {
-  const name = normalizeReadableChordName(String(chordName || '').trim()).trim();
-  if (!name) return '';
-  return name + '|' + (typeof tuningKeySuffix === 'function' ? tuningKeySuffix() : '');
-}
-
-function starredShapeValid(shape, isUke) {
-  const nStr = isUke ? 4 : 6;
-  const maxF = isUke ? 15 : 16;
-  if (!Array.isArray(shape) || shape.length !== nStr) return false;
-  for (const v of shape) {
-    if (v === 'x') continue;
-    if (Number.isInteger(v) && v >= 0 && v <= maxF) continue;
-    return false;
-  }
-  return true;
-}
-
-function cloneStarShape(shape) {
-  return shape.map((v) => (v === 'x' ? 'x' : Number(v)));
-}
-
-function starTooltipButtonHtml(isOn) {
-  const title = isOn
-    ? 'Снять звёздочку: убрать этот хват из выбора по умолчанию для новых вхождений'
-    : 'Звёздочка: ставить этот хват при новом вводе этого аккорда (в этом строе)';
-  return `<button type="button" class="tooltip-star-btn${isOn ? ' is-active' : ''}" aria-pressed="${isOn ? 'true' : 'false'}" title="${title}" aria-label="${title}">` +
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M12 2.6l2.9 5.9 6.5.95-4.7 4.58 1.11 6.47L12 17.45 6.19 20.5l1.11-6.47-4.7-4.58 6.5-.95z"/>' +
-    '</svg></button>';
-}
-
-function updateStarTooltipButton(btn, isOn) {
-  if (!btn) return;
-  btn.classList.toggle('is-active', !!isOn);
-  btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
-  const title = isOn
-    ? 'Снять звёздочку: убрать этот хват из выбора по умолчанию для новых вхождений'
-    : 'Звёздочка: ставить этот хват при новом вводе этого аккорда (в этом строе)';
-  btn.title = title;
-  btn.setAttribute('aria-label', title);
-}
-
-function starredTooltipActive(trackId, chordName, shape, barreOff) {
-  if (!trackId || !Array.isArray(shape)) return false;
-  return b39WithTrackTuning(trackId, () => {
-    const k = starredFingeringKey(chordName);
-    const rec = k ? starredFingerings.get(k) : null;
-    return !!(rec && rec.shape &&
-      fingeringIdentity(rec.shape, rec.barreOff) === fingeringIdentity(shape, barreOff));
-  });
-}
-
-function meanStarredFret(shape) {
-  if (!Array.isArray(shape)) return 0;
-  let sum = 0, n = 0;
-  for (const v of shape) {
-    const f = Number(v);
-    if (v !== 'x' && Number.isFinite(f) && f > 0) { sum += f; n++; }
-  }
-  return n ? sum / n : 0;
-}
-
-// Ближайший непустой аккорд СЛЕВА на той же дорожке внутри текущей секции
-// (сначала ячейки левее в этом квадрате, затем предыдущие квадраты этой секции).
-function findLeftNeighborOnTrack(trackId, sec, sq, ei, prevTrackChordHint) {
-  const T = window.StruChordTracks;
-  if (!T || !sec || !sq || !Array.isArray(sq.events)) return null;
-  const squares = Array.isArray(sec.squares) ? sec.squares : [];
-  const sqIdx = squares.indexOf(sq);
-  const cellK = (sqObj, j) => String(sec.id) + ':' + String(sqObj.id) + ':' + String(j);
-  const readAt = (sqObj, j) =>
-    String(T.trackChord(trackId, cellK(sqObj, j), sqObj.events[j]) || '').trim();
-  const spots = [];
-  for (let j = Math.min(Number(ei) - 1, sq.events.length - 1); j >= 0; j--) spots.push([sq, j]);
-  if (sqIdx > 0) {
-    for (let b = sqIdx - 1; b >= 0; b--) {
-      const sqB = squares[b];
-      if (!sqB || !Array.isArray(sqB.events)) continue;
-      for (let j = sqB.events.length - 1; j >= 0; j--) spots.push([sqB, j]);
-    }
-  }
-  const st = T.state();
-  const isMainTrack = st && st.mainTrackId === trackId;
-  const secKey = (sec && sec.key) || globalKey || 'C';
-  const suffix = typeof tuningKeySuffix === 'function' ? tuningKeySuffix() : '';
-  for (const pair of spots) {
-    const sqC = pair[0], jC = pair[1];
-    const prevChord = readAt(sqC, jC);
-    if (!prevChord) continue;
-    const evC = sqC.events[jC];
-    let prevSh = null;
-    if (isMainTrack) {
-      if (evC && evC.fingering && (evC.fingeringTuning || '') === suffix) {
-        prevSh = Array.isArray(evC.fingering)
-          ? evC.fingering.slice()
-          : String(evC.fingering).split(',').map((v) => (v.trim() === 'x' ? 'x' : Number(v)));
-      }
-      if (!Array.isArray(prevSh) || prevSh.length !== 6) {
-        prevSh = resolveFingeringShape(prevChord, secKey, null, evC || undefined);
-      }
-    } else {
-      const own = typeof T.guitarShape === 'function' ? T.guitarShape(trackId, cellK(sqC, jC), prevChord) : null;
-      if (own && Array.isArray(own.shape)) prevSh = own.shape.slice();
-      if (!Array.isArray(prevSh) || prevSh.length !== 6) {
-        prevSh = resolveFingeringShape(prevChord, secKey, null, null);
-      }
-    }
-    return {
-      chord: prevChord,
-      shape: Array.isArray(prevSh) && prevSh.length === 6 ? prevSh.slice() : null,
-    };
-  }
-  return null;
-}
-
-// Выбирает форму из 1 (звёздочка) или 3 (мягкий сосед) внутри контекста строя trackId.
-// Возвращает null, если побеждает уровень 2 (библиотека/семья — штатное умолчание).
-function pickStarredOrNeighborShape(trackId, chordName, pos) {
-  const st = window.StruChordTracks ? window.StruChordTracks.state() : null;
-  const tr = st && st.tracks ? st.tracks.find((t) => t.id === trackId) : null;
-  const inst = tr ? tr.instrument : 'guitar';
-  if (inst !== 'guitar' && inst !== 'ukulele') return null;
-  const isUke = inst === 'ukulele';
-
-  // Уровень 1 — звёздочка (работает и на укулеле, и в нестандартном строе, и на слэшах).
-  const starKey = starredFingeringKey(chordName);
-  const starRec = starKey ? starredFingerings.get(starKey) : null;
-  if (starRec && starredShapeValid(starRec.shape, isUke)) {
-    const bo = starRec.barreOff ? canonicalBarreOff(starRec.barreOff) : null;
-    const fg = starRec.fingers ? asSafeFingers(starRec.fingers, isUke ? 4 : 6) : null;
-    return {
-      shape: cloneStarShape(starRec.shape),
-      barreOff: bo && bo.length ? bo.slice() : null,
-      fingers: fg,
-      tuningSuffix: typeof tuningKeySuffix === 'function' ? tuningKeySuffix() : '',
-      source: 'star',
-    };
-  }
-
-  // Уровень 3 — мягкий сосед (строго гитара в стандартном строе, не слэш).
-  if (isUke || inst !== 'guitar' || typeof isStandardTuning !== 'function' || !isStandardTuning()) return null;
-  const cleanChord = String(chordName || '').trim();
-  if (!cleanChord || cleanChord.indexOf('/') !== -1) return null;
-  if (!pos) return null;
-
-  const sectionsList = typeof sections !== 'undefined' && Array.isArray(sections) ? sections : [];
-  const sec = sectionsList.find((s) => s && s.id === pos.secId) || null;
-  const sq = sec && Array.isArray(sec.squares) ? sec.squares.find((q) => q && q.id === pos.sqId) : null;
-  if (!sec || !sq) return null;
-
-  const neighbor = findLeftNeighborOnTrack(trackId, sec, sq, pos.ei);
-  if (!neighbor || !neighbor.shape || neighbor.shape.length !== 6) return null;
-
-  const key = sec.key || globalKey || 'C';
-  const res = window.getFingeringVariants ? window.getFingeringVariants(cleanChord, key) : null;
-  if (!res || !Array.isArray(res.shapes) || !res.shapes.length) return null;
-  const shs = res.shapes, mths = res.methods || [], bos = res.barreOffs || [], fgs = res.fingers || [];
-
-  // Библиотека (свои формы) и семья старше мягкого соседа — не вмешиваемся.
-  if (mths.indexOf('user') !== -1 || mths.indexOf('derived') !== -1) return null;
-  const firstOrd = mths.findIndex((m) => m !== 'user' && m !== 'derived');
-  const baseIdx = firstOrd === -1 ? 0 : firstOrd;
-  // Открытая база («open»: G, Em, C, Am и др.) побеждает соседа всегда.
-  if (mths[baseIdx] === 'open') return null;
-  const base = shs[baseIdx];
-  if (!Array.isArray(base) || base.length !== 6) return null;
-
-  const mainPart = cleanChord.split('/')[0].trim();
-  const root = (mainPart.match(/^([A-G][#b]?)/) || [])[1] || '';
-  const cn = (typeof getChordNotes === 'function' ? getChordNotes(mainPart, getKeyStyle(key)) : null) || [];
-  if (!cn.length || !root) return null;
-  const dimC = dimColorPc(mainPart);
-  const isOk = (sh) => {
-    if (!sh || sh.length !== 6) return false;
-    const grip = analyzeShapeGrip(sh);
-    if (grip && grip.ban) return false;
-    if (typeof shapeMissingDefiningTones === 'function' && shapeMissingDefiningTones(sh, cn, root)) return false;
-    if (typeof shapeMatchesChord === 'function' && !shapeMatchesChord(sh, cn, null, dimC)) return false;
-    return true;
-  };
-
-  const W = 5, margin = 1;
-  const pm = meanStarredFret(neighbor.shape);
-  const valueOf = (sh) => scoreShape(sh, cn, root, null) - W * Math.abs(meanStarredFret(sh) - pm);
-  let bestVal = valueOf(base) + margin;
-  let bestIdx = -1;
-  const seen = new Set([fingeringIdentity(base, bos[baseIdx])]);
-  for (let i = 0; i < shs.length; i++) {
-    const m = mths[i];
-    if (m !== 'open' && m !== 'caged') continue;
-    const id = fingeringIdentity(shs[i], bos[i]);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    if (!isOk(shs[i])) continue;
-    const v = valueOf(shs[i]);
-    if (v > bestVal + 1e-9) { bestVal = v; bestIdx = i; }
-  }
-  if (bestIdx === -1) return null; // база побеждает при сомнении
-
-  const bo = bos[bestIdx] ? canonicalBarreOff(bos[bestIdx]) : null;
-  const fg = (fgs && fgs[bestIdx]) ? asSafeFingers(fgs[bestIdx], 6) : null;
-  return {
-    shape: cloneStarShape(shs[bestIdx]),
-    barreOff: bo && bo.length ? bo.slice() : null,
-    fingers: fg,
-    tuningSuffix: typeof tuningKeySuffix === 'function' ? tuningKeySuffix() : '',
-    source: 'neighbor',
-  };
-}
-
-// Ручной UI-ввод имени в ячейку (из saveCurrentChord, selectChord, selectChord410).
-// Прямые вызовы setEventChord из тестов, клавишного ввода, редактора, материализации
-// и defaultGuitarShape сюда не попадают — их контракт прежний.
-function setManualInputChord(ev, newChord, posCtx, keepShape) {
-  const T = window.StruChordTracks;
-  if (!ev || !T || !posCtx || keepShape) return setEventChord(ev, newChord, posCtx, keepShape);
-  const st = T.state();
-  const trackId = st ? st.activeTrackId : null;
-  const track = trackId != null && st.tracks ? st.tracks.find((t) => t.id === trackId) : null;
-  const inst = track ? track.instrument : 'guitar';
-  const isSecondary = !!(st && st.mainTrackId !== null && trackId !== st.mainTrackId);
-  // Клавиши (и любые не-струнные дорожки) не получают ни звёздочки, ни соседа.
-  if (inst !== 'guitar' && inst !== 'ukulele') return setEventChord(ev, newChord, posCtx, keepShape);
-
-  const secId = posCtx.secId !== undefined ? posCtx.secId : posCtx.sectionId;
-  const sqId = posCtx.sqId !== undefined ? posCtx.sqId : posCtx.squareId;
-  const ei = posCtx.ei !== undefined ? posCtx.ei : posCtx.eventIndex;
-  if (secId === undefined || sqId === undefined || ei === undefined) {
-    return setEventChord(ev, newChord, posCtx, keepShape);
-  }
-  const cellKey = String(secId) + ':' + String(sqId) + ':' + String(ei);
-  const rawIn = String(newChord || '').trim();
-  const prevTrackChord = String(T.trackChord(trackId, cellKey, ev) || '').trim();
-
-  let changed = false;
-  songStore.dispatch('cell/manual-chord', () => {
-    changed = setEventChord(ev, newChord, posCtx, keepShape);
-    const nowTrackChord = String(T.trackChord(trackId, cellKey, ev) || '').trim();
-    // Новое вхождение: в непустое имя, реально отличающееся от того, что стояло на ЭТОЙ дорожке.
-    if (!rawIn || !nowTrackChord || nowTrackChord === prevTrackChord) return;
-
-    const picked = b39WithTrackTuning(trackId, () =>
-      pickStarredOrNeighborShape(trackId, nowTrackChord, { secId, sqId, ei }));
-    if (!picked || !starredShapeValid(picked.shape, inst === 'ukulele')) return;
-
-    if (isSecondary) {
-      // На вторичной строковой дорожке — строго ПОСЛЕ setTrackChord (который уже сделан выше).
-      T.setGuitarShape(trackId, cellKey, nowTrackChord, picked.shape, picked.barreOff || null, picked.fingers || null);
-    } else {
-      ev.fingering = picked.shape.map((v) => (v === 'x' ? 'x' : Number(v))).join(',');
-      if (picked.tuningSuffix) ev.fingeringTuning = picked.tuningSuffix;
-      else delete ev.fingeringTuning;
-      if (picked.barreOff && picked.barreOff.length) ev.barreOff = picked.barreOff.slice();
-      else delete ev.barreOff;
-      if (picked.fingers) ev.fingers = picked.fingers.slice();
-      else delete ev.fingers;
-    }
-  }, { history: 'atomic', quiet: true });
-  return changed;
 }
 
 // ---- ТЕКСТ СЧЁТЧИКА ВАРИАНТОВ АППЛИКАТУРЫ ----
@@ -40530,26 +40214,7 @@ function showFingeringTooltip(chordName, wrapper, isPreview = false, isCurrentLa
     const hidePlaybackChrome = playbackState.isPlaying;
     const showLiveStrum = !isKeysMode && hidePlaybackChrome && !!slicedPattern;
 
-    // Звёздочка показанного хвата для будущих вхождений. Ключ — имя + строй дорожки,
-    // БЕЗ тональности песни/секции (поэтому смена тональности звёздочку не теряет).
-    let starBtnHtml = '';
-    const starBtnAllowed = !isPreview && !isKeysMode && activeGuitar &&
-      (activeGuitar.instrument === 'guitar' || activeGuitar.instrument === 'ukulele');
-    const starChordForTip = starBtnAllowed
-      ? (ownTooltip
-          ? (window.StruChordTracks.trackChord(activeGuitar.id, ownCell, eventForTooltip) || chordName)
-          : ((eventForTooltip && eventForTooltip.chord) || chordName))
-      : '';
-    if (starBtnAllowed && Array.isArray(shape) && shape.length) {
-      const starTrackId = activeGuitar.id;
-      const starTipKey = b39WithTrackTuning(starTrackId, () => starredFingeringKey(starChordForTip));
-      const starRec = starTipKey ? starredFingerings.get(starTipKey) : null;
-      const starIsOn = !!(starRec && starRec.shape &&
-        fingeringIdentity(starRec.shape, starRec.barreOff) === fingeringIdentity(shape, barreOffForShape));
-      starBtnHtml = starTooltipButtonHtml(starIsOn);
-    }
-
-    let html = (isPreview ? `<div style="position:relative;">${previewBadge}</div>` : '') + starBtnHtml;
+    let html = isPreview ? `<div style="position:relative;">${previewBadge}</div>` : '';
     html += `<span class="fingering-chord-name" style="${isPreview ? 'opacity:0.7;' : ''}">${renderFingeringChordNameHtml(chordName)}</span>`;
     // Управление — ОДНОЙ строкой «‹ 1/3 › ✎» ПОВЕРХ пустого места под
     // сеткой грифа, как в панели «Сейчас» режима ленты. Строка лежит
@@ -40636,41 +40301,10 @@ function showFingeringTooltip(chordName, wrapper, isPreview = false, isCurrentLa
         tooltipTimeout = null;
       }
 
-      const starBtnEl = e.target.closest('.tooltip-star-btn');
       const leftBtn = e.target.closest('.tooltip-nav-left');
       const rightBtn = e.target.closest('.tooltip-nav-right');
       const editBtn = e.target.closest('.tooltip-edit-btn');
       if(activeState && StruChordTracks.state().activeTrackId!==activeState.activeTrackId)return;
-
-      if (starBtnEl) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!starBtnAllowed || !Array.isArray(shape) || !shape.length) return;
-        // Меняем ТОЛЬКО запись звёздочки (одна атомарная правка истории).
-        // Стоящую ячейку, preferred, ‹ › и геометрию тултипа это не трогает.
-        const tipTrackId = activeGuitar.id;
-        const cleanStarShape = shape.map((v) => (v === 'x' || v === 'X' ? 'x' : Number(v)));
-        const cleanBarre = canonicalBarreOff(barreOffForShape);
-        const cleanFingers = asSafeFingers(fingersForShape, cleanStarShape.length);
-        songStore.dispatch('fingering/star-default', () => {
-          b39WithTrackTuning(tipTrackId, () => {
-            const k = starredFingeringKey(starChordForTip);
-            if (!k) return;
-            const prev = starredFingerings.get(k);
-            if (prev && prev.shape &&
-                fingeringIdentity(prev.shape, prev.barreOff) === fingeringIdentity(cleanStarShape, cleanBarre)) {
-              starredFingerings.delete(k);
-            } else {
-              const rec = { shape: cleanStarShape.slice() };
-              if (cleanBarre) rec.barreOff = cleanBarre.slice();
-              if (cleanFingers) rec.fingers = cleanFingers.slice();
-              starredFingerings.set(k, rec);
-            }
-          });
-        }, { history: 'atomic', quiet: true });
-        updateStarTooltipButton(starBtnEl, starredTooltipActive(tipTrackId, starChordForTip, cleanStarShape, cleanBarre));
-        return;
-      }
 
       if (leftBtn || rightBtn) {
         e.stopPropagation();
@@ -45290,11 +44924,6 @@ function normalizeReadableSongChordNames(song) {
       if (Array.isArray(entry) && typeof entry[0] === 'string') entry[0] = normalizeReadableFingeringKey(entry[0]);
     });
   }
-  if (Array.isArray(song.starredFingerings)) {
-    song.starredFingerings.forEach((entry) => {
-      if (Array.isArray(entry) && typeof entry[0] === 'string') entry[0] = normalizeReadableFingeringKey(entry[0]);
-    });
-  }
   return song;
 }
 const SPELL_SCALE_MAJOR = [0, 2, 4, 5, 7, 9, 11];
@@ -45450,15 +45079,6 @@ function migrateFingeringChordName(oldName, newName, oldKey, newKey, secId, squa
       // аккордов протухли.
       fingeringCache.clear();
     }
-  }
-  // Звёздочки тоже привязаны к написанию аккорда, а строй уже записан после «|».
-  for (const oldStarKey of [...starredFingerings.keys()]) {
-    const prefA = oldName + '|';
-    if (oldStarKey !== prefA && !oldStarKey.startsWith(oldName + '|@')) continue;
-    const suffixAfterBar = oldStarKey.slice(prefA.length);
-    const newStarKey = normalizeReadableChordName(newName) + '|' + suffixAfterBar;
-    if (!starredFingerings.has(newStarKey)) starredFingerings.set(newStarKey, starredFingerings.get(oldStarKey));
-    starredFingerings.delete(oldStarKey);
   }
   const oldPosKey = buildFingeringPositionKey(oldName, oldKey, secId, squareId, eventIndex);
   const newPosKey = buildFingeringPositionKey(newName, newKey, secId, squareId, eventIndex);
@@ -64321,7 +63941,7 @@ function selectChord410(chord) {
   const square = section?.squares.find((item) => item.id === squareId);
   const fullChord = expandChordName(chord);
   if (square && square.events[eventIndex]) {
-    setManualInputChord(square.events[eventIndex], fullChord, { secId: sectionId, sqId: squareId, ei: eventIndex });
+    setEventChord(square.events[eventIndex], fullChord, { secId: sectionId, sqId: squareId, ei: eventIndex });
   }
   activeChordInput.value = normalizeChordCase(fullChord);
   syncChordDisplay(activeChordInput);
@@ -65398,7 +65018,7 @@ function selectChord(c) {
   // аппликатура к нему отношения не имеет. Колесо аккордов идёт своим
   // путём и через saveCurrentChord не проходит.
   if (sq && sq.events[ei]) {
-    setManualInputChord(sq.events[ei], fullChord, { secId: sid, sqId: sqid, ei });
+    setEventChord(sq.events[ei], fullChord, { secId: sid, sqId: sqid, ei });
   }
   activeChordInput.value = normalizeChordCase(fullChord);
   syncChordDisplay(activeChordInput);
@@ -67515,7 +67135,6 @@ function clearAll(options) {
     cancelRhythmHints();
     const previousEffectiveKey = getActiveWheelHarmonyEffectiveKey();
     songStore.dispatch('song/clear', () => {
-    starredFingerings.clear();
     if (window.StruChordTracks) window.StruChordTracks.resetForNewSong();
     if (window.StruChordBackingTrack) window.StruChordBackingTrack.resetForNewSong();
     sections = [];
@@ -68439,7 +68058,7 @@ function saveCurrentChord() {
     // выбрана вторая позиция x,5,4,2,3,2, после переименования в G
     // продолжал показывать её же. Сброс — только через setEventChord:
     // он же чистит позиционные ключи карты под любым старым именем.
-    changed = setManualInputChord(sq.events[ei], chord, { secId, sqId, ei });
+    changed = setEventChord(sq.events[ei], chord, { secId, sqId, ei });
     if (!isSecondaryTrack && keyMode === 'auto') {
       const oldKey = globalKey;
       refreshAutoDetectedKey();
@@ -88233,19 +87852,6 @@ toggleTimeAndBeats();
         const res = window.getFingeringVariants ? window.getFingeringVariants(chordPart, keyPart) : null;
         return !!(res && res.shapes.some((s) => s.join(',') === v));
       }),
-      // Звёздочки для новых вхождений — часть песни. Пока звёздочек нет,
-      // spread пустой и поле не пишется вовсе — старые песни сериализуются
-      // бит-в-бит как раньше (контракт миграций B-39, b39-ukulele-stage3-0872).
-      // starredFingerings в onlyFingeringsDiffer не вырезается, поэтому
-      // каждый клик звёздочкой остаётся отдельным шагом отмены истории.
-      ...(starredFingerings.size ? {
-        starredFingerings: [...starredFingerings.entries()].map(([k, v]) => {
-          const item = { shape: (v.shape || []).slice() };
-          if (v.barreOff && v.barreOff.length) item.barreOff = v.barreOff.slice();
-          if (v.fingers && v.fingers.length) item.fingers = v.fingers.slice();
-          return [k, item];
-        }),
-      } : {}),
       date: new Date().toISOString(),
     };
   }
@@ -90248,26 +89854,6 @@ toggleTimeAndBeats();
         if (cloneSafeShape(entry[1].split(',').map((v) => (v === 'x' ? 'x' : Number(v))), isUkePref)) preferredFingerings.push([entry[0].slice(0, SONG_LIMITS.MAX_TEXT), entry[1].slice(0, SONG_LIMITS.MAX_TEXT)]);
       });
     }
-    const starredFingerings = [];
-    if (Array.isArray(rawSong.starredFingerings)) {
-      rawSong.starredFingerings.slice(0, 2000).forEach((entry) => {
-        if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !entry[0]) return;
-        const isUkeStar = entry[0].indexOf('@uke:') !== -1;
-        const rawV = entry[1];
-        const isObjV = !!(rawV && typeof rawV === 'object' && !Array.isArray(rawV));
-        const rawShape = Array.isArray(rawV) ? rawV
-          : (isObjV ? rawV.shape
-          : (typeof rawV === 'string' ? rawV.split(',').map((v) => (v.trim() === 'x' ? 'x' : Number(v))) : null));
-        const safeSh = cloneSafeShape(rawShape, isUkeStar);
-        if (!safeSh) return;
-        const item = { shape: safeSh };
-        const bo = asSafeBarreOff(isObjV ? rawV.barreOff : null);
-        const fg = asSafeFingers(isObjV ? rawV.fingers : null, isUkeStar ? 4 : 6);
-        if (bo) item.barreOff = bo;
-        if (fg) item.fingers = fg;
-        starredFingerings.push([entry[0].slice(0, SONG_LIMITS.MAX_TEXT), item]);
-      });
-    }
     // Строй из файла — недоверенный ввод, как и всё остальное.
     // id сверяем со списком, ноты проверяем поштучно: испорченная
     // запись не должна превратить струны в мусор, от которого
@@ -90319,7 +89905,6 @@ toggleTimeAndBeats();
       nextId: Math.max(...usedIds, 0) + 1,
       userFingerings,
       preferredFingerings,
-      starredFingerings,
       // Лимит нужен для единообразия с остальными текстовыми полями:
       // сейчас дата идёт только через new Date(), но если её когда-нибудь
       // выведут сырым текстом, строка на мегабайт не должна пролезть.
@@ -90539,19 +90124,6 @@ toggleTimeAndBeats();
           }
         }
         preferredFingeringByChord.set(stamped, shape);
-      }
-    }
-    starredFingerings.clear();
-    if (Array.isArray(song.starredFingerings)) {
-      for (const pair of song.starredFingerings) {
-        if (!Array.isArray(pair) || typeof pair[0] !== 'string' || !pair[0]) continue;
-        const v = pair[1];
-        if (!v || !Array.isArray(v.shape)) continue;
-        const item = { shape: v.shape.slice() };
-        if (v.barreOff) item.barreOff = v.barreOff.slice();
-        if (v.fingers) item.fingers = v.fingers.slice();
-        // Ключ уже несёт подпись строя (chord|... или chord|@...), дописывать loadSuffix НЕЛЬЗЯ.
-        starredFingerings.set(pair[0], item);
       }
     }
 
