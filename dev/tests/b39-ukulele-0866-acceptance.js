@@ -140,8 +140,8 @@ function createSandbox() {
 {
   // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
   // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.910'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v910';"), 'sw.js CACHE_NAME is struchord-v910');
+  assert(HTML.includes('ver 0.911'), 'STRUCHORD.html header is ver 0.910');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v911';"), 'sw.js CACHE_NAME is struchord-v910');
   // 0.870 (Этап 3, волна 1): скрытие снято — на укулеле «Таб» работает и
   // создаёт 4-струнную вставку, а вставка чужого инструмента остаётся в песне
   // видимой, но серой и без клика.

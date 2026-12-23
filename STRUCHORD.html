@@ -9518,18 +9518,6 @@ html:not([data-theme='dark']) #btnPlay.active:hover {
 .btn-cancel-key:hover {
   background: var(--color-danger-bg);
 }
-.playback-position {
-  font-size: 0.75rem;
-  background: var(--color-background-secondary);
-  padding: 0.375rem 0.875rem;
-  border-radius: var(--border-radius-pill);
-  font-weight: 600;
-  font-family: 'Inter', system-ui, sans-serif;
-  letter-spacing: -0.0125rem;
-  margin-left: auto;
-  white-space: nowrap;
-  opacity: 0.9;
-}
 .chord-buttons {
   position: absolute;
   top: 0.125rem;
@@ -13763,6 +13751,12 @@ body.is-timeline .transport-btn--stop {
   color: var(--color-text-secondary);
   transition: background 0.15s, color 0.15s;
 }
+/* B-131: плашка #playbackPos убрана — правый отступ (margin-left: auto),
+   которым она прижимала «Ленту» к правому краю панели, перенесён на саму
+   кнопку «Лента» (на мобильных остаётся margin-left: 0, как и было). */
+.transport-bar > #btnModeToggle {
+  margin-left: auto;
+}
 .mode-toggle-btn:hover {
   background: var(--color-tint);
   /* Затемнённый вариант: чистый #cc7c5e как ТЕКСТ на светлом фоне даёт
@@ -14967,7 +14961,6 @@ body.is-harmony-highlights-on .tl-cell[data-harmony-profile]:not([data-harmony-p
   .transport-bar:not(.is-mobile-expanded) #btnCountIn,
   .transport-bar:not(.is-mobile-expanded) > .meta-label,
   .transport-bar:not(.is-mobile-expanded) #btnTapTempo,
-  .transport-bar:not(.is-mobile-expanded) #playbackPos,
   .transport-bar:not(.is-mobile-expanded) #btnModeToggle,
   .transport-bar:not(.is-mobile-expanded) #btnPartsToggle {
     display: none !important;
@@ -14997,8 +14990,7 @@ body.is-harmony-highlights-on .tl-cell[data-harmony-profile]:not([data-harmony-p
     padding: 0.375rem 0.625rem;
     transform: none;
   }
-  .playback-position {
-    font-size: 0.6875rem;
+  .transport-bar > #btnModeToggle {
     margin-left: 0;
   }
   .toolbar {
@@ -17041,7 +17033,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.910</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.911</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -17387,7 +17379,6 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           max="300"
           title="Темп. Колесо — барабан: ±1, с Shift ±5; клик — ручной ввод; можно тянуть вверх/вниз"
         />
-        <div class="playback-position" id="playbackPos">—</div>
         <button
           class="mode-toggle-btn"
           id="btnModeToggle"
@@ -52351,22 +52342,6 @@ function tapTempo() {
     }
   }
 }
-function updatePlaybackPosition(si, sqi, ei) {
-  const div = document.getElementById('playbackPos');
-  if (!div) return;
-  if (!playbackState.isPlaying || si < 0 || sqi < 0) {
-    div.textContent = '—';
-    clearAllLiveStrumIndicators();
-    return;
-  }
-  const sec = sections[si];
-  if (!sec) {
-    div.textContent = '—';
-    return;
-  }
-  const nm = sec.type === 'Custom' ? sec.customName || 'Custom' : LABEL_RU[sec.type] || sec.type;
-  div.textContent = nm;
-}
 
 // Мост между воспроизведением и лентой. Вызывается из того же места, что
 // подсветка ячейки в редакторе, поэтому обе картинки идут в ногу.
@@ -52612,7 +52587,6 @@ function scheduleNextEvent(ctx) {
         }
       }
     }
-    updatePlaybackPosition(next.sectionIndex, next.squareIndex, next.eventIndex);
   });
 
   // Ритм анимируется одним независимым проходом на событие. Кандидатом
@@ -56884,7 +56858,7 @@ function stopPlayback() {
 
   playbackStartTime = 0;
   nextEventTime = 0;
-  updatePlaybackPosition(-1, -1, -1);
+  clearAllLiveStrumIndicators();
   // B-12.7.2: ход по знакам структуры закончился вместе с игрой. Позицию
   // пользователя не трогаем, а знаки при следующем запуске читаются заново.
   playbackState._structureWalk = structureWalkState(null);
@@ -69401,7 +69375,6 @@ function attachChordWheelEvents() {
               window.StruChordBackingTrack.seekDuringPlayback({ sectionIndex: si, squareIndex: sqi, eventIndex: ei,
                 sectionRepeatCount: { ['sec_' + si]: pass.secPass }, squareRepeatCount: { ['sq_' + si + '_' + sqi]: pass.sqPass } });
             }
-            updatePlaybackPosition(si, sqi, ei);
           }
           return;
         }

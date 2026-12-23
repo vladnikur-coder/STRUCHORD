@@ -48,10 +48,10 @@ function extractFn(name) {
 {
   // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
   // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.910'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v910';"), 'sw.js CACHE_NAME is struchord-v910');
-  assert(README.includes('`0.910`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.910**'), 'ROADMAP header is 0.906');
+  assert(HTML.includes('ver 0.911'), 'STRUCHORD.html header is ver 0.910');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v911';"), 'sw.js CACHE_NAME is struchord-v910');
+  assert(README.includes('`0.911`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.911**'), 'ROADMAP header is 0.906');
 
   // А: все такты в одной строке, картинка выбирается по площади.
   assert(

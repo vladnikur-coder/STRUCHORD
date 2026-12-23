@@ -91,10 +91,10 @@ function clickEl(w, el) {
 function checkStatic0909() {
   // 1. Статика 0.909
     // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-    assert(HTML.includes('ver 0.910'), 'STRUCHORD.html: ver 0.910');
-    assert(SW.includes("const CACHE_NAME = 'struchord-v910';"), 'sw.js: struchord-v910');
-    assert(README.includes('`0.910`'), 'README.md: 0.909');
-    assert(ROADMAP.includes('**0.910**'), 'ROADMAP.md: 0.909');
+    assert(HTML.includes('ver 0.911'), 'STRUCHORD.html: ver 0.910');
+    assert(SW.includes("const CACHE_NAME = 'struchord-v911';"), 'sw.js: struchord-v910');
+    assert(README.includes('`0.911`'), 'README.md: 0.909');
+    assert(ROADMAP.includes('**0.911**'), 'ROADMAP.md: 0.909');
   
     assert(HTML.includes('#fingering-tooltip .fingering-content.is-compact-fret-tip'), 'CSS класс компактного главного тултипа есть');
     assert(HTML.includes('opts && opts.compactTip'), 'renderFingeringSVG принимает compactTip');
