@@ -69,10 +69,10 @@ function cssRule(selector) {
 {
   // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
   // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.911'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v911';"), 'sw.js CACHE_NAME is struchord-v910');
-  assert(README.includes('`0.911`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.911**'), 'ROADMAP header is 0.906');
+  assert(HTML.includes('ver 0.912'), 'STRUCHORD.html header is ver 0.910');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v912';"), 'sw.js CACHE_NAME is struchord-v910');
+  assert(README.includes('`0.912`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.912**'), 'ROADMAP header is 0.906');
   assert(CHANGELOG.includes('## 0.883'), 'CHANGELOG has 0.883 entry');
 
   // А. Никакого неравномерного масштаба: в таб-станции «none» не осталось.

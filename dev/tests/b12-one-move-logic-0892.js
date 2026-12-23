@@ -51,10 +51,10 @@ const between = (from, to) => {
 {
   // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
   // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.911'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v911';"), 'sw.js CACHE_NAME is struchord-v910');
-  assert(README.includes('`0.911`'), 'README header is 0.909');
-  assert(ROADMAP.includes('**0.911**'), 'ROADMAP header is 0.909');
+  assert(HTML.includes('ver 0.912'), 'STRUCHORD.html header is ver 0.910');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v912';"), 'sw.js CACHE_NAME is struchord-v910');
+  assert(README.includes('`0.912`'), 'README header is 0.909');
+  assert(ROADMAP.includes('**0.912**'), 'ROADMAP header is 0.909');
   assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.907 entry');
 
   // А. Один адаптер и одна сессия.

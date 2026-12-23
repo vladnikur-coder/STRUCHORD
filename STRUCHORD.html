@@ -13768,10 +13768,11 @@ body.is-timeline .mode-toggle-btn {
   color: var(--color-brand-on);
 }
 
-/* B-12.12 (E0.3): «Партии» скрыты из обычного интерфейса — вход только
-   в dev-палитре (?dev=1). Код, тесты и alphaTab не удаляются. */
-html:not(.is-dev) #btnPartsToggle,
-html:not(.is-dev) [data-song-view="parts"] {
+/* B-136: видимые входы в «Партии» скрыты из интерфейса в любом режиме (?dev=1 тоже).
+   Сам режим партий, модель, их звук, togglePartsMode, setSongView('parts'),
+   Escape и перенос таб-вставки сохранены. */
+#btnPartsToggle,
+[data-song-view="parts"] {
   display: none !important;
 }
 
@@ -17033,7 +17034,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.911</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.912</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -17391,9 +17392,13 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
              Стоит рядом с «Лентой»: это такой же второй экран, а не
              правка песни. В самом окне кнопка подписывается «Редактор». -->
         <button
+          type="button"
           class="mode-toggle-btn"
           id="btnPartsToggle"
           onclick="togglePartsMode()"
+          hidden
+          style="display:none;"
+          aria-hidden="true"
           title="Партии: табулатуры независимых слоёв и их звук"
         >
           <i class="ti ti-music"></i> <span id="partsToggleLabel">Партии</span>
@@ -17567,7 +17572,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <span class="pt-views" role="group" aria-label="Вид песни">
             <button type="button" data-song-view="editor" onclick="setSongView('editor')">Редактор</button>
             <button type="button" data-song-view="timeline" onclick="setSongView('timeline')">Лента</button>
-            <button type="button" data-song-view="parts" onclick="setSongView('parts')">Партии</button>
+            <button type="button" data-song-view="parts" onclick="setSongView('parts')" hidden style="display:none;" aria-hidden="true">Партии</button>
           </span>
           <span class="pt-engine" role="group" aria-label="Вид партитуры">
             <button type="button" data-parts-engine="native" onclick="setPartsScoreEngine('native')">Обычный</button>
@@ -20263,7 +20268,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
     const out = [];
     out.push('<?xml version="1.0" encoding="UTF-8"?>');
     out.push('<GPIF>');
-    out.push(`<GPVersion>${GP_VERSION}<\/GPVersion>`);
+    out.push(`<GPVersion>${settings.gpVersion || GP_VERSION}<\/GPVersion>`);
     out.push(`<GPRevision required="${GP_REVISION_REQUIRED}" recommended="${GP_REVISION_RECOMMENDED}">${GP_REVISION}<\/GPRevision>`);
     out.push('<Encoding>');
     out.push('<EncodingDescription>UTF-8<\/EncodingDescription>');
@@ -30069,6 +30074,7 @@ function tabPlayNoteAtEditor(editor, stringIdx, fret) {
   const freqs = domain && typeof tabInsertStringFreqs === 'function'
     ? tabInsertStringFreqs(domain)
     : songLegacyStringFreqs();
+  if (typeof applyTabTrackTuningAndCapo === 'function') applyTabTrackTuningAndCapo(freqs, domain, null);
   const base = freqs[stringIdx];
   if (!base) return;
   const target = editor ? tabInsertTarget(editor.secId, editor.sqId) : null;
@@ -52471,7 +52477,7 @@ function scheduleNextEvent(ctx) {
   // TAB ставим в Web Audio ДО построения панелей/превью аппликатуры.
   // Холодный расчёт следующего Em в ленте может занять >120 мс: если
   // отложить щипки до него, первая нота окажется запланирована в прошлом.
-  if (next.event.isTab && !btSoloBlocksMain) playTabNotesAt(next.square, evStart, bpm, ts, next.section, next.event, next.eventIndex);
+  if (next.event.isTab && !btSoloBlocksMain) playTabNotesAt(next.square, evStart, bpm, ts, next.section, next.event, next.eventIndex, next.event.trackId != null ? next.event.trackId : ((next.square && next.square.trackId != null) ? next.square.trackId : null));
   // B-38 (0.154): старт/длительность текущей ячейки — питание кругляшка
   // «до смены аккорда» в превью закреплённого ряда (та же семантика,
   // что у tl-next-timer ленты).
@@ -52654,7 +52660,7 @@ function scheduleNextEvent(ctx) {
       // B-130 (R8 damp_on_change_gentle): на стыке ячеек мягко (40 мс) глушим старый
       // хвост только этой гитарной дорожки — как левая рука на грифе. Внутри ячейки
       // струны звенят свободно, а партии, таб-ноты и другие дорожки не обрываются.
-      if (mainTrack) dampRingingVoicesAt(ctx, evStart, 0.04, mainTrack.id);
+      if (mainTrack) dampRingingVoicesAt(ctx, evStart, 0.04, mainTrack.id, true);
       // 0.838: id дорожки — чтобы голос играл через её узел громкости.
       if (mainHasRecordedNotes) {
         scheduleAccompNotes(next.event.notes, evStart, bpm, ts, next.event.chord, effectiveKey);
@@ -52696,7 +52702,7 @@ function scheduleNextEvent(ctx) {
         const gain = b39TrackGain(state, track);
         if ((!chord && !(recNotes && recNotes.length)) || gain <= 0) return;
         b39WithGuitarGain(gain, () => {
-          dampRingingVoicesAt(ctx, evStart, 0.04, track.id);
+          dampRingingVoicesAt(ctx, evStart, 0.04, track.id, true);
           if (recNotes && recNotes.length) {
             scheduleAccompNotes(recNotes, evStart, bpm, ts, chord || '', key);
           } else if (pattern) {
@@ -56066,7 +56072,7 @@ function pluckString(ctx, opts) {
   src.stop(stopAt);
   // Кривая высоты: сначала доезд слайда, потом вибрато (вместе они у GP
   // тоже не встречаются на одной ноте).
-  {
+  if (src.playbackRate && typeof src.playbackRate.setValueAtTime === 'function') {
     const rate = src.playbackRate;
     const curve = partRateCurve(startTime, stopAt, decayEnd, opts);
     rate.setValueAtTime(curve[0][1], curve[0][0]);
@@ -56082,6 +56088,7 @@ function pluckString(ctx, opts) {
     src,
     startTime,
     trackId: b39GuitarTrackId,
+    isStrum: !!opts.isStrum,
     attackEnd,
     peakGain: gain,
     floorGain,
@@ -56093,6 +56100,55 @@ function pluckString(ctx, opts) {
   if (ringingVoices.length > 400) {
     ringingVoices = ringingVoices.filter((v) => v.decayEnd > startTime - 3);
   }
+}
+
+// B-136: строй и капо дорожки/домена для таб-вставок и таб-нот.
+// Массив freqs (индекс 0 — самая низкая открытая струна домена: 6-я у гитары,
+// 4-я у укулеле) заполняется частотами открытых струн СТРОЯ (дорожки для гитары,
+// домена для укулеле) и КАПО дорожки ровно один раз (без повторного умножения на
+// капо песни). При несовпадении явного trackId с инструментом домена или если
+// дорожка не найдена частоты не меняются — остаётся прежний доменный расчёт.
+function applyTabTrackTuningAndCapo(freqs, domain, trackId) {
+  if (!Array.isArray(freqs) || !freqs.length) return freqs;
+  try {
+    const domInst = domain && domain.instrument === 'ukulele' ? 'ukulele' : 'guitar';
+    const T = window.StruChordTracks;
+    const st = T && typeof T.state === 'function' ? T.state() : null;
+    if (!st || !Array.isArray(st.tracks) || !st.tracks.length) return freqs;
+    const hasExplicitId = trackId !== undefined && trackId !== null;
+    const wantId = hasExplicitId ? trackId : st.activeTrackId;
+    let tr = st.tracks.find((item) => item && (item.id === wantId || String(item.id) === String(wantId))) || null;
+    if (!tr || tr.instrument !== domInst) {
+      if (hasExplicitId) return freqs;
+      tr = st.tracks.find((item) => item && item.id === st.mainTrackId && item.instrument === domInst)
+        || st.tracks.find((item) => item && item.instrument === domInst)
+        || null;
+    }
+    if (!tr || tr.instrument !== domInst) return freqs;
+    const capoVal = typeof capoTrackValue === 'function' ? capoTrackValue(tr) : (Number(tr.capo) || 0);
+    const factor = Math.pow(2, (Number(capoVal) || 0) / 12);
+    let openNotes = null;
+    if (domInst === 'ukulele') {
+      const fromDomain = typeof tabAtTuningNotesFor === 'function' ? tabAtTuningNotesFor(domain) : null;
+      if (Array.isArray(fromDomain) && fromDomain.length === 4) openNotes = fromDomain;
+      else if (typeof PART_UKULELE_TUNINGS !== 'undefined' && PART_UKULELE_TUNINGS[0]) openNotes = PART_UKULELE_TUNINGS[0].notes;
+    } else {
+      const tt = (T && typeof T.tuning === 'function' ? T.tuning(tr.id) : null) || tr.trackTuning || null;
+      if (tt && Array.isArray(tt.notes) && tt.notes.length >= 6) openNotes = tt.notes;
+      else if (tt && typeof tt.id === 'string' && typeof TUNER_TUNINGS !== 'undefined' && Array.isArray(TUNER_TUNINGS)) {
+        const preset = TUNER_TUNINGS.find((item) => item && item.id === tt.id);
+        if (preset && Array.isArray(preset.notes)) openNotes = preset.notes;
+      }
+      if (!openNotes && typeof songTuningNotes === 'function') openNotes = songTuningNotes();
+    }
+    if (Array.isArray(openNotes) && openNotes.length) {
+      for (let si = 0; si < freqs.length && si < openNotes.length; si++) {
+        const f = noteToFrequency(openNotes[si]);
+        if (f > 0) freqs[si] = f * factor;
+      }
+    }
+  } catch (_) {}
+  return freqs;
 }
 
 // B-12.12: проигрывание одной таб-ноты тембром песни (гитара / укулеле).
@@ -56107,16 +56163,19 @@ function playTabNote(stringIdx, fret) {
   if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
     try { ctx.resume(); } catch (_) {}
   }
-  const freqs = songLegacyStringFreqs();
+  const noteDomain = typeof tabInsertDomainForActiveTrack === 'function'
+    ? tabInsertDomainForActiveTrack()
+    : { instrument: 'guitar' };
+  const freqs = applyTabTrackTuningAndCapo(tabInsertStringFreqs(noteDomain), noteDomain, null);
   const base = freqs[stringIdx];
   if (!base) return;
   const freq = base * Math.pow(2, fret / 12);
-  pluckString(ctx, { freq, startTime: ctx.currentTime + 0.01, gain: 0.5, duration: 1.2, brightness: 0.5, pan: 0 });
+  pluckString(ctx, { freq, startTime: ctx.currentTime + 0.01, gain: 0.5, duration: 1.2, brightness: 0.5, pan: 0, instrument: noteDomain.instrument });
 }
 
 // Проигрывает все ноты таб-квадрата в момент времени evStart, позиционируя
 // каждую ноту по явному start; точка/триоль изменяют звучащую длительность.
-function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx) {
+function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx, trackId) {
   const ctx = getAudioContext();
   if (!ctx || !sq) return;
   const parentTs = section.timeSig || ts || globalTimeSig;
@@ -56128,6 +56187,7 @@ function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx) {
   // 0.870: струны и тембр — по домену вставки (4 струны укулеле / 6 гитары).
   const domain = tabInsertDomainFrom(isInline ? inlineEv : sq);
   const freqs = tabInsertStringFreqs(domain);
+  applyTabTrackTuningAndCapo(freqs, domain, trackId);
   const notes = tabInsertCleanNotes(rawNotes, totalBeats, parentTs, domain);
   for (const event of tabTechPerformance(notes, totalBeats)) {
     const options=tabTechSoundOptions(event,secondsPerUnit,freqs,evStart,sound,domain);
@@ -56155,10 +56215,13 @@ function computeEnvValueAt(voice, t) {
 // сайдчейн-компрессии в клубном треке). Плюс небольшой случайный разброс
 // по времени и длительности среди задетых голосов — на настоящей гитаре
 // ладонь касается разных струн не идеально одновременно.
-function dampRingingVoicesAt(ctx, t, fadeTime = 0.035, trackId) {
+function dampRingingVoicesAt(ctx, t, fadeTime = 0.035, trackId, onlyStrum) {
   ringingVoices.forEach((voice) => {
     // trackId null/undefined — глушим все дорожки (так работает X); иначе только указанную дорожку.
     if (trackId != null && voice.trackId !== trackId) return;
+    // B-136: на стыке ячеек плеера (onlyStrum=true) гасим только бои своей дорожки;
+    // щипки перебора, партии и таб-ноты (без isStrum) продолжают звенеть.
+    if (onlyStrum === true && !voice.isStrum) return;
     if (voice.decayEnd <= t || voice.startTime > t) return; // уже не звучит или ещё не началось
     const val = computeEnvValueAt(voice, t);
     // Голос и так уже практически неслышен (естественно затух) — трогать
@@ -56241,6 +56304,7 @@ function strumChord(ctx, shape, chordName, key, startTime, duration, baseGain) {
       gain,
       pan,
       brightness,
+      isStrum: true,
       instrument: isUke ? 'ukulele' : 'guitar',
     });
   });
@@ -56346,7 +56410,7 @@ function resolveShapeForScheduledChord(c, posCtx) {
 // длительность, равную длине ячейки: на span=1 при 160 BPM это 0.38 сек
 // вместо 1.4 — звук обрывался, отсюда стаккато. Теперь все пути (двойной
 // клик, превью, бой без паттерна, шаг паттерна D) звучат одинаково.
-const STRUM_RING_SECONDS = 0.85;
+const STRUM_RING_SECONDS = 1.4;
 
 function playChordScheduled(c, st, dur, posCtx) {
   const ctx = getAudioContext();
@@ -58227,6 +58291,7 @@ function strumChordDirectional(ctx, shape, chordName, key, startTime, duration, 
       gain,
       pan,
       brightness,
+      isStrum: true,
       instrument: isUke ? 'ukulele' : 'guitar',
     });
   });
@@ -79204,6 +79269,10 @@ function partScheduleNoise(ctx, part, startTime, duration, velocity, peak, highp
     tail = filter;
   }
   tail.connect(env.gain);
+  if (typeof activeOscillators !== 'undefined' && activeOscillators && typeof activeOscillators.add === 'function') {
+    activeOscillators.add(source);
+    source.onended = () => activeOscillators.delete(source);
+  }
   try {
     source.start(env.start);
     source.stop(env.start + env.duration + env.release + 0.01);
@@ -79229,6 +79298,10 @@ function partScheduleOscillator(ctx, part, pitch, startTime, duration, velocity,
     partAudioParamRamp(oscillator.frequency, options.toFrequency, env.start + Math.min(0.12, env.duration), true);
   }
   oscillator.connect(env.gain);
+  if (typeof activeOscillators !== 'undefined' && activeOscillators && typeof activeOscillators.add === 'function') {
+    activeOscillators.add(oscillator);
+    oscillator.onended = () => activeOscillators.delete(oscillator);
+  }
   try {
     oscillator.start(env.start);
     oscillator.stop(env.start + env.duration + env.release + 0.01);
@@ -87752,17 +87825,6 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     toggleTimelineMode();
   }
-  // B-12.1: P — окно партий (P/П, как T у ленты).
-  if (
-    (e.key === 'p' || e.key === 'P' || e.key === 'п' || e.key === 'П') &&
-    !e.ctrlKey &&
-    !e.metaKey &&
-    e.target.tagName !== 'INPUT' &&
-    e.target.tagName !== 'TEXTAREA'
-  ) {
-    e.preventDefault();
-    togglePartsMode();
-  }
   if (
     (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') &&
     !e.ctrlKey &&
@@ -92240,7 +92302,11 @@ toggleTimeAndBeats();
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    // B-136: у .gp браузер иногда читает большой Blob чуть дольше старта скачивания —
+    // отзываем URL с задержкой; остальным форматам оставляем прежний нулевой таймер.
+    const delay = /\.gp$/i.test(String(fileName || '')) ? 60000 : 0;
+    const revokeTimer = window.setTimeout(() => URL.revokeObjectURL(url), delay);
+    if (revokeTimer && typeof revokeTimer.unref === 'function') revokeTimer.unref();
   }
 
   function gpExportRun(songData) {
@@ -92329,6 +92395,62 @@ toggleTimeAndBeats();
     gpExportShowReport(report);
     return report;
   };
+
+  // ---------- Экспорт Guitar Pro 7 (.gp): ZIP STORE + Content/score.gpif (0.912) ----------
+  function buildGp7Export(songData) {
+    gp78EnsureUtf8Codecs();
+    const report = {
+      format: 'Guitar Pro 7 (.gp)',
+      version: '7.0',
+      container: 'ZIP',
+      transferred: [],
+      losses: [],
+      stats: null,
+      fileName: '',
+      bytes: 0,
+    };
+    if (window.StruChordExport) songData = window.StruChordExport.withTracks(songData, { grid: true, report: report });
+    const writer = gpExportEnsureWriter();
+    const model = gpExportSplitModel(gpExportBuildModel(gpExportPrepareSong(songData, report), report));
+    if (!model.bars.length) throw new Error('В песне нет тактов — экспортировать нечего.');
+    if (!model.parts.length) throw new Error('В песне пока нет аккордов или нот — сначала добавьте хотя бы один аккорд или таб.');
+    const written = writer.writeGPIF(model, { gpVersion: '7.0' });
+    for (const loss of (written.losses || [])) gpExportLoss(report, loss.label, loss.count);
+    report.stats = written.stats;
+    report.fileName = gpExportFileBase(songData) + '.gp';
+    const zipBytes = gp78EnsureZipCodec().writeStoredArchive([
+      { name: 'VERSION', data: new Uint8Array([0x37, 0x2e, 0x30]) },
+      { name: 'Content/score.gpif', data: written.bytes },
+    ]);
+    report.bytes = zipBytes.length;
+    return { report, bytes: zipBytes };
+  }
+
+  function gpExportRunGP7(songData) {
+    const result = buildGp7Export(songData);
+    gpExportDownload(result.bytes, result.report.fileName);
+    return result.report;
+  }
+
+  // Хук байтов без скачивания и без открытия модальных окон.
+  window.gpExportBytesGP7 = function () {
+    const result = buildGp7Export(serializeCurrentSong({ includeGpAssetData: false }));
+    return { report: result.report, bytes: Array.from(result.bytes) };
+  };
+  window.gpExportGp7Bytes = window.gpExportBytesGP7;
+
+  window.exportGuitarPro7 = function () {
+    let report = null;
+    try {
+      report = gpExportRunGP7(serializeCurrentSong({ includeGpAssetData: false }));
+    } catch (error) {
+      showToast(`Экспорт в Guitar Pro 7 не удался: ${error && error.message ? error.message : 'ошибка формата'}`);
+      return null;
+    }
+    gpExportShowReport(report);
+    return report;
+  };
+
 
 // ---------- E4: Standard MIDI File format 1, локальный писатель ----------
 // Один conductor track + один track на слышимый канал. PPQ 960 точно хранит
@@ -92588,6 +92710,7 @@ function gpExportModal(title, bodyHtml, label) {
         ${gpExportFormatButton('<i class="ti ti-music"></i> Guitar Pro 6 (.gpx)', 'Файл для Guitar Pro 6, 7 и 8: секции, такты, табулатура и ноты, темп, размер, тональность, микшер, капо, строй. После сохранения покажем, что перенеслось и что осталось в приложении.', 'gpExportGpBtn')}
         ${gpExportFormatButton('<i class="ti ti-music"></i> Guitar Pro 5 (.gp5)', 'Настоящий бинарный файл .gp5 для Guitar Pro 5: такты, табулатура, лирика, приёмы, повторы, темп, тональность, капо, строй и микшер. Повторы секций остаются повторами, а не копиями тактов.', 'gpExportGp5Btn')}
         ${gpExportFormatButton('MIDI (.mid)', 'SMF format 1: темп и размер, звучащие ноты песни и партий. Mute-дорожки исключены; строй и каподастр учтены в высотах. Гитарное звучание заменяется GM-инструментом.', 'gpExportMidiBtn')}
+        ${gpExportFormatButton('<i class="ti ti-music"></i> Guitar Pro 7 (.gp)', 'Файл .gp для Guitar Pro 7 и новее (ZIP с score.gpif версии 7.0): секции, такты, табулатура и ноты, темп, размер, тональность, микшер, капо и строй.', 'gpExportGp7Btn')}
       </div>
       <button type="button" id="gpExportCancelBtn" style="${GP_EXPORT_BUTTON_STYLE}">Отмена</button>
     `, 'Экспорт песни');
@@ -92606,6 +92729,10 @@ function gpExportModal(title, bodyHtml, label) {
     modal.querySelector('#gpExportGp5Btn').onclick = () => {
       removeModalOverlay(overlay);
       window.exportGuitarPro5();
+    };
+    modal.querySelector('#gpExportGp7Btn').onclick = () => {
+      removeModalOverlay(overlay);
+      window.exportGuitarPro7();
     };
   }
 
@@ -92707,7 +92834,66 @@ function gpExportModal(title, bodyHtml, label) {
   const GP78_MAX_ASSETS_BYTES = 16 * 1024 * 1024;
   let gp78AssetIdCounter = 0;
 
+  function gp78EncodeUtf8Manual(input) {
+    const s = String(input == null ? '' : input);
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      let cp = s.charCodeAt(i);
+      if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < s.length) {
+        const lo = s.charCodeAt(i + 1);
+        if (lo >= 0xdc00 && lo <= 0xdfff) { cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00); i++; }
+      }
+      if (cp < 0x80) out.push(cp);
+      else if (cp < 0x800) out.push(0xc0 | (cp >> 6), 0x80 | (cp & 63));
+      else if (cp < 0x10000) out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+      else out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+    }
+    return new Uint8Array(out);
+  }
+
+  function gp78DecodeUtf8Manual(input) {
+    const b = input == null ? new Uint8Array(0)
+      : (input instanceof Uint8Array ? input : new Uint8Array(input.buffer || input, input.byteOffset || 0, input.byteLength || input.length));
+    let out = '';
+    for (let i = 0; i < b.length; i++) {
+      const x = b[i];
+      if (x < 0x80) { out += String.fromCharCode(x); continue; }
+      let cp = 0, n = 0;
+      if ((x & 0xe0) === 0xc0) { cp = x & 0x1f; n = 1; }
+      else if ((x & 0xf0) === 0xe0) { cp = x & 0x0f; n = 2; }
+      else if ((x & 0xf8) === 0xf0) { cp = x & 0x07; n = 3; }
+      else { out += '\ufffd'; continue; }
+      let ok = true;
+      for (let k = 0; k < n; k++) {
+        const c = b[i + 1 + k];
+        if (c === undefined || (c & 0xc0) !== 0x80) { ok = false; break; }
+        cp = (cp << 6) | (c & 63);
+      }
+      if (!ok) { out += '\ufffd'; continue; }
+      i += n;
+      if (cp > 0xffff && cp <= 0x10ffff) {
+        const v = cp - 0x10000;
+        out += String.fromCharCode(0xd800 + (v >> 10), 0xdc00 + (v & 1023));
+      } else out += String.fromCharCode(cp);
+    }
+    return out;
+  }
+
+  function gp78EnsureUtf8Codecs() {
+    if (typeof window.TextEncoder !== 'function') {
+      function FallbackTextEncoder() {}
+      FallbackTextEncoder.prototype.encode = function (text) { return gp78EncodeUtf8Manual(text); };
+      window.TextEncoder = FallbackTextEncoder;
+    }
+    if (typeof window.TextDecoder !== 'function') {
+      function FallbackTextDecoder() {}
+      FallbackTextDecoder.prototype.decode = function (bytes) { return gp78DecodeUtf8Manual(bytes); };
+      window.TextDecoder = FallbackTextDecoder;
+    }
+  }
+
   function gp78EnsureZipCodec() {
+    gp78EnsureUtf8Codecs();
     if (window.StruchordGp78Zip && typeof window.StruchordGp78Zip.readArchive === 'function') return window.StruchordGp78Zip;
     const source = document.getElementById('gp78ZipRuntime');
     if (!source) throw new Error('Встроенный ZIP64-инфлейтер для Guitar Pro не найден.');
@@ -95350,98 +95536,49 @@ function gpExportModal(title, bodyHtml, label) {
   }
 
 
-  window.importSong = function (file) {
-    if (!file) return;
-    const fileName = String(file.name || '').trim();
-    if (!fileName && file.type === 'application/json') {
-      importSongAsText(file);
-      return;
-    }
-    const extension = fileName.toLowerCase().match(/\.([a-z0-9]+)$/);
-    const ext = extension ? extension[1] : '';
-    const isGp35 = ['gp3', 'gp4', 'gp5'].includes(ext);
-    const isGp78 = ext === 'gp';
-    const isGpx = ext === 'gpx';
-    const isSongJson = ['json', 'struchord'].includes(ext);
-    const isMidi = ['mid', 'midi'].includes(ext);
-    if (!isGp35 && !isGp78 && !isGpx && !isSongJson && !isMidi) {
-      showToast('Этот тип файла не поддерживается: .struchord, .json, .gp3–.gp5, .gp, .gpx, .mid');
-      return;
-    }
-    if (isMidi) {
-      const midiReader = new FileReader();
-      midiReader.onload = (event) => {
-        try {
-          midiBeginImport(event.target.result, fileName);
-        } catch (error) {
-          console.error('MIDI import preview failed', error);
-          showToast('Не удалось прочитать MIDI: ' + midiReadableError(error));
-        }
-      };
-      midiReader.onerror = () => showToast('Ошибка чтения файла MIDI');
-      midiReader.readAsArrayBuffer(file);
-      return;
-    }
-    if (isGpx) {
-      const gpxReader = new FileReader();
-      gpxReader.onload = (event) => {
-        try {
-          gpxBeginImport(event.target.result, fileName);
-        } catch (error) {
-          console.error('GP6 import preview failed', error);
-          showToast('Не удалось прочитать Guitar Pro: ' + gpxReadableError(error));
-        }
-      };
-      gpxReader.onerror = () => showToast('Ошибка чтения файла Guitar Pro');
-      gpxReader.readAsArrayBuffer(file);
-      return;
-    }
-    if (isGp78) {
-      const gpReader = new FileReader();
-      gpReader.onload = (event) => {
-        try {
-          gp78BeginImport(event.target.result, fileName);
-        } catch (error) {
-          console.error('GP7/8 import preview failed', error);
-          showToast('Не удалось прочитать Guitar Pro: ' + gp78ReadableZipError(error));
-        }
-      };
-      gpReader.onerror = () => showToast('Ошибка чтения файла Guitar Pro');
-      gpReader.readAsArrayBuffer(file);
-      return;
-    }
-    if (isGp35) {
-      const gpReader = new FileReader();
-      gpReader.onload = (event) => {
-        try {
-          gp35BeginImport(event.target.result, fileName);
-        } catch (error) {
-          console.error('GP3–GP5 import preview failed', error);
-          showToast('Не удалось прочитать Guitar Pro: ' + (error && error.message || 'ошибка формата'));
-        }
-      };
-      gpReader.onerror = () => showToast('Ошибка чтения файла Guitar Pro');
-      gpReader.readAsArrayBuffer(file);
-      return;
-    }
-    importSongAsText(file);
-  };
-
-  function importSongAsText(file) {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        importSongJsonText(e.target.result);
-      } catch (error) {
-        showToast('Ошибка чтения файла: ' + (error && error.message || 'неизвестная ошибка'));
-      }
-    };
-    reader.onerror = () => showToast('Ошибка чтения файла');
-    reader.readAsText(file);
+  // ---------- B-136: Импорт по содержимому файла, а не по расширению ----------
+  function unsupportedImportToast() {
+    showToast('Этот тип файла не поддерживается: .struchord, .json, .gp3–.gp5, .gp, .gpx, .mid');
   }
 
-  function importSongJsonText(text) {
-    const data = JSON.parse(text);
+  function importReadArrayBuffer(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new window.FileReader();
+      reader.onload = (event) => resolve(event.target && event.target.result);
+      reader.onerror = () => reject(new Error('file read failed'));
+      reader.onabort = () => reject(new Error('file read aborted'));
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  function decodeImportUtf8(bytes) {
+    if (typeof window.TextDecoder === 'function') {
+      try { return new window.TextDecoder('utf-8', { fatal: false }).decode(bytes); } catch (_) {}
+    }
+    return gp78DecodeUtf8Manual(bytes);
+  }
+
+  function gp35HasContentHeader(bytes) {
+    if (!bytes || bytes.length < 25) return false;
+    let head = '';
+    const end = Math.min(bytes.length, 31);
+    for (let i = 1; i < end; i++) head += String.fromCharCode(bytes[i]);
+    return /^FICHIER GUITAR PRO v[345]\./.test(head);
+  }
+
+  function isJsonLikeImportBytes(bytes) {
+    if (!bytes || !bytes.length) return false;
+    let i = 0;
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) i = 3;
+    while (i < bytes.length) {
+      const b = bytes[i];
+      if (b === 9 || b === 10 || b === 13 || b === 32) { i++; continue; }
+      break;
+    }
+    return i < bytes.length && bytes[i] === 123; // '{'
+  }
+
+  function applyImportSongJsonData(data) {
     const done = (loaded) => {
       markSongSaved(); window.resetHistory();
       showToast(`Песня "${songLibraryName(loaded || data)}" импортирована`);
@@ -95456,7 +95593,126 @@ function gpExportModal(title, bodyHtml, label) {
       // Считаем его несохранённой работой, чтобы переход на главный экран
       // предложил сохранить его, отбросить или остаться в редакторе.
       savedSongSnapshot = null;
+      return true;
     }
+    return false;
+  }
+
+  function importSongJsonText(text) {
+    return applyImportSongJsonData(JSON.parse(text));
+  }
+
+  async function struchordInternalImport(file) {
+    try {
+      gp78EnsureUtf8Codecs();
+      if (!file) return;
+      const fileName = String(file.name || '').trim() || 'import';
+      const result = await importReadArrayBuffer(file);
+      const bytes = result instanceof Uint8Array ? result : new Uint8Array(result || 0);
+      const ab = bytes.buffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+        ? bytes.buffer
+        : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+
+      // 1. ZIP Guitar Pro 7/8 (.gp): начинается с «PK» и содержит score.gpif.
+      if (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
+        let archive = null;
+        try {
+          archive = gp78EnsureZipCodec().readArchive(bytes);
+        } catch (zipError) {
+          showToast('Не удалось прочитать Guitar Pro: ' + gp78ReadableZipError(zipError));
+          return;
+        }
+        const hasScore = !!(archive && Array.isArray(archive.entries) && archive.entries.some((entry) => entry &&
+          (entry.fileName === 'score.gpif' || String(entry.name || '').toLowerCase() === 'content/score.gpif')));
+        if (!hasScore) {
+          unsupportedImportToast();
+          return;
+        }
+        try {
+          gp78BeginImport(ab, fileName);
+        } catch (error) {
+          showToast('Не удалось прочитать Guitar Pro: ' + gp78ReadableZipError(error));
+        }
+        return;
+      }
+
+      // 2. Guitar Pro 6 (.gpx): контейнер BCFZ или BCFS.
+      if (gpxIsContainerBytes(bytes)) {
+        try {
+          gpxBeginImport(ab, fileName);
+        } catch (error) {
+          showToast('Не удалось прочитать Guitar Pro: ' + gpxReadableError(error));
+        }
+        return;
+      }
+
+      // 3. Guitar Pro 3–5: бинарный заголовок «FICHIER GUITAR PRO v3/4/5.».
+      if (gp35HasContentHeader(bytes)) {
+        try {
+          gp35BeginImport(ab, fileName);
+        } catch (error) {
+          showToast('Не удалось прочитать Guitar Pro: ' + (error && error.message || 'ошибка формата'));
+        }
+        return;
+      }
+
+      // 4. MIDI: четырёхбайтовая сигнатура MThd.
+      if (bytes.length >= 4 && bytes[0] === 0x4d && bytes[1] === 0x54 && bytes[2] === 0x68 && bytes[3] === 0x64) {
+        try {
+          midiBeginImport(ab, fileName);
+        } catch (error) {
+          showToast('Не удалось прочитать MIDI: ' + midiReadableError(error));
+        }
+        return;
+      }
+
+      // 5. JSON песни (.struchord/.json): проверка структуры и сухой прогон
+      // санитайзера на глубоком клоне — текущая песня и ★ не трогаются до успеха.
+      if (isJsonLikeImportBytes(bytes)) {
+        let data = null;
+        try { data = JSON.parse(decodeImportUtf8(bytes).replace(/^\uFEFF/, '')); } catch (_) { data = null; }
+        const looksLikeSong = !!(data && typeof data === 'object' && !Array.isArray(data) &&
+          Array.isArray(data.sections) && data.sections.length > 0 &&
+          data.sections.every((s) => s && typeof s === 'object' && !Array.isArray(s) && Array.isArray(s.squares) &&
+            s.squares.every((q) => q && typeof q === 'object' && !Array.isArray(q) && Array.isArray(q.events))));
+        let dry = null;
+        if (looksLikeSong) {
+          try {
+            const cloned = JSON.parse(JSON.stringify(data));
+            dry = sanitizeSongData(typeof migrateSongData === 'function' ? migrateSongData(cloned) : cloned);
+          } catch (_) { dry = null; }
+        }
+        if (!dry || typeof dry !== 'object' || !Array.isArray(dry.sections) || dry.sections.length !== data.sections.length) {
+          unsupportedImportToast();
+          return;
+        }
+        if (!applyImportSongJsonData(data)) {
+          unsupportedImportToast();
+        }
+        return;
+      }
+
+      // 6. Всё остальное — неизвестный или неподдерживаемый формат.
+      unsupportedImportToast();
+    } catch (_) {
+      try { unsupportedImportToast(); } catch (__) {}
+    }
+  }
+
+  window.struchordInternalImport = struchordInternalImport;
+  window.importSong = window.struchordInternalImport;
+
+  function importSongAsText(file) {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        importSongJsonText(e.target.result);
+      } catch (error) {
+        showToast('Ошибка чтения файла: ' + (error && error.message || 'неизвестная ошибка'));
+      }
+    };
+    reader.onerror = () => showToast('Ошибка чтения файла');
+    reader.readAsText(file);
   }
 
   // ---------- ИСТОРИЯ ПРАВОК: ОТМЕНА И ПОВТОР ----------
