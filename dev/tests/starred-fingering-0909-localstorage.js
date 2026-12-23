@@ -450,8 +450,9 @@ async function main() {
     }
 
     // --- Статика версии 0.909 (в конце: на чистом 0.908 падаем на функционале) ---
-    assert(HTML.includes('ver 0.909'), 'STRUCHORD.html: ver 0.909');
-    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("const CACHE_NAME = 'struchord-v909';"), 'sw.js: struchord-v909');
+    // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
+    assert(HTML.includes('ver 0.910'), 'STRUCHORD.html: ver 0.910');
+    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("const CACHE_NAME = 'struchord-v910';"), 'sw.js: struchord-v910');
     ok('Статика 0.909: STRUCHORD.html и sw.js обновлены');
 
     ctx.w.close();

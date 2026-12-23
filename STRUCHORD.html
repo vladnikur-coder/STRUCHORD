@@ -17041,7 +17041,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.909</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.910</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -52677,6 +52677,10 @@ function scheduleNextEvent(ctx) {
     }
     const mainGain = !trackState ? 1 : (mainTrack && (mainTrack.instrument === 'guitar' || mainTrack.instrument === 'ukulele') ? b39TrackGain(trackState, mainTrack) : 0);
     if (mainGain > 0) b39WithTrackTuning(mainTrack ? mainTrack.id : null, () => b39WithGuitarGain(mainGain, () => {
+      // B-130 (R8 damp_on_change_gentle): на стыке ячеек мягко (40 мс) глушим старый
+      // хвост только этой гитарной дорожки — как левая рука на грифе. Внутри ячейки
+      // струны звенят свободно, а партии, таб-ноты и другие дорожки не обрываются.
+      if (mainTrack) dampRingingVoicesAt(ctx, evStart, 0.04, mainTrack.id);
       // 0.838: id дорожки — чтобы голос играл через её узел громкости.
       if (mainHasRecordedNotes) {
         scheduleAccompNotes(next.event.notes, evStart, bpm, ts, next.event.chord, effectiveKey);
@@ -52684,7 +52688,7 @@ function scheduleNextEvent(ctx) {
         timelinePassHint = tlPass;
         schedulePatternForEvent(next.event.chord, evStart, dur, posCtx, mainRhythm.pat, bpm, ts,
           next.square, next.eventIndex, next.event.span || 1, !!mainRhythm.own, next.section,
-          { audio: true, visuals: false });
+          { audio: true, visuals: false, softPlayerMix: true });
       } else {
         playChordScheduled(next.event.chord, evStart, dur, posCtx);
       }
@@ -52718,13 +52722,14 @@ function scheduleNextEvent(ctx) {
         const gain = b39TrackGain(state, track);
         if ((!chord && !(recNotes && recNotes.length)) || gain <= 0) return;
         b39WithGuitarGain(gain, () => {
+          dampRingingVoicesAt(ctx, evStart, 0.04, track.id);
           if (recNotes && recNotes.length) {
             scheduleAccompNotes(recNotes, evStart, bpm, ts, chord || '', key);
           } else if (pattern) {
             timelinePassHint = tlPass;
             schedulePatternForEvent(chord, evStart, dur, trackPos, pattern, bpm, ts,
               next.square, next.eventIndex, next.event.span || 1, !!own, next.section,
-              { audio: true, visuals: false });
+              { audio: true, visuals: false, softPlayerMix: true });
           } else {
             playChordScheduled(chord, evStart, dur, trackPos);
           }
@@ -55777,6 +55782,11 @@ let b39GuitarGain = 1;
 const LIVE_MIX_RAMP = 0.012; // 12 мс: мгновенно на слух, но без щелчка
 let b39GuitarTrackId = null; // дорожка, в которую планируется текущий голос
 const b39TrackBus = new Map(); // trackId → { ctx, channel, node }
+// Один общий посыл в деку на узел громкости дорожки. Раньше каждый новый щипок
+// заново соединял с общим busOut = trackBusNode свой send: на нём накапливались
+// десятки параллельных путей в channel.convolver, и весь живой звук дорожки
+// суммировался в деку столько раз, сколько струн успели сыграть.
+const b39TrackBusWetSend = new WeakMap();
 // Громкость на время протяжки ползунка: модель не трогаем (правило 60 fps),
 // но звук ведём уже по новому значению.
 const b39TrackLive = new Map(); // trackId → 0…100
@@ -56053,15 +56063,30 @@ function pluckString(ctx, opts) {
   // панорама и mute берутся из него, а не из общих шин.
   // 0.838: у дорожки поверх канала свой узел громкости — чтобы M/S и ползунок
   // дорожки применялись мгновенно, а не со следующего голоса.
-  const busOut = trackBusNode || outNode;
-  if (trackBusNode) outNode.connect(trackBusNode);
-  busOut.connect(channel.dry);
-  // Доля корпуса — свойство пресета: эмбиент шлёт в ревер больше, чистый и
-  // перегруз — меньше (в GP это тоже часть «звука» дорожки).
-  const send = ctx.createGain();
-  send.gain.value = preset.wet;
-  busOut.connect(send);
-  send.connect(channel.convolver);
+  if (trackBusNode) {
+    // Сухой сигнал голоса идёт в узел дорожки (он уже подключён к channel.dry
+    // один раз в b39TrackBusFor), а дека получает тот же сведённый сигнал через
+    // один общий send — громкость, Mute и Solo дорожки гасят и хвост в деке.
+    outNode.connect(trackBusNode);
+    let trackSend = b39TrackBusWetSend.get(trackBusNode);
+    if (!trackSend) {
+      trackSend = ctx.createGain();
+      trackSend.gain.value = preset.wet;
+      trackBusNode.connect(trackSend);
+      trackSend.connect(channel.convolver);
+      b39TrackBusWetSend.set(trackBusNode, trackSend);
+    } else {
+      try { trackSend.gain.setValueAtTime(preset.wet, startTime); } catch (_) { trackSend.gain.value = preset.wet; }
+    }
+  } else {
+    outNode.connect(channel.dry);
+    // Доля корпуса — свойство пресета: эмбиент шлёт в ревер больше, чистый и
+    // перегруз — меньше (в GP это тоже часть «звука» дорожки).
+    const send = ctx.createGain();
+    send.gain.value = preset.wet;
+    outNode.connect(send);
+    send.connect(channel.convolver);
+  }
 
   src.start(startTime, skipAttack);
   src.stop(stopAt);
@@ -56082,6 +56107,7 @@ function pluckString(ctx, opts) {
     env,
     src,
     startTime,
+    trackId: b39GuitarTrackId,
     attackEnd,
     peakGain: gain,
     floorGain,
@@ -56155,8 +56181,10 @@ function computeEnvValueAt(voice, t) {
 // сайдчейн-компрессии в клубном треке). Плюс небольшой случайный разброс
 // по времени и длительности среди задетых голосов — на настоящей гитаре
 // ладонь касается разных струн не идеально одновременно.
-function dampRingingVoicesAt(ctx, t, fadeTime = 0.035) {
+function dampRingingVoicesAt(ctx, t, fadeTime = 0.035, trackId) {
   ringingVoices.forEach((voice) => {
+    // trackId null/undefined — глушим все дорожки (так работает X); иначе только указанную дорожку.
+    if (trackId != null && voice.trackId !== trackId) return;
     if (voice.decayEnd <= t || voice.startTime > t) return; // уже не звучит или ещё не началось
     const val = computeEnvValueAt(voice, t);
     // Голос и так уже практически неслышен (естественно затух) — трогать
@@ -59372,6 +59400,9 @@ function schedulePatternForEvent(chord, evStart, dur, posCtx, pattern, bpm, ts, 
   // шаги боя/перебора и при этом не создают даже беззвучные Web Audio-узлы.
   const scheduleAudio = !scheduleOptions || scheduleOptions.audio !== false;
   const scheduleVisuals = !scheduleOptions || scheduleOptions.visuals !== false;
+  // Мягкий микс (0.22 / 0.24) — только у плеера (scheduleNextEvent передаёт
+  // softPlayerMix: true). Прямые вызовы (b51 и др.) и предпросмотр рисунка остаются 0.34 / 0.42.
+  const softMix = !!(scheduleOptions && scheduleOptions.softPlayerMix === true);
   if (!scheduleAudio && !scheduleVisuals) return;
   try {
     // The visuals-only pass also needs the fingering: string vibration is a
@@ -59408,7 +59439,7 @@ function schedulePatternForEvent(chord, evStart, dur, posCtx, pattern, bpm, ts, 
       const patternUnits = pattern.steps.length / sub;
       if (!Number.isInteger(patternUnits) || patternUnits < 1) {
         // Длина не кратна дробности — играть нечем, откатываемся.
-        playChordScheduled(chord, evStart, dur, posCtx);
+        if (scheduleAudio) playChordScheduled(chord, evStart, dur, posCtx);
         return;
       }
       totalSteps = pattern.steps.length;
@@ -59556,8 +59587,11 @@ function schedulePatternForEvent(chord, evStart, dur, posCtx, pattern, bpm, ts, 
         // голоса в Web Audio не мешают друг другу). Фиксированное время
         // даёт естественный "хвост" даже на быстром переборе (16-е и т.п.).
         const pickDur = 1.7;
+        // B-130 (R8 keep_pattern_soft): в плеере щипок одной струны (0.24) не играет
+        // вдвое громче струны удара (0.22); вне плеера остаётся прежний 0.42.
+        const pickGain = softMix ? 0.24 : 0.42;
         strings.forEach((stringNum) => {
-          pluckSingleGuitarString(ctx, shape, chord, key, stringNum, t, pickDur, 0.42);
+          pluckSingleGuitarString(ctx, shape, chord, key, stringNum, t, pickDur, pickGain);
         });
       } else if (symbol === 'X') {
         dampRingingVoicesAt(ctx, t);
@@ -59567,7 +59601,9 @@ function schedulePatternForEvent(chord, evStart, dur, posCtx, pattern, bpm, ts, 
         // и не зависит от темпа/длины шага — иначе на быстром бое
         // (восьмые/шестнадцатые) огибающая снова гасла почти мгновенно.
         const strokeDur = STRUM_RING_SECONDS;
-        strumChordDirectional(ctx, shape, chord, key, t, strokeDur, 0.34, symbol === 'U' ? 'up' : 'down');
+        // B-130 (R8 keep_pattern_soft): в плеере сила удара боя — как у двойного клика (0.22),
+        // без накидывания старых струн сверху (хвост прежней ячейки гасится на её стыке); вне плеера 0.34.
+        strumChordDirectional(ctx, shape, chord, key, t, strokeDur, softMix ? 0.22 : 0.34, symbol === 'U' ? 'up' : 'down');
         // String vibration was already scheduled by the independent visual
         // pass above; this branch is audio-only to avoid duplicate animation.
       }

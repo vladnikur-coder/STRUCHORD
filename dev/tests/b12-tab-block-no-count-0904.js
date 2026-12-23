@@ -32,10 +32,11 @@ function ok(msg) { passed += 1; console.log('  ok  ' + msg); }
 // 1. Статика
 {
   // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.909'), 'STRUCHORD.html header is ver 0.909');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v909';"), 'sw.js CACHE_NAME is struchord-v909');
-  assert(README.includes('`0.909`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.909**'), 'ROADMAP header is 0.906');
+  // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
+  assert(HTML.includes('ver 0.910'), 'STRUCHORD.html header is ver 0.910');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v910';"), 'sw.js CACHE_NAME is struchord-v910');
+  assert(README.includes('`0.910`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.910**'), 'ROADMAP header is 0.906');
   assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.907 entry');
 
   assert(!HTML.includes('.tab-insert--digits .tab-insert-heading'), 'мёртвый CSS заголовка цифровой карточки убран');
