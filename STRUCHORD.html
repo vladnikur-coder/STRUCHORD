@@ -11200,12 +11200,21 @@ html[data-theme='dark'] .tuner-string-btn {
   align-items: center;
   gap: 0.25rem;
 }
+/* 0.909 (★ хвата): убран лишний воздух между названием и верхом аппликатуры
+   только в главном тултипе гитары/укулеле (класс ставит showFingeringTooltip).
+   Превью (#preview-tooltip), закреп, лента и клавиши (.b39-keys-svg) класс не получают. */
+#fingering-tooltip .fingering-content.is-compact-fret-tip {
+  gap: 0.125rem;
+}
+#fingering-tooltip .fingering-content.is-compact-fret-tip .fingering-svg-container {
+  margin-top: 0;
+}
 /* Звёздочка умолчания для НОВЫХ вхождений: абсолютный слой в углу тултипа,
    вне потока flex — ни размер, ни положение рисунка/имени не меняются. */
 #fingering-tooltip .tooltip-star-btn {
   position: absolute;
-  top: 0.25rem;
-  right: 0.3125rem;
+  top: 0.1rem;
+  right: 0.1rem;
   width: 1.375rem;
   height: 1.375rem;
   padding: 0;
@@ -17032,7 +17041,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.908</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.909</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -39149,7 +39158,11 @@ function renderFingeringSVG(fingers, bottomPad, opts) {
   // от первого лада, подписи не будет вообще (indicatorFret === null) —
   // тогда не резервируем под неё пустое поле, а придвигаем сам гриф
   // ближе к левому краю.
-  const padLeft = indicatorFret !== null ? 30 : 14;
+  // 0.909 (★ хвата): в главном тултипе (compactTip) колонка под Nfr слева
+  // резервируется всегда (padLeft = 30), чтобы ширина окна не зависела от наличия
+  // подписи Nfr, а ширина самой сетки (fretWidth) оставалась штатной и не сжималась.
+  const compactTip = !!(opts && opts.compactTip);
+  const padLeft = compactTip || indicatorFret !== null ? 30 : 14;
   const width = padLeft + fretWidth + padRight;
 
   // B-42 v5 (0.160): opts — { scale }. scale умножает width/height
@@ -39166,9 +39179,14 @@ function renderFingeringSVG(fingers, bottomPad, opts) {
   // Размеры через CSS в rem растут вместе с интерфейсом. SVG width/height
   // attributes должны оставаться числовыми user-units: WebKit/Safari
   // отвергает значения вроде "7.75rem" в самих SVG-атрибутах.
+  // У компактного тултипа срезаем 5 пустых юнитов viewBox сверху: ✕ и ○ лежат
+  // заметно ниже (центр на y=19, видимый верх ✕ ~y=12), а CSS-высота и высота
+  // viewBox уменьшены на одну и ту же величину -> масштаб в px и ширина в 1:1.
+  const topTrim = compactTip ? 5 : 0;
+  const viewHeight = height - topTrim;
   const displayWidthRem = ((width * scale) / 16).toFixed(4);
-  const displayHeightRem = ((height * scale) / 16).toFixed(4);
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${(width * scale).toFixed(4)}" height="${(height * scale).toFixed(4)}" style="width:${displayWidthRem}rem;height:${displayHeightRem}rem" viewBox="0 0 ${width} ${height}">`;
+  const displayHeightRem = ((viewHeight * scale) / 16).toFixed(4);
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${(width * scale).toFixed(4)}" height="${(viewHeight * scale).toFixed(4)}" style="width:${displayWidthRem}rem;height:${displayHeightRem}rem" viewBox="0 ${topTrim} ${width} ${viewHeight}">`;
 
   for (let f = 0; f <= frets; f++) {
     const actualFret = gridStartFret + f;
@@ -40478,6 +40496,7 @@ function showFingeringTooltip(chordName, wrapper, isPreview = false, isCurrentLa
   const renderContent = (shape, shownBarreOff, shownFingers) => {
     const content = tooltipEl.querySelector('.fingering-content');
     if (!content) return;
+    content.classList.remove('is-compact-fret-tip');
 
     const hasMultiple = variants.length > 1;
     // 30 — исходный запас под сеткой: высота SVG 180px, как было до
@@ -40501,7 +40520,9 @@ function showFingeringTooltip(chordName, wrapper, isPreview = false, isCurrentLa
     // B-39 STAGE4: для клавишной дорожки рендеру нужно имя аккорда.
     const b39CellKey = wrapper && wrapper.dataset
       ? wrapper.dataset.sec + ':' + wrapper.dataset.square + ':' + wrapper.dataset.ei : undefined;
-    const svg = renderFingeringSVG(shape, 30, { barreOff: barreOffForShape, customFingers: fingersForShape, chord: chordName, cellKey: b39CellKey }) || '';
+    const compactFretTip = !isPreview && !isKeysMode &&
+      (!activeGuitar || activeGuitar.instrument === 'guitar' || activeGuitar.instrument === 'ukulele');
+    const svg = renderFingeringSVG(shape, 30, { barreOff: barreOffForShape, customFingers: fingersForShape, chord: chordName, cellKey: b39CellKey, compactTip: compactFretTip }) || '';
     if (isKeysMode && !svg) {
       content.innerHTML = '<span style="color:var(--color-text-tertiary);">Нет удобных аппликатур</span>';
       return;
@@ -40592,6 +40613,7 @@ function showFingeringTooltip(chordName, wrapper, isPreview = false, isCurrentLa
     html += `<div class="fingering-svg-container" style="${isPreview ? 'opacity:0.8;filter:brightness(0.95);' : ''}">${svg}${controlsHtml}</div>`;
 
     content.innerHTML = html;
+    content.classList.toggle('is-compact-fret-tip', compactFretTip);
 
     // Анимация шагов (синхронная со звуком) — только у ОСНОВНОГО тултипа,
     // т.к. только там реально что-то звучит прямо сейчас. У превью
@@ -40668,6 +40690,7 @@ function showFingeringTooltip(chordName, wrapper, isPreview = false, isCurrentLa
             }
           });
         }, { history: 'atomic', quiet: true });
+        if (typeof window.syncStarredDraftToLocalStorage === 'function') window.syncStarredDraftToLocalStorage();
         updateStarTooltipButton(starBtnEl, starredTooltipActive(tipTrackId, starChordForTip, cleanStarShape, cleanBarre));
         return;
       }
@@ -67565,6 +67588,7 @@ function clearAll(options) {
     // «Сброс» начинает новый документ: дальнейшее сохранение не должно
     // подменить библиотечную песню, которую пользователь очищает.
     if (typeof window.clearLibrarySongOrigin === 'function') window.clearLibrarySongOrigin();
+    if (typeof window.clearStarredDraftToLocalStorage === 'function') window.clearStarredDraftToLocalStorage();
     // Очередь расширений под колесом зеркалит текущую песню: пустой
     // соответствуют штатные умолчания.
     seedWheelExtensionsFromSong();
@@ -88503,6 +88527,7 @@ toggleTimeAndBeats();
         return false;
       }
       if (!loadSongFromObject(snapshot)) return false;
+      clearStarredDraftToLocalStorage();
       markSongSaved();
       if (typeof window.resetHistory === 'function') window.resetHistory();
       return true;
@@ -89457,6 +89482,7 @@ toggleTimeAndBeats();
     const finishLibrarySave = () => {
       if (!saveSongsToStorage(songs)) return false;
       rememberLibrarySongOrigin(storedSongData, savedIndex);
+      syncStarredDraftToLocalStorage();
       markSongSaved();
       renderHomeLibrary();
       showToast(`Песня "${name}" сохранена`);
@@ -90601,6 +90627,103 @@ toggleTimeAndBeats();
     return true;
 }
 
+  // ---------- ЧЕРНОВИК ★ В LOCALSTORAGE (0.909) ----------
+  // JSON песни хранит сохранённые ★ (song.starredFingerings при «Сохранить» и
+  // в .struchord). Ключ localStorage 'starredFingerings' — отдельный черновик ★
+  // текущей песни. Черновик с отпечатком записи библиотеки применяется только при
+  // открытии ИМЕННО той записи из библиотеки (проверка по fingerprint = строке
+  // JSON записи в библиотеке, поэтому работает и после перезагрузки страницы).
+  // В песне 0 ★ -> ключа в localStorage нет вовсе.
+  const STARRED_DRAFT_LS_KEY = 'starredFingerings';
+
+  function clearStarredDraftToLocalStorage() {
+    try { localStorage.removeItem(STARRED_DRAFT_LS_KEY); } catch (e) {}
+  }
+
+  function cleanStarredDraftItems(rawItems) {
+    const out = [];
+    if (!Array.isArray(rawItems)) return out;
+    const seen = new Set();
+    rawItems.slice(0, 2000).forEach((entry) => {
+      if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !entry[0]) return;
+      const key = entry[0].slice(0, SONG_LIMITS.MAX_TEXT);
+      if (seen.has(key)) return;
+      const isUkeStar = key.indexOf('@uke:') !== -1;
+      const rawV = entry[1];
+      const isObjV = !!(rawV && typeof rawV === 'object' && !Array.isArray(rawV));
+      const rawShape = isObjV ? rawV.shape : (Array.isArray(rawV) ? rawV : null);
+      const safeSh = cloneSafeShape(rawShape, isUkeStar);
+      if (!safeSh) return;
+      const item = { shape: safeSh };
+      const bo = asSafeBarreOff(isObjV ? rawV.barreOff : null);
+      const fg = asSafeFingers(isObjV ? rawV.fingers : null, isUkeStar ? 4 : 6);
+      if (bo) item.barreOff = bo;
+      if (fg) item.fingers = fg;
+      seen.add(key);
+      out.push([key, item]);
+    });
+    return out;
+  }
+
+  function syncStarredDraftToLocalStorage() {
+    try {
+      if (starredFingerings.size === 0) {
+        localStorage.removeItem(STARRED_DRAFT_LS_KEY);
+        return;
+      }
+      const items = [];
+      starredFingerings.forEach((v, k) => {
+        if (typeof k !== 'string' || !k || !v || !Array.isArray(v.shape)) return;
+        const item = { shape: v.shape.slice() };
+        if (v.barreOff && v.barreOff.length) item.barreOff = v.barreOff.slice();
+        if (v.fingers && v.fingers.length) item.fingers = v.fingers.slice();
+        items.push([k, item]);
+      });
+      if (!items.length) {
+        localStorage.removeItem(STARRED_DRAFT_LS_KEY);
+        return;
+      }
+      // fingerprint есть только у песни, открытой из библиотеки (librarySongOrigin
+      // не пуст и запись ещё совпадает с источником в библиотеке). Черновик с
+      // fingerprint: null никогда не применяется при loadSong — только хранит
+      // текущие ★ новой/файловой песни, пока в ней не обнулились.
+      let fingerprint = null;
+      if (librarySongOrigin) {
+        const list = listSongs();
+        const idx = findLibrarySongOriginIndex(list);
+        if (idx >= 0) fingerprint = librarySongFingerprint(list[idx]);
+      }
+      localStorage.setItem(STARRED_DRAFT_LS_KEY, JSON.stringify({ fingerprint, items }));
+    } catch (e) {}
+  }
+
+  function applyStarredDraftForLibrarySong(song) {
+    let draft = null;
+    try {
+      const raw = localStorage.getItem(STARRED_DRAFT_LS_KEY);
+      if (raw) draft = JSON.parse(raw);
+    } catch (e) {
+      draft = null;
+      clearStarredDraftToLocalStorage();
+    }
+    const fp = librarySongFingerprint(song);
+    // Чужой черновик (другой fingerprint или fingerprint: null) НЕ применяем:
+    // starredFingerings уже заполнен строго из song.starredFingerings в loadSongFromObject.
+    const items = draft && typeof draft.fingerprint === 'string' && draft.fingerprint &&
+      fp !== null && draft.fingerprint === fp && Array.isArray(draft.items)
+      ? cleanStarredDraftItems(draft.items)
+      : null;
+    if (items) {
+      starredFingerings.clear();
+      for (const pair of items) starredFingerings.set(pair[0], pair[1]);
+    }
+    // LS-запись остаётся под текущую открытую из библиотеки песню (или исчезает при 0 ★).
+    syncStarredDraftToLocalStorage();
+  }
+
+  window.syncStarredDraftToLocalStorage = syncStarredDraftToLocalStorage;
+  window.clearStarredDraftToLocalStorage = clearStarredDraftToLocalStorage;
+
   // ---------- ЗАГРУЗКА ИЗ LOCALSTORAGE ----------
   window.loadSong = function (index) {
     const songs = listSongs();
@@ -90616,6 +90739,7 @@ toggleTimeAndBeats();
     };
     if (loadSongFromObject(song, done)) {
       rememberLibrarySongOrigin(song, index);
+      applyStarredDraftForLibrarySong(song);
       showEditorScreen();
       done(song);
     }
@@ -93366,6 +93490,7 @@ function gpExportModal(title, bodyHtml, label) {
       if (!song.parts.length) throw new Error('Ни одна выбранная дорожка MIDI не дала нот.');
       if (!loadSongFromObject(song)) throw new Error('Приложение не приняло импортированную песню.');
       clearLibrarySongOrigin();
+      clearStarredDraftToLocalStorage();
       partsActiveId = songParts.length ? songParts[0].id : null;
       if (typeof window.resetHistory === 'function') window.resetHistory();
       markSongSaved();
@@ -94973,6 +95098,7 @@ function gpExportModal(title, bodyHtml, label) {
       if (!song.sections.length) throw new Error('В файле нет тактов, которые можно поместить в песню.');
       if (!loadSongFromObject(song)) throw new Error('Приложение не приняло импортированную песню.');
       clearLibrarySongOrigin();
+      clearStarredDraftToLocalStorage();
       partsActiveId = songParts.length ? songParts[0].id : null;
       if (typeof window.resetHistory === 'function') window.resetHistory();
       markSongSaved();
@@ -95314,6 +95440,7 @@ function gpExportModal(title, bodyHtml, label) {
     };
     if (loadSongFromObject(data, done)) {
       clearLibrarySongOrigin();
+      clearStarredDraftToLocalStorage();
       showEditorScreen();
       done(data);
       // Импортированный файл ещё не входит в библиотеку браузера.
@@ -95449,7 +95576,9 @@ function gpExportModal(title, bodyHtml, label) {
     }
     historyRestoring = true;
     try {
-      return loadSongFromObject(data);
+      const ok = loadSongFromObject(data);
+      if (ok) syncStarredDraftToLocalStorage();
+      return ok;
     } finally {
       // Снимаем флаг только после кадра отрисовки: render() внутри
       // загрузки идёт через requestAnimationFrame и иначе успел бы

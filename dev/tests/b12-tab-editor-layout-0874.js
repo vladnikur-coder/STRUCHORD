@@ -43,10 +43,11 @@ function cssBlock(selector) {
 // 1. CSS-инварианты раскладки
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
-  assert(README.includes('`0.908`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.908**'), 'ROADMAP header is 0.906');
+  // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
+  assert(HTML.includes('ver 0.909'), 'STRUCHORD.html header is ver 0.909');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v909';"), 'sw.js CACHE_NAME is struchord-v909');
+  assert(README.includes('`0.909`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.909**'), 'ROADMAP header is 0.906');
 
   // 0.875: минимум стана поднят до 220 px, потолка больше нет — стан растёт.
   const vars = cssBlock('.tab-insert-editor {');

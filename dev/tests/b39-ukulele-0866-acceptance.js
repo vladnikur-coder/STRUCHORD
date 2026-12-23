@@ -138,8 +138,9 @@ function createSandbox() {
 // 1. Статические инварианты версии, SW, CSS и видимости TAB-UI (Этапы 1 и 3)
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
+  // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
+  assert(HTML.includes('ver 0.909'), 'STRUCHORD.html header is ver 0.909');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v909';"), 'sw.js CACHE_NAME is struchord-v909');
   // 0.870 (Этап 3, волна 1): скрытие снято — на укулеле «Таб» работает и
   // создаёт 4-струнную вставку, а вставка чужого инструмента остаётся в песне
   // видимой, но серой и без клика.
