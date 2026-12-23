@@ -31,7 +31,7 @@ const { spawn, execFileSync } = require('child_process');
 
 const runnerMod = require('../run-tests.js');
 const {
-  runSuite, startStaticServer, acceptResultFromFile, readBaseFile, baseFilePath, BASE_FILE_NAME,
+  runSuite, startStaticServer, acceptResultFromFile, readBaseFile, baseFilePath, BASE_FILE_NAME, runDoctor,
 } = runnerMod;
 
 const RUNNER_SCRIPT = path.resolve(__dirname, '..', 'run-tests.js');
@@ -540,6 +540,61 @@ process.exit(0);
     const saved = readResultJson(repo.dir);
     assert.strictEqual(saved.interrupted, true, 'в result.json должно быть отмечено прерывание interrupted: true');
     assert(saved.exitCode !== 0, 'result.json при SIGINT должен иметь exitCode != 0');
+  });
+
+  await scenario('Барьер npm-зависимостей и --doctor: без node_modules тесты НЕ стартуют (0 запущено, exit 1, база цела, error упоминает npm install); после пакета ok', async () => {
+    const repo = makeRepo('deps-gate', {
+      'a-needs-jsdom.js': "const path = require('path'); const fs = require('fs');\nfs.writeFileSync(path.join(__dirname, '..', '..', 'MARKER_jsdom_spawned.txt'), '1');\nconst { JSDOM } = require('jsdom');\nconsole.log('JSDOM test done');\n",
+      'b-plain-ok.js': "const path = require('path'); const fs = require('fs');\nfs.writeFileSync(path.join(__dirname, '..', '..', 'MARKER_plain_spawned.txt'), '1');\nconsole.log('plain ok');\n",
+    });
+    const mFile = path.join(repo.dir, 'dev', 'tests', 'b-plain-ok.js');
+    // Только a-needs-jsdom.js требует внешний пакет jsdom; b-plain-ok.js использует только встроенные fs/path.
+    assert(mFile && fs.existsSync(mFile));
+
+    // 1) Без node_modules runSuite обязан остановиться ДО сервера и до spawn детей.
+    const r = await runSuite({ rootDir: repo.dir, mode: 'full', jobs: 2, silent: true });
+    assert.strictEqual(r.exitCode, 1, 'без node_modules — код выхода 1');
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.clean, false);
+    assert.strictEqual(r.environmentError, 'missing-deps');
+    assert.deepStrictEqual(r.counts, { selected: 2, started: 0, passed: 0, failed: 0, flaky: 0, infra: 0, skipped: 2 },
+      'ни один тест не запускался (0 FAIL!), все 2 выбранных в skipped как не запущенные');
+    assert.deepStrictEqual(r.depsMissing.map((m) => m.name), ['jsdom']);
+    assert(r.error && r.error.includes('npm install'), 'в ошибке должна быть команда npm install: ' + r.error);
+    assert(!fs.existsSync(path.join(repo.dir, 'MARKER_jsdom_spawned.txt')), 'jsdom-тест реально НЕ исполнялся (маркера нет)');
+    assert(!fs.existsSync(path.join(repo.dir, 'MARKER_plain_spawned.txt')), 'даже остальные тесты не исполнялись — общий барьер до старта');
+    assert(!fs.existsSync(baseFilePath(repo.dir)), 'файл базы не создан/не сдвинут');
+    const saved = readResultJson(repo.dir);
+    assert.strictEqual(saved.environmentError, 'missing-deps');
+    assert.strictEqual(saved.exitCode, 1);
+    assert.strictEqual(acceptResultFromFile({ rootDir: repo.dir, filePath: '.test-results/result.json' }).ok, false,
+      '--accept-result этот файл не принимает (exitCode != 0)');
+
+    // 2) --doctor (без браузера, checkChromium:false) сообщает о нехватке jsdom и показывает git-статус без запуска тестов.
+    const docOut = [];
+    const doc1 = await runDoctor({ rootDir: repo.dir, checkChromium: false, log: (m) => docOut.push(String(m)) });
+    assert.strictEqual(doc1.ok, false);
+    assert.strictEqual(doc1.exitCode, 1);
+    assert(doc1.missingPackages.includes('jsdom'));
+    assert(doc1.git && doc1.git.uncommitted === false, 'папка .test-results в .gitignore — result.json не делает дерево грязным');
+    assert(!docOut.join('\n').includes('MARKER'), 'по выводу doctor ничего лишнего не маркирует');
+    assert(docOut.some((l) => l.includes('npm install')), 'doctor советует npm install');
+    assert(!fs.existsSync(path.join(repo.dir, 'MARKER_jsdom_spawned.txt')));
+
+    // 3) Кладём в node_modules стаб пакета jsdom (тест его при этом ещё не запускаем) — зависимость считается найденной.
+    const nm = path.join(repo.dir, 'node_modules', 'jsdom');
+    fs.mkdirSync(nm, { recursive: true });
+    fs.writeFileSync(path.join(nm, 'package.json'), JSON.stringify({ name: 'jsdom', version: '0.0.0', main: 'index.js' }));
+    fs.writeFileSync(path.join(nm, 'index.js'), 'module.exports = { JSDOM: class FakeJSDOM {} };\n');
+    const doc2 = await runDoctor({ rootDir: repo.dir, checkChromium: false, log: () => {} });
+    assert.strictEqual(doc2.missingPackages.includes('jsdom'), false, 'после установки пакета jsdom в node_modules он больше не считается недостающим');
+    assert.strictEqual(doc2.ok, true, 'для корпуса из одного jsdom-пакета с checkChromium:false doctor даёт ok: true');
+
+    // 4) Запуск с явным отключением барьера (opts.checkDependencies:false — внутренний seam) выполняет plain и jsdom тесты,
+    //    а браузер тут не нужен (ни один файл не содержит .launch()).
+    const r2 = await runSuite({ rootDir: repo.dir, mode: 'full', jobs: 2, silent: true, preflightFn: async () => ({ ok: true, reason: 'не нужен' }) });
+    assert.strictEqual(r2.exitCode, 0, 'с пакетом jsdom в node_modules все 2 теста проходят: ' + JSON.stringify(r2.failed));
+    assert(r2.counts.passed === 2 && r2.counts.started === 2);
   });
 
   await cleanupRepos();

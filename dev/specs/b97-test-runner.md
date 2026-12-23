@@ -37,6 +37,7 @@
 | `--accept-uncovered` | Явная команда «принять перечисленные в этом прогоне непокрытые правки `UNCOVERED`». **Поправка 1 владельца:** агент выполняет эту команду **ТОЛЬКО после явного согласия пользователя**. При согласии `UNCOVERED` переходит в `acceptedUncovered` (не мешает `clean`/`exit 0`), и чистый `affected` с этим флагом закрывает их и двигает базу по общим правилам. |
 | `--accept-result <путь к result.json>` | Служебная команда: **не поднимает сервер и не запускает тесты**, проверяет присланный владельцем JSON и записывает базу (см. §5.2). При отказе возвращает **`exit 1`** и оставляет базу на месте; при успехе — `exit 0` и печатает принятый коммит. |
 | `--root <путь>` | Корень репозитория (для изолированных самотестов раннера во временных каталогах; по умолчанию корень проекта). |
+| `--doctor` | Служебная команда диагностики окружения (см. §6.5): **не запускает ни одного тестового файла**, не пишет `result.json` и не двигает базу; проверяет `node_modules`/`jsdom` для корпуса, печатает `git status --short` при `uncommitted: true`, путь к Chromium и один пробный запуск `preflightChromium`. Выход `0` при готовом окружении, иначе `exit 1`. Работает и через `bash dev/run-tests.sh --doctor`, `npm run test:doctor` (`node dev/run-tests.js --doctor`). |
 | `--help` / `-h` | Печатает краткую русскую справку (`helpText`) и выходит с кодом `0`, ничего не запуская. |
 
 ---
@@ -253,6 +254,27 @@
 
 ---
 
+### 6.5. Барьер установленного `jsdom` до сервера/тестов и диагностика `--doctor` (дополнение после проверки на Mac владельца)
+
+Первый прогон владельца на Mac показал реальный сценарий: запуск `full` из папки без установленного `node_modules` дал за 35 с `170` падений `Cannot find module 'jsdom'` (плюс `1` — `midi-file`) с последовательными холостыми повторами каждого и `167` `INFRA` (`puppeteer` тоже не установлен), хотя Chromium на машине вообще ни разу не запускался. Поэтому контур дополнен двумя проверками (приложение при этом по-прежнему не меняется):
+
+1. **Барьер `missing-deps` в `runSuite` (до фазы B — до HTTP-сервера и spawn любого теста):**
+   - После проверки существования выбранных файлов (`missingSelected`/`onlyMissing`) движок вызывает `checkTestDependencies(rootDir, runFiles)` (по умолчанию проверяет пакет **`jsdom`** — он найден регуляркой прямого `require('jsdom')` именно в тех выбранных файлах, которые его импортируют; необязательный параметр `opts.names` задаёт список проверяемых пакетов, используется в самотесте `contract`).
+   - `checkTestDependencies` чисто файловая: берёт путь якоря `createRequire(path.join(rootDir, 'dev', 'tests', '__runner_deps_probe__.js'))` (поиск `node_modules` вверх от папки тестов, включая корень `<rootDir>`) и вызывает **`req.resolve(name)`** (только разрешение пути — код самого пакета **не исполняется**). Никаких `child_process` и сети нет.
+   - **Почему браузерные пакеты (`puppeteer` и т.п.) в этот барьер НЕ включены:** для них в B-97 уже принят и протестирован другой контракт — `preflightChromium` при отсутствии `puppeteer`/браузера помечает браузерные тесты **`INFRA`**, а небраузерные тесты продолжают выполняться (см. §7.4–7.5). Пакет `midi-file` (требуется явно лишь 1 небраузерному тесту из корпуса, в остальных — подключаемым веткам) полное выполнение тоже не блокирует. Жёсткий барьер нужен только для массового `jsdom` (170 тестов корпуса + 5 jsdom-тестов `quick`), без которого весь `jsdom` набор обречён мгновенно упасть.
+   - Если выбранные файлы содержат `require('jsdom')`, а `jsdom` в `node_modules` не найден (`opts.checkDependencies !== false` — флаг существует только как внутренняя возможность движка и самотестов):
+     - сервер **не поднимается**, ни один тестовый процесс **не создаётся**;
+     - `.test-results/result.json` перезаписывается один раз с полями `environmentError: 'missing-deps'`, `depsMissing: [{ name, files, filesList }]`, `error` (с явной подсказкой `npm install` и путём папки проекта), `ok: false`, `clean: false`, `exitCode: 1`, `interrupted: false`, `baseMoved: false` и счётчиками `counts: { selected: runFiles.length, started: 0, passed: 0, failed: 0, flaky: 0, infra: 0, skipped: runFiles.length }` (инвариант суммы §8.2 соблюдён; `failed` = `[]`, т.к. ни один тест не упал — они просто не запускались);
+     - на экран печатается блок «ОШИБКА ОКРУЖЕНИЯ — тесты НЕ запускались», точный `rootDir` и две команды (`cd "<rootDir>"` и `npm install`), плюс подсказка про `bash dev/run-tests.sh --doctor`;
+     - база не двигается, функция возвращает объект этого результата (`exitCode: 1`).
+2. **Команда `--doctor` (`runDoctor`):**
+   - Обрабатывается в `main` раньше `runSuite` (поэтому срабатывает и через `bash dev/run-tests.sh --doctor`, и через `npm run test:doctor`, и через `bash dev/test.sh --doctor` — вставленное обёрткой слово режима на неё не влияет).
+   - Не создаёт `result.json`, не трогает файл базы, не поднимает HTTP-сервер тестов, не исполняет ни одного тестового файла и не запускает `npm`. Читает файлы (`package.json`, `STRUCHORD.html` и т.д.), проверяет `node_modules` через `fs.existsSync` и `.resolve` пакетов `package.json` (код пакетов не исполняется!), вызывает `checkTestDependencies` по корпусу `dev/tests/*.js`, печатает git-ветку/HEAD/`uncommitted` и строки `git status --short` (до 20 шт., чтобы владелец сразу видел причину `uncommitted: true`, например `.DS_Store`), находит путь к браузеру `findChromiumExecutable` и делает **один** пробный запуск `preflightChromium` (таймаут пробного запуска `25 с`). Параметр `runDoctor({ checkChromium: false })` отключает браузерную часть (используется в самотестах без Chromium).
+   - Возвращает объект `{ ok, exitCode, rootDir, nodeModulesExists, depsCheck, missingPackages, packageStatus, git, dirtyLinesCount, chromium }`. `exitCode: 0` и `ok: true` — только когда `depsCheck.ok === true` и (при `checkChromium`) пробный запуск браузера `ok === true`; иначе `exitCode: 1` и печатаются команды `npm install` в этой папке.
+   - В `.gitignore` добавлена запись `.DS_Store` (метаданные Finder macOS не считаются «грязными» файлами проекта; они не являются кодом и не влияют на тесты).
+
+---
+
 ## 7. Браузерные тесты: определение, семафор, preflight, `INFRA`, ретраи
 
 ### 7.1. Какие тесты считаются браузерными
@@ -369,6 +391,7 @@ infra.length === counts.infra
 - Каталог `.test-results/` находится в `.gitignore` (запись `/.test-results/` в `.gitignore`).
 - Каждый обычный запуск тестов раннером (`quick`, `affected`, `full`, включая запуск с `--only` или `--only`-ошибку «файл не найден») **один раз перезаписывает** `.test-results/result.json` — на диске всегда лежит результат **только последнего прогона**, старые JSON-файлы не плодятся.
 - Команда `--accept-result <файл>` — служебная операция с базой и не прогоняет тесты: она пишет (или не трогает при отказе) только файл базы внутри `.git` и не создаёт тестового `result.json`.
+- Команда `--doctor` тоже служебная (не прогон тестов): `result.json` и файл базы не трогаются вовсе. Ранний выход по барьеру `missing-deps` (§6.5) — это попытка прогона, поэтому его `result.json` с `environmentError: 'missing-deps'` записывается (перезаписывая прежний).
 
 ### 8.4. Точная структура `.test-results/result.json`
 
@@ -462,13 +485,14 @@ infra.length === counts.infra
    - `extractCssSelectorTerms` не пускает hex-цвета в термины;
    - `planAffectedFromDiff`: пустой diff → только `quick` с флагами `diffEmpty`/`quickOnlyByEmptyDiff`; правка функции вытягивает тесты по целому имени и не вытягивает подстроку/чужую функцию; CSS-правка ищет по селектору; правка без тестов даёт `UNCOVERED` с терминами; термин с `30` совпадениями попадает в `broadTerms`, но все 30 тестов остаются в выборке; изменённые `dev/tests/*.js` идут целиком, новый `untracked` тест тоже попадает, удалённый не попадает, `README.md`/`ROADMAP.md`/`dev/specs/*.md`/`.gitignore` дают `nonCodeChanges` без `UNCOVERED`; правки `run-tests.js`/`run-tests.sh`/`test.sh`/`package.json` выбирают `test-runner-*.js` (а не сторонний тест с упоминанием `run-tests.sh` в комментарии); отдельные `.js` разбираются по функциям;
    - защита от записи в `dev/bench/results` (все 30 исходных объявлений `OUT`/`OUT_DIR` содержат `process.env.STRUCHORD_BENCH_OUT ||` с прежним фолбэком, и никакой файл `dev/tests/*.js` не использует литерал пути к ней без учёта этой переменной).
-2. **`dev/tests/test-runner-contract.js`** (7 проверок, чистая логика контракта):
-   - разбор всех CLI-флагов и ошибки некорректных значений (`--jobs 0`, два режима сразу, неизвестный флаг);
+2. **`dev/tests/test-runner-contract.js`** (8 проверок, чистая логика контракта и файловая проверка `node_modules` во временной папке):
+   - разбор всех CLI-флагов (включая `--doctor`) и ошибки некорректных значений (`--jobs 0`, два режима сразу, неизвестный флаг);
    - `classifyChildOutcome` и `isChromiumLaunchError`: таймаут — всегда `FAIL` (даже с маркерами браузера в тексте); AssertionError и `Cannot read properties of null` (ненайденный элемент) — `FAIL`; маркеры запуска браузера (`Could not find Chrome`, `Failed to launch…`, `Executable doesn't exist`, `spawn chromium ENOENT`, shared libraries) для браузерного — `INFRA`; обычный файловый `ENOENT` — `FAIL`;
    - `computeOutcome` и инвариант суммы категорий `passed + failed + flaky + infra + skipped === selected`, маппинг кодов `0`/`1`/`2` и перевод `UNCOVERED` → `acceptedUncovered` при `acceptUncovered`;
    - `validateResultShapeForBase` строго по `mode: 'full'`, `uncommitted: false`, `exitCode: 0` и пустым спискам/счётчикам;
    - корпус `listTestCorpus` = ровно все плоские `dev/tests/*.js` (без `helpers/` и без корневого `fingering-validation-test.js`, все 11 `QUICK_FILES` входят в него); классификация `computeTestKinds` (`b39-auto-controls-0762.js` — браузерная, все `test-runner-*.js` и `QUICK_FILES` — не браузерные).
-3. **`dev/tests/test-runner-integration.js`** (10 сценариев на **изолированных временных git-репозиториях в `os.tmpdir()`**, которые полностью удаляются в `finally` в конце; настоящие тесты проекта здесь не запускаются, Chromium не запускается):
+   - `checkTestDependencies` на временной папке с тестами `require('jsdom')`, `require('midi-file')` и `require('assert')`: без `node_modules` находит именно недостающие пакеты (чистый Node без пакетов — не числится), после подкладки пакета `jsdom` с `index.js`, который делает `throw`, через `.resolve` видит пакет установленным и **не исполняет** бросающий `index.js` (проверка не зависит от `package.json` проекта и очищает временную папку в `finally`).
+3. **`dev/tests/test-runner-integration.js`** (11 сценариев на **изолированных временных git-репозиториях в `os.tmpdir()`**, которые полностью удаляются в `finally` в конце; настоящие тесты проекта здесь не запускаются, Chromium не запускается):
    - сервер раннера реально поднят до детей (дети делают `http.get` на `STRUCHORD_URL` и проверяют ответ с диска `STRUCHORD.html`); логи `.test-results/logs/<тест>.log`; `quick` базу не двигает; таймаут убивает всю группу процессов включая «внука» (`grandchild` умирает, таймаут даёт `FAIL` с кодом `1`);
    - падение → одиночный повтор → `FLAKY` (`exit 2`, `clean: false`, `.retry.log`, `durations` всех тестов в секундах/мс записаны в числах, база не сдвинута);
    - лимит одновременных браузерных тестов `<= 3` при `jobs: 6` (проверяется атомарным замком-счётчиком на реальных параллельных процессах);
@@ -479,3 +503,4 @@ infra.length === counts.infra
    - первые строки `Режим: QUICK` и `Режим: FULL` и перезапись `result.json` (режим последнего прогона);
    - `STRUCHORD_BENCH_OUT`: тесты, пишущие отчёты по шаблону `STRUCHORD_BENCH_OUT || dev/bench/results`, реально создают свои файлы в `.test-results/bench/<имя-теста>/report-*.json`, существующий «отслеживаемый владельцем» файл в `dev/bench/results` остаётся байт в байт прежним, в этой папке не появляется новых файлов, а `git status --porcelain` после прогона **пуст**;
    - реальный сигнал `SIGINT` (как `Ctrl+C`) отдельному процессу раннера: раннер завершается быстро с кодом `!= 0`, его HTTP-сервер закрыт (соединение падает), файл базы остался на исходном коммите, `result.json` содержит `interrupted: true` и `exitCode !== 0`.
+   - барьер `missing-deps` и `--doctor` на мини-репозитории без `node_modules` (один файл требует `jsdom` и ставит маркер-файл при реальном старте, второй — только чистый Node): `runSuite` выходит с `exit 1`, `environmentError: 'missing-deps'`, `counts` = `{ selected: 2, started: 0, passed: 0, failed: 0, flaky: 0, infra: 0, skipped: 2 }`, оба маркера отсутствуют на диске (доказано, что дети вообще не стартовали!), файл базы не создан, `--accept-result` этот `result.json` отклоняет; `runDoctor({ checkChromium: false })` до установки сообщает `ok: false` и `jsdom` в `missingPackages`, после подкладки `node_modules/jsdom` — `ok: true` (при этом `.test-results` игнорируется Git, и `uncommitted` остаётся `false`); затем с пакетом на месте реальный прогон обоих файлов проходит с `2 passed` и `exit 0`.

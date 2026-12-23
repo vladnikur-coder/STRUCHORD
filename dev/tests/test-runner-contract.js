@@ -11,11 +11,12 @@
  */
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   parseCliArgs, classifyChildOutcome, isChromiumLaunchError, computeOutcome,
   validateResultShapeForBase, listTestCorpus, computeTestKinds, DEFAULT_TIMEOUT_MS,
-  QUICK_FILES, BRANCH_FOR_BASE_IMPORT,
+  QUICK_FILES, BRANCH_FOR_BASE_IMPORT, checkTestDependencies,
 } = require('../run-tests.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -67,6 +68,7 @@ t('Разбор аргументов: режимы quick/affected/full, --base, 
   expectThrow(() => parseCliArgs(['--timeout', '-3']));
   expectThrow(() => parseCliArgs(['--unknown-flag']));
   expectThrow(() => parseCliArgs(['--only']));
+  assert.strictEqual(parseCliArgs(['--doctor']).doctor, true, 'флаг --doctor должен разбираться');
 });
 
 t('INFRA строго про запуск Chromium; таймаут, AssertionError и ненайденный элемент — всегда FAIL', () => {
@@ -186,6 +188,45 @@ t('Маркеры запуска браузера: Executable doesn\'t exist / s
   assert(isChromiumLaunchError("Error: Executable doesn't exist at /cache/chrome-linux/chrome"), "puppeteer 'Executable doesn't exist' должно ловиться");
   assert(isChromiumLaunchError("Error: Failed to launch the browser process! spawn /usr/bin/chromium ENOENT"), 'spawn chromium ENOENT должен ловиться');
   assert(!isChromiumLaunchError("Error: ENOENT: no such file or directory, open 'uploads/song.struchord'"), 'обычная ошибка открытия файла в тесте не должна считаться сбоем браузера');
+});
+
+t('checkTestDependencies: находит недостающие пакеты тестов в node_modules через .resolve, не исполняя их код', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b97-contract-deps-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'dev', 'tests'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fixture', dependencies: { jsdom: '^20.0.0' } }));
+    fs.writeFileSync(path.join(dir, 'dev', 'tests', 'use-jsdom.js'), "const { JSDOM } = require('jsdom');\n");
+    fs.writeFileSync(path.join(dir, 'dev', 'tests', 'use-midi.js'), "const mf = require('midi-file');\n");
+    fs.writeFileSync(path.join(dir, 'dev', 'tests', 'pure-node.js'), "const assert = require('assert');\n");
+    const files = ['dev/tests/use-jsdom.js', 'dev/tests/use-midi.js', 'dev/tests/pure-node.js'];
+
+    // 1) node_modules нет совсем — jsdom и midi-file отмечены как недостающие, чистый node-файл не требует пакетов.
+    const d1 = checkTestDependencies(dir, files, { names: ['jsdom', 'midi-file'] });
+    assert.strictEqual(d1.ok, false);
+    assert.deepStrictEqual(d1.missing.map((m) => m.name), ['jsdom', 'midi-file']);
+    assert.deepStrictEqual(d1.missing.find((m) => m.name === 'jsdom').files, ['dev/tests/use-jsdom.js']);
+    assert.deepStrictEqual(d1.missing.find((m) => m.name === 'midi-file').files, ['dev/tests/use-midi.js']);
+
+    // 2) Подкладываем jsdom с бросающим index.js: resolve должен найти пакет по package.json и НЕ исполнить index.js!
+    const nmJsdom = path.join(dir, 'node_modules', 'jsdom');
+    fs.mkdirSync(nmJsdom, { recursive: true });
+    fs.writeFileSync(path.join(nmJsdom, 'package.json'), JSON.stringify({ name: 'jsdom', version: '0.0.0', main: 'index.js' }));
+    fs.writeFileSync(path.join(nmJsdom, 'index.js'), "throw new Error('PACKAGE CODE MUST NOT BE EXECUTED BY PREFLIGHT');\n");
+
+    const d2 = checkTestDependencies(dir, files, { names: ['jsdom', 'midi-file'] });
+    assert.strictEqual(d2.ok, false);
+    assert.deepStrictEqual(d2.missing.map((m) => m.name), ['midi-file'], 'после появления jsdom не хватает только midi-file');
+
+    // 3) Подкладываем и midi-file — теперь для выбранных файлов всё найдено.
+    const nmMidi = path.join(dir, 'node_modules', 'midi-file');
+    fs.mkdirSync(nmMidi, { recursive: true });
+    fs.writeFileSync(path.join(nmMidi, 'package.json'), JSON.stringify({ name: 'midi-file', version: '0.0.0', main: 'index.js' }));
+    fs.writeFileSync(path.join(nmMidi, 'index.js'), "module.exports = {};\n");
+    const d3 = checkTestDependencies(dir, files, { names: ['jsdom', 'midi-file'] });
+    assert.strictEqual(d3.ok, true, 'когда все нужные пакеты в node_modules есть — ok: true');
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  }
 });
 
 console.log(`\nИтого test-runner-contract: ${passed} ok, ${failed} FAIL`);

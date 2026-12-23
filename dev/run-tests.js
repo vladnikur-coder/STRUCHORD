@@ -1323,6 +1323,7 @@ function parseCliArgs(argv) {
     acceptResultPath: null,
     rootDir: null,
     help: false,
+    doctor: false,
   };
 
   const readVal = (i, flag) => {
@@ -1338,6 +1339,8 @@ function parseCliArgs(argv) {
       out.mode = a;
     } else if (a === '--help' || a === '-h') {
       out.help = true;
+    } else if (a === '--doctor') {
+      out.doctor = true;
     } else if (a === '--accept-uncovered') {
       out.acceptUncovered = true;
     } else if (a === '--base' || a.startsWith('--base=')) {
@@ -1393,8 +1396,10 @@ function helpText() {
     '  bash dev/run-tests.sh               полный full (все dev/tests/*.js, параллельно) — перед релизом у владельца',
     '  bash dev/run-tests.sh full          то же самое',
     '  node dev/run-tests.js [режим]       движок напрямую (без указания режима — affected)',
+    '  bash dev/run-tests.sh --doctor      диагностика окружения без запуска тестов (пакеты, git status, путь к браузеру и 1 пробный запуск Chromium)',
     '',
     'Флаги:',
+    '  --doctor                 проверить окружение (node_modules/jsdom/puppeteer, git status и запуск браузера) и выйти без запуска тестов',
     '  --base <ref>             diff affected считать от этого коммита/ref (при --base файл локальной базы не перезаписывается)',
     '  --only <файлы...>        запустить только указанные dev/tests/*.js (можно через запятую и повторять; базу и UNCOVERED не проверяет, базу не двигает)',
     '  --jobs <N>               число параллельных процессов тестов (браузерных всегда не больше 3)',
@@ -2347,6 +2352,178 @@ function findOnlyFiles(rootDir, allCorpus, onlyList) {
   return { resolved, missing };
 }
 
+/**
+ * Список внешних пакетов из package.json (dependencies + devDependencies) — по ним и проверяем
+ * наличие node_modules, чтобы случайные строки вида require('...') в тексте самих тестов
+ * или самотестах раннера не давали ложного «не установлен пакет».
+ */
+function declaredPackageNames(rootDir) {
+  const names = new Set();
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+    for (const grp of ['dependencies', 'devDependencies', 'peerDependencies']) {
+      const obj = pkg && pkg[grp];
+      if (obj && typeof obj === 'object') for (const k of Object.keys(obj)) names.add(k);
+    }
+  } catch (_) {}
+  for (const must of ['jsdom', 'puppeteer', 'puppeteer-core', 'pngjs', 'midi-file']) names.add(must);
+  return names;
+}
+
+function requireRegexForPackage(pkgName) {
+  const esc = pkgName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('\\brequire\\s*\\(\\s*[\'"]' + esc + '(?:/[^\'"]*)?[\'"]\\s*\\)');
+}
+
+/**
+ * Проверка наличия npm-пакетов (через .resolve — путь ищется в node_modules этой папки,
+ * код самих пакетов НЕ исполняется!), которые реально требуют через require(...) выбранные тесты.
+ * По умолчанию проверяет jsdom (обязательная DOM-библиотека 170 тестов корпуса и quick); какие ещё пакеты
+ * проверить — можно задать через opts.names. Браузерные пакеты (puppeteer и т.п.) здесь намеренно не проверяются:
+ * для них в B-97 предусмотрен штатный механизм preflightChromium → INFRA с выполнением остальных тестов.
+ * Чистая файловая проверка: без child_process, без сети и без запуска тестов и кода самих пакетов.
+ */
+function checkTestDependencies(rootDir, files, opts = {}) {
+  const { createRequire } = require('module');
+  const req = createRequire(path.join(rootDir, 'dev', 'tests', '__runner_deps_probe__.js'));
+  const candidates = new Set(opts.names ? opts.names : ['jsdom']);
+  const wanted = new Map(); // pkg -> Set of test rel paths
+  for (const rel of files || []) {
+    let src = '';
+    try { src = fs.readFileSync(path.isAbsolute(rel) ? rel : path.join(rootDir, rel), 'utf8'); } catch (_) { continue; }
+    for (const pkgName of candidates) {
+      if (!requireRegexForPackage(pkgName).test(src)) continue;
+      if (!wanted.has(pkgName)) wanted.set(pkgName, []);
+      wanted.get(pkgName).push(rel);
+    }
+  }
+  const available = [];
+  const missing = [];
+  for (const [name, fileList] of [...wanted.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    let resolved = null;
+    try { resolved = req.resolve(name); } catch (_) { resolved = null; }
+    if (resolved) available.push({ name, files: fileList, resolved });
+    else missing.push({ name, files: fileList });
+  }
+  return { ok: missing.length === 0, needed: wanted.size, available, missing };
+}
+
+/**
+ * --doctor: проверка окружения БЕЗ запуска тестов, без записи result.json и без изменения базы.
+ * Проверяет папку проекта, package.json, Node, пакеты node_modules для реального корпуса тестов,
+ * git-ветку/HEAD/uncommitted (и первые строки git status --short — чтобы было видно, что «мусорит»),
+ * путь к браузеру и (если checkChromium !== false) один пробный запуск Chromium через preflightChromium.
+ */
+async function runDoctor({ rootDir = ROOT_DEFAULT, checkChromium = true, log = console.log } = {}) {
+  const { createRequire } = require('module');
+  const outLog = (...args) => log(args.join(' '));
+  const root = path.resolve(rootDir);
+  outLog('=== B-97: диагностика окружения (--doctor, тестовые файлы не запускаются) ===');
+  const pkgJsonPath = path.join(root, 'package.json');
+  const htmlPath = path.join(root, 'STRUCHORD.html');
+  outLog(`Папка проекта (rootDir): ${root}`);
+  outLog(`Файлы папки: package.json — ${fs.existsSync(pkgJsonPath) ? 'есть' : 'НЕТ'}, STRUCHORD.html — ${fs.existsSync(htmlPath) ? 'есть' : 'НЕТ'}, package-lock.json — ${fs.existsSync(path.join(root, 'package-lock.json')) ? 'есть' : 'нет'}`);
+  const nmDir = path.join(root, 'node_modules');
+  outLog(`node_modules в этой папке: ${fs.existsSync(nmDir) ? 'есть' : 'ОТСУТСТВУЕТ'} (${nmDir})`);
+  outLog(`Node: ${process.version}, ОС: ${process.platform} (${process.arch})`);
+
+  outLog('\nПакеты из package.json (поиск node_modules, код пакетов не исполняется):');
+  const req = createRequire(path.join(root, 'dev', 'tests', '__doctor_probe__.js'));
+  const pkgNames = [...declaredPackageNames(root)].sort();
+  const packageStatus = {};
+  for (const name of pkgNames) {
+    let found = null;
+    try { found = req.resolve(name); } catch (_) {}
+    packageStatus[name] = found;
+    outLog(`  ${found ? 'ok' : 'НЕТ '}   ${name}${found ? '' : ' — не найден в node_modules'}`);
+  }
+
+  let corpus = [];
+  try { corpus = listTestCorpus(root); } catch (_) { corpus = []; }
+  const deps = checkTestDependencies(root, corpus);
+  outLog(`\nПакет jsdom для jsdom-тестов корпуса (dev/tests/*.js — всего ${corpus.length} шт., файлов с require('jsdom'): ${deps.needed}):`);
+  outLog(`  jsdom в node_modules этой папки: ${deps.ok ? 'найден (OK)' : 'НЕ НАЙДЕН'}; браузерные пакеты и запуск браузера проверяются блоком ниже.`);
+  for (const m of deps.missing) {
+    outLog(`  НЕ ХВАТАЕТ: ${m.name} — требуется в ${m.files.length} тестовых файлах (например: ${m.files.slice(0, 4).join(', ')})`);
+  }
+
+  let gitInfo = null;
+  let dirtyLines = [];
+  outLog('\nGit:');
+  try {
+    gitInfo = getHeadAndDirty(root);
+    outLog(`  ветка: ${gitInfo.branch || '(нет ветки)'}, HEAD: ${gitInfo.commit || '(нет коммита)'}, uncommitted: ${gitInfo.uncommitted}`);
+    const st = runGit(root, ['status', '--short', '--untracked-files=normal'], { allowFail: true }) || '';
+    dirtyLines = st.split('\n').filter((l) => l.trim());
+    if (dirtyLines.length) {
+      outLog('  Файлы, из-за которых git считает дерево грязным (uncommitted: true — при таком флаге база на HEAD не двигается и --accept-result не принимает):');
+      for (const l of dirtyLines.slice(0, 20)) outLog(`    ${l}`);
+      if (dirtyLines.length > 20) outLog(`    ... и ещё ${dirtyLines.length - 20} строк (полный список: git status --short)`);
+    } else {
+      outLog('  Рабочее дерево чистое по git status (для движения базы нужен uncommitted: false).');
+    }
+  } catch (err) {
+    outLog(`  git не ответил: ${String((err && err.message) || err).split('\n')[0]}`);
+  }
+
+  let chromiumResult = { checked: false, ok: null };
+  if (checkChromium) {
+    outLog('\nБраузер Chromium / Chrome:');
+    const found = await findChromiumExecutable(root);
+    if (found.path) {
+      outLog(`  Найден исполняемый файл: ${found.path} (источник: ${found.source})`);
+    } else {
+      outLog(`  Путь к браузеру не найден (${found.source}).`);
+      for (const n of found.notes || []) outLog(`    заметка: ${n}`);
+    }
+    const pf = await preflightChromium({
+      rootDir: root,
+      chromiumPath: found.path || null,
+      timeoutMs: 25000,
+      log: (m) => outLog(`  [preflight] ${m}`),
+    });
+    chromiumResult = { checked: true, ok: pf.ok, path: pf.path || null, reason: pf.reason };
+    if (pf.ok) {
+      outLog(`  ok — пробный запуск Chromium прошёл (${pf.path}).`);
+    } else {
+      outLog(`  ПРОБЛЕМА — Chromium не стартовал: ${pf.reason}`);
+      outLog('  На macOS, если установлен Google Chrome, можно явно указать путь к нему:');
+      outLog('  PUPPETEER_EXECUTABLE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" bash dev/run-tests.sh');
+    }
+  } else {
+    outLog('\nБраузер в этом режиме диагностики не проверялся (checkChromium: false).');
+  }
+
+  const ok = deps.ok && (!checkChromium || chromiumResult.ok === true);
+  outLog('\nИтог диагностики:');
+  outLog(`  node_modules/тестовые пакеты: ${deps.ok ? 'OK' : 'НУЖНО УСТАНОВИТЬ'}`);
+  if (checkChromium) outLog(`  браузер запускается: ${chromiumResult.ok ? 'ДА' : 'НЕТ'}`);
+  if (!ok) {
+    if (!deps.ok) {
+      outLog('\nЧтобы поставить пакеты в ЭТУ папку проекта (папка node_modules не хранится в Git!):');
+      outLog(`  cd "${root}"`);
+      outLog('  npm install');
+      outLog('(либо npm ci — по package-lock.json; для пакета puppeteer нужна загрузка его Chrome при установке, или укажите системный Google Chrome через PUPPETEER_EXECUTABLE_PATH).');
+    }
+    outLog('После установки можно сначала проверить только quick (11 файлов, без браузера, ~15–30 с): bash dev/run-tests.sh quick');
+  } else {
+    outLog('  Окружение готово: пакеты на месте и браузер стартует. Теперь можно запускать quick / affected / full.');
+  }
+
+  return {
+    ok,
+    exitCode: ok ? 0 : 1,
+    rootDir: root,
+    nodeModulesExists: fs.existsSync(nmDir),
+    depsCheck: deps,
+    missingPackages: deps.missing.map((m) => m.name),
+    packageStatus,
+    git: gitInfo,
+    dirtyLinesCount: dirtyLines.length,
+    chromium: chromiumResult,
+  };
+}
+
 async function runSuite(opts = {}) {
   const rootDir = path.resolve(opts.rootDir || ROOT_DEFAULT);
   const mode = opts.mode || 'affected'; // quick | affected | full
@@ -2465,6 +2642,45 @@ async function runSuite(opts = {}) {
     log(`Код выхода: 1. База НЕ обновлена.`);
     log(`Файл итога (прислать агенту): ${outPath}`);
     return { ...errResult, resultPath: outPath };
+  }
+
+  // Барьер зависимостей до старта HTTP-сервера и тестов: если выбранные тесты импортируют пакеты
+  // из package.json (jsdom, midi-file и т.п.), а в node_modules этой папки их нет, запускать их бессмысленно —
+  // иначе получаем сотни мгновенных FAIL «Cannot find module» с холостыми повторами вместо одной ясной подсказки.
+  if (opts.checkDependencies !== false) {
+    const depsPre = checkTestDependencies(rootDir, runFiles);
+    if (!depsPre.ok) {
+      const missDesc = depsPre.missing.map((m) => `${m.name} (требуется в ${m.files.length} из ${runFiles.length} выбранных файлов)`).join(', ');
+      log(`\nОШИБКА ОКРУЖЕНИЯ — тесты НЕ запускались (0 из ${runFiles.length}).`);
+      log(`Не найдены установленные npm-пакеты, которые импортируют выбранные тесты: ${missDesc}.`);
+      log(`Папка проекта: ${rootDir}`);
+      log(`Папка node_modules не хранится в Git: при клонировании репозитория или в новой вложенной папке (например STRUCHORD/STRUCHORD) пакеты нужно один раз установить через npm.`);
+      log(`Что сделать:`);
+      log(`  cd "${rootDir}"`);
+      log(`  npm install`);
+      log(`Диагностика окружения без запуска тестов: bash dev/run-tests.sh --doctor`);
+      log(`После установки пакетов сначала можно проверить только quick (11 файлов, без браузера): bash dev/run-tests.sh quick`);
+      fs.mkdirSync(path.join(rootDir, '.test-results'), { recursive: true });
+      const errResult = {
+        mode, commit: headInfo.commit, head: headInfo.commit, base: baseInfo ? baseInfo.commit : null,
+        uncommitted: headInfo.uncommitted, clean: false, ok: false, exitCode: 1, interrupted: false,
+        environmentError: 'missing-deps',
+        depsMissing: depsPre.missing.map((m) => ({ name: m.name, files: m.files.length, filesList: m.files })),
+        error: `Не установлены npm-пакеты в папке ${rootDir} (node_modules): ${depsPre.missing.map((m) => m.name).join(', ')} — выполните там npm install и повторите`,
+        counts: { selected: runFiles.length, started: 0, passed: 0, failed: 0, flaky: 0, infra: 0, skipped: runFiles.length },
+        failed: [], flaky: [], infra: [], durations: {},
+        baseMoved: false,
+        baseNotMovedReason: 'База: НЕ обновлена (тесты не запускались — не установлены npm-зависимости в node_modules)',
+        browserNotRun: 0, browserNotRunReason: null, browserNotRunReasons: [],
+        uncovered: [], acceptedUncovered: [], slowest: [],
+      };
+      const outPath = path.join(rootDir, '.test-results', 'result.json');
+      fs.writeFileSync(outPath, JSON.stringify(errResult, null, 2) + '\n');
+      log(errResult.baseNotMovedReason);
+      log('Код выхода: 1 (при отсутствии пакетов это ошибка окружения, а не 175 багов приложения).');
+      log(`Файл итога: ${outPath}`);
+      return { ...errResult, resultPath: outPath };
+    }
   }
 
   // --- ФАЗА B: HTTP-сервер и тесты (внутри — НИКАКИХ синхронных вызовов git или child_process!) ---
@@ -2860,6 +3076,12 @@ async function main(argv = process.argv.slice(2)) {
 
   const rootDir = path.resolve(parsed.rootDir || ROOT_DEFAULT);
 
+  // Диагностика окружения без запуска тестов, без сервера и без движения базы.
+  if (parsed.doctor) {
+    const res = await runDoctor({ rootDir, checkChromium: true });
+    return res.exitCode;
+  }
+
   // Команда принятия базы из присланного владельцем result.json (без прогона тестов).
   if (parsed.acceptResultPath) {
     // Первая строка всё равно информирует о действии, тесты здесь не идут — это служебная команда базы.
@@ -2932,6 +3154,8 @@ module.exports = {
   computeChangedSnapshot,
   getHeadAndDirty,
   startStaticServer,
+  checkTestDependencies,
+  runDoctor,
   findChromiumExecutable,
   preflightChromium,
   runSuite,
