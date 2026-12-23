@@ -58,7 +58,7 @@ function makeSong(artist, title, date, key, sectionCount) {
   const libraryPath = path.resolve(__dirname, '..', '..', 'STRUCHORD.html');
   const browser = await puppeteer.launch({
     args: [...chromium.args, '--no-sandbox'],
-    executablePath: await chromium.executablePath(),
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(),
     headless: 'shell',
     defaultViewport: { width: 1440, height: 1000 },
     env: {

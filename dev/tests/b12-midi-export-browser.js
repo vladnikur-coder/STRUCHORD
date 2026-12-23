@@ -9,7 +9,7 @@ const output = process.env.B12_E4_RESULTS ? path.resolve(process.env.B12_E4_RESU
 const checks = [], errors = [];
 function check(name, ok, detail) { checks.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); assert.ok(ok, detail || name); }
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: [...chromium.args, '--no-sandbox'], headless: 'shell',
+  const browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(), args: [...chromium.args, '--no-sandbox'], headless: 'shell',
     env: { ...process.env, LD_LIBRARY_PATH: ['/tmp/al2023/lib', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') } });
   try {
     const page = await browser.newPage(); page.on('pageerror', e => errors.push(e.message));

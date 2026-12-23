@@ -7,7 +7,7 @@ const checks=[],errors=[];const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function check(name,ok,detail){checks.push({name,ok:!!ok,detail});console.log((ok?'ok   ':'FAIL ')+name+(ok?'':' '+JSON.stringify(detail)));assert.ok(ok,name)}
 (async()=>{
  if(output)fs.mkdirSync(output,{recursive:true});
- const browser=await puppeteer.launch({executablePath:await chromium.executablePath(),args:chromium.args,headless:'shell',env:{...process.env,LD_LIBRARY_PATH:'/tmp/al2023/lib'}});
+ const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||await chromium.executablePath(),args:chromium.args,headless:'shell',env:{...process.env,LD_LIBRARY_PATH:'/tmp/al2023/lib'}});
  try{
   for(const [width,height,mobile] of [[1280,900,false],[390,844,true],[1024,768,true]]){
    const page=await browser.newPage();page.on('pageerror',e=>errors.push(e.message));

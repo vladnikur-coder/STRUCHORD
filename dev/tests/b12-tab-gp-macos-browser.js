@@ -19,7 +19,7 @@ function check(name, actual, expected = true) {
 (async () => {
   if (output) fs.mkdirSync(output, { recursive: true });
   const browser = await puppeteer.launch({
-    executablePath: await chromium.executablePath(),
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(),
     args: chromium.args,
     env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
   });

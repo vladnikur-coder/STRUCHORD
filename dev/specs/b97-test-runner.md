@@ -239,7 +239,7 @@
 - `BASE_URL` — `http://127.0.0.1:<свободный порт>` (origin без пути — для тестов, пишущих `BASE_URL + '/STRUCHORD.html'`);
 - `STRUCHORD_HTML` — абсолютный путь к `<rootDir>/STRUCHORD.html` (для тестов, читающих `STRUCHORD.html` прямо с диска через `fs.readFileSync(process.env.STRUCHORD_HTML)`);
 - `STRUCHORD_BENCH_OUT` — **своя индивидуальная папка для каждого теста**: `<rootDir>/.test-results/bench/<имя файла теста без пути dev/tests/ и без .js>` (например `.test-results/bench/b12-tab-bar-drag-0905-browser`). Раннер заранее создаёт эту папку (`fs.mkdirSync(..., { recursive: true })`).
-- При найденном пути к Chromium дополнительно прокидываются `PUPPETEER_EXECUTABLE_PATH`, `CHROMIUM_BIN`, `CHROMIUM_PATH`, `CHROME_PATH` на один и тот же найденный исполняемый файл.
+- При найденном пути к Chromium дополнительно прокидываются `PUPPETEER_EXECUTABLE_PATH`, `CHROMIUM_BIN`, `CHROMIUM_PATH`, `CHROME_PATH` на один и тот же найденный исполняемый файл. При этом во всех браузерных тестах корпуса значение `executablePath` учитывает этот путь раннера: в 15 тестах с `@sparticuz/chromium`, которые раньше брали только `sparticuz/chromium.executablePath()` (а пакет распаковывает Linux ELF для AWS Lambda), добавлен первый выбор `process.env.PUPPETEER_EXECUTABLE_PATH` (как уже сделано в 10 других тестах со sparticuz). Утверждения тестов при этом не менялись.
 - **`LD_LIBRARY_PATH` раннер НЕ перезаписывает, НЕ сбрасывает и НЕ дописывает к нему своих путей** — переменная просто наследуется от вызывающего процесса раннером и передаётся детям ровно такой, какая была у оболочки при запуске. Пути вроде `/tmp/chromium` или `/tmp/al2023/lib` **в коде раннера не зашиты**.
 
 ### 6.4. Перенаправление артефактов (`dev/bench/results` не трогается!)

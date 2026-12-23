@@ -33,7 +33,7 @@ function check(name, actual, expected) {
 
 (async () => {
   chromium.setGraphicsMode = false;
-  const executablePath = await chromium.executablePath();
+  const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath();
   const browser = await puppeteer.launch({
     executablePath,
     headless: chromium.headless,

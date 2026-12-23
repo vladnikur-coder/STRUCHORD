@@ -11,7 +11,7 @@ function check(name, ok, details) {
 const note = (start, dur, fret = 3, string = 0, flags = {}) => ({ start, dur, string, fret, ...flags });
 (async () => {
   if (output) fs.mkdirSync(output, { recursive: true });
-  const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: chromium.args,
+  const browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(), args: chromium.args,
     env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' } });
   try {
     for (const [width, height, touch] of [[1280, 900, false], [390, 844, true], [1024, 768, true]]) {

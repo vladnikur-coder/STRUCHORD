@@ -12,7 +12,7 @@ const check = (name, ok, detail) => { checks.push({ name, ok: !!ok, detail }); c
 const notes = page => page.evaluate(() => JSON.parse(JSON.stringify(tabInsertEditorState.draft.notes)));
 (async () => {
   if (output) fs.mkdirSync(output, { recursive: true });
-  const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: chromium.args, headless: 'shell',
+  const browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(), args: chromium.args, headless: 'shell',
     env: { ...process.env, LD_LIBRARY_PATH: ['/tmp/al2023/lib', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') } });
   try {
     const page = await browser.newPage();

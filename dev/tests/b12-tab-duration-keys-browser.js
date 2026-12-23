@@ -13,7 +13,7 @@ function check(name, ok, detail) {
   assert.ok(ok, name);
 }
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: chromium.args,
+  const browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(), args: chromium.args,
     env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' } });
   try {
     const page = await browser.newPage();

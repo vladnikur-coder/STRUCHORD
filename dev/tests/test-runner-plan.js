@@ -331,5 +331,22 @@ t('STRUCHORD_BENCH_OUT: ни один файл в dev/tests/*.js не ссыла
   }
 });
 
+t('Путь к браузеру: тесты со @sparticuz/chromium не передают в executablePath Linux-бинарь в обход env раннера', () => {
+  const dir = path.join(ROOT, 'dev', 'tests');
+  const names = fs.readdirSync(dir).filter((n) => n.endsWith('.js'));
+  const directWithoutEnv = /\bexecutablePath\s*:\s*await\s+(?:sparticuz|chromium)\.executablePath\s*\(|\b(?:const|let|var)\s+executablePath\s*=\s*await\s+(?:sparticuz|chromium)\.executablePath\s*\(/;
+  const offenders = [];
+  for (const n of names) {
+    const src = fs.readFileSync(path.join(dir, n), 'utf8');
+    if (!src.includes('@sparticuz/chromium')) continue;
+    for (const line of src.split('\n')) {
+      const ls = line.trim();
+      if (ls.startsWith('//') || ls.startsWith('*')) continue;
+      if (directWithoutEnv.test(line)) offenders.push(n + ': ' + ls.slice(0, 120));
+    }
+  }
+  assert.deepStrictEqual(offenders, [], 'executablePath из @sparticuz/chromium без process.env.PUPPETEER_EXECUTABLE_PATH (на macOS это Linux ELF): ' + offenders.join('; '));
+});
+
 console.log(`\nИтого test-runner-plan: ${passed} ok, ${failed} FAIL`);
 if (failed) process.exit(1);

@@ -16,7 +16,7 @@ function ok(name, condition, detail = '') {
 (async () => {
   const browser = await puppeteer.launch({
     args: [...sparticuz.args, '--no-sandbox'],
-    executablePath: await sparticuz.executablePath(),
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await sparticuz.executablePath(),
     headless: 'shell',
     defaultViewport: { width: 1440, height: 1000 },
     env: {

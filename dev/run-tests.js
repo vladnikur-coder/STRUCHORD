@@ -2441,7 +2441,9 @@ async function runDoctor({ rootDir = ROOT_DEFAULT, checkChromium = true, log = c
   let corpus = [];
   try { corpus = listTestCorpus(root); } catch (_) { corpus = []; }
   const deps = checkTestDependencies(root, corpus);
-  outLog(`\nПакет jsdom для jsdom-тестов корпуса (dev/tests/*.js — всего ${corpus.length} шт., файлов с require('jsdom'): ${deps.needed}):`);
+  const jsdomEntry = deps.available.concat(deps.missing).find((m) => m.name === 'jsdom');
+  const jsdomFileCount = jsdomEntry ? jsdomEntry.files.length : 0;
+  outLog(`\nПакет jsdom для jsdom-тестов корпуса (dev/tests/*.js — всего ${corpus.length} шт., файлов с require('jsdom'): ${jsdomFileCount}; разных пакетов проверяется: ${deps.needed}):`);
   outLog(`  jsdom в node_modules этой папки: ${deps.ok ? 'найден (OK)' : 'НЕ НАЙДЕН'}; браузерные пакеты и запуск браузера проверяются блоком ниже.`);
   for (const m of deps.missing) {
     outLog(`  НЕ ХВАТАЕТ: ${m.name} — требуется в ${m.files.length} тестовых файлах (например: ${m.files.slice(0, 4).join(', ')})`);

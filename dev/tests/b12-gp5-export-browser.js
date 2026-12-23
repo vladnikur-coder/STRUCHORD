@@ -26,7 +26,7 @@ const ok = (name, cond, extra = '') => {
   const song = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'gp-export-roundtrip-song.json'), 'utf8'));
   const browser = await puppeteer.launch({
     args: [...sparticuz.args, '--no-sandbox'],
-    executablePath: await sparticuz.executablePath(),
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await sparticuz.executablePath(),
     headless: 'shell',
     defaultViewport: { width: 1440, height: 1000 },
     env: {
