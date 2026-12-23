@@ -17,7 +17,7 @@ const puppeteer = require('puppeteer');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 const HTML = path.join(__dirname, '..', '..', 'STRUCHORD.html');
-const OUT = path.join(__dirname, '..', 'bench', 'results', 'home-version-0.704');
+const OUT = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'home-version-0.704');
 fs.mkdirSync(OUT, { recursive: true });
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

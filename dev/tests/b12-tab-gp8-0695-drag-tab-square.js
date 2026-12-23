@@ -25,7 +25,7 @@ const path = require('path');
 const puppeteer = require('puppeteer');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const OUT_DIR = path.join(__dirname, '..', 'bench', 'results', 'tab-gp8-0.695');
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-gp8-0.695');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const results = [];

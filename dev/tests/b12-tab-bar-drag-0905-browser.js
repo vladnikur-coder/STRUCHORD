@@ -19,7 +19,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const OUT_DIR = path.join(ROOT, 'dev', 'bench', 'results', 'tab-editor-0.905');
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(ROOT, 'dev', 'bench', 'results')), 'tab-editor-0.905');
 const DOZHDI_PATH = path.join(ROOT, 'uploads', 'Звери - Дожди-Пистолеты.struchord.json');
 const BASE_URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 const CHROMIUM_BIN = process.env.CHROMIUM_BIN || '/tmp/chromium';

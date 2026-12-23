@@ -76,7 +76,7 @@ const puppeteer = require('puppeteer');
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 const TAG = process.env.SHOTS_TAG || 'after';
 const MODE = process.env.SHOTS_MODE || 'after';
-const OUT = path.join(__dirname, '..', 'bench', 'results', 'tab-timeline-0.883-' + TAG);
+const OUT = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-timeline-0.883-' + TAG);
 fs.mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = [

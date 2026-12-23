@@ -22,7 +22,7 @@ const puppeteer = require('puppeteer');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 const ROOT = path.join(__dirname, '..', '..');
-const OUT_DIR = path.join(__dirname, '..', 'bench', 'results', 'logo-0.698');
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'logo-0.698');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const results = [];

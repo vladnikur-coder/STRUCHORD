@@ -14,8 +14,8 @@ const path = require('path');
 const puppeteer = require('puppeteer-core');
 const chromium = require('@sparticuz/chromium').default || require('@sparticuz/chromium');
 
-const BASE_URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000';
-const OUT_DIR = path.resolve(__dirname, '../bench/results/tab-gp8-0.683');
+const BASE_URL = (process.env.STRUCHORD_URL || process.env.STRUCHORD_ORIGIN || 'http://127.0.0.1:8000').replace(/\/STRUCHORD\.html(?:[?#].*)?$/i, '').replace(/\/+$/, '');
+const OUT_DIR = path.resolve(process.env.STRUCHORD_BENCH_OUT || path.resolve(__dirname, '../bench/results'), 'tab-gp8-0.683');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

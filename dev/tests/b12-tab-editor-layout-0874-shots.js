@@ -30,7 +30,7 @@ const puppeteer = require('puppeteer');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 const TAG = process.env.SHOTS_TAG || 'after';
-const OUT_DIR = path.join(__dirname, '..', 'bench', 'results', 'tab-editor-layout-0.874-' + TAG);
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-editor-layout-0.874-' + TAG);
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const VIEWPORTS = [

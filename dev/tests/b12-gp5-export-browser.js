@@ -41,7 +41,7 @@ const ok = (name, cond, extra = '') => {
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push('console: ' + message.text());
   });
-  await page.goto(`http://127.0.0.1:8000/STRUCHORD.html?view=editor&acc=${Date.now()}`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html'}?view=editor&acc=${Date.now()}`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction('typeof addSection === "function"');
   await page.evaluate((value) => {
     localStorage.setItem('struchord_songs', JSON.stringify([value]));

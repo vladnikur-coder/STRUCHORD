@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer');
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8000';
+const BASE_URL = (process.env.STRUCHORD_URL || process.env.BASE_URL || 'http://127.0.0.1:8000').replace(/\/STRUCHORD\.html(?:[?#].*)?$/i, '').replace(/\/+$/, '');
 const CHROMIUM = process.env.CHROMIUM_BIN || process.env.CHROME_PATH || '/tmp/chromium';
 const OUT_DIR = process.env.B12_GP_0680_RESULTS || '';
 

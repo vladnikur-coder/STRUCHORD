@@ -6,9 +6,9 @@ const path = require('path');
 const assert = require('assert');
 const puppeteer = require('puppeteer-core');
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8000';
+const BASE_URL = (process.env.STRUCHORD_URL || process.env.BASE_URL || 'http://127.0.0.1:8000').replace(/\/STRUCHORD\.html(?:[?#].*)?$/i, '').replace(/\/+$/, '');
 const CHROME_PATH = process.env.CHROME_PATH || '/tmp/chromium';
-const OUT_DIR = path.resolve(__dirname, '../bench/results/tab-gp8-0.682');
+const OUT_DIR = path.resolve(process.env.STRUCHORD_BENCH_OUT || path.resolve(__dirname, '../bench/results'), 'tab-gp8-0.682');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 let passed = 0;

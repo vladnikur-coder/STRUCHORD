@@ -356,12 +356,14 @@ README.md               этот файл: справочник, инженер�
 CHANGELOG.md            журнал волн по версиям (0.01 → сейчас), открывается по необходимости
 uploads/                исходники песен, сохранённые пользователем (.struchord-*.json)
 dev/
-  run-tests.sh          прогон всех тестов одной командой
+  run-tests.js          движок тестового контура B-97 (quick / affected / full, сервер, логи, база в .git)
+  run-tests.sh          полный прогон `full` (без аргументов — перед релизом у владельца) или явный режим `quick`/`affected`/`full`
+  test.sh               короткий запуск `affected` для агента (то же, что `npm test`)
   gp78-zip-runtime.js   ZIP/ZIP64 + DEFLATE для импорта GP7/8 (.gp); встраивается в STRUCHORD.html
   gpx-bcfz-runtime.js   BCFZ/BCFS для импорта GP6 (.gpx); встраивается в STRUCHORD.html
   midi-runtime.js       разбор Standard MIDI File для импорта .mid/.midi; встраивается в STRUCHORD.html
   embed-*.js            скрипты, вшивающие dev-рантаймы в STRUCHORD.html как инертный <script>
-  tests/                181 тестовый файл (jsdom, чистые функции и живой Chromium)
+  tests/                386 тестовых файлов (чистые функции/модули Node, jsdom и живой Chromium)
   fixtures/             золотые слепки для тестов (rhythm-golden, wind-of-change, praskovya, b12-parts-demo)
   bench/                Chrome-стенды с живыми кадрами (puppeteer + Chrome)
   tools/                вспомогательные скрипты (Python, в приложение не входят)
@@ -378,17 +380,24 @@ package.json            зависимости для тестирования (
 
 ## Тесты и тестовые стенды
 
+Контур тестов B-97 (спека и все правила — [dev/specs/b97-test-runner.md](dev/specs/b97-test-runner.md)):
+
 ```bash
-bash dev/run-tests.sh
+npm test                  # короткий affected: постоянное quick-ядро + тесты изменённого по git diff (то же: bash dev/test.sh)
+npm run test:quick        # быстрый quick: 6 чистых Node-тестов ядра + 5 проверенных jsdom-тестов, без Chromium (бюджет ≤60 с)
+bash dev/run-tests.sh     # полный full: все плоские dev/tests/*.js (без слова режима = full; запускает владелец перед релизом у себя)
 ```
 
-В проекте действует автоматический тестовый набор: **181 тестовый файл** в `dev/tests/` (каждый содержит несколько проверок). Часть тестов запускает настоящий Chromium и ожидает текущую сборку `STRUCHORD.html` на порту 8000; инструкция для B-12.12 — в [отчёте 0.668](dev/bench/results/tab-insert-0.668/REPORT.md#повторить).
+В проекте **386 тестовых файлов** — все плоские файлы `dev/tests/*.js` (это и есть корпус `full`; вложенная папка `dev/tests/helpers/` и корневой `fingering-validation-test.js` в корпус не входят). Из них на момент сдачи B-97 **167 браузерных** (живой Chromium), **170 jsdom** и **49 чистых Node-тестов**. Раннер `dev/run-tests.js` сам поднимает локальный статический сервер на `127.0.0.1` (свободный порт + необязательный best-effort алиас старого порта `8000`), передаёт каждому дочернему тесту `STRUCHORD_URL`, `BASE_URL`, `STRUCHORD_HTML` и отдельную папку артефактов `STRUCHORD_BENCH_OUT` (`.test-results/bench/<тест>`) и ограничивает одновременно запускаемые браузерные тесты тремя (`<= 3`).
 
-- **Интеграционные UI-тесты:** поднимают приложение в jsdom и проверяют работу интерфейса как живой пользователь (редактор аппликатур, модель пальцев, распознавание аккордов, drag-and-drop секций, масштабирование UI, ресайз сетки, сохранение песен).
+- **Перед релизом владелец запускает `full` у себя** командой `bash dev/run-tests.sh` (или `npm run test:full`) и присылает агенту единственный перезаписываемый файл `.test-results/result.json`; принятие его в базу ветки делает команда `node dev/run-tests.js --accept-result <путь к result.json>` (строго `mode: 'full'`, `uncommitted: false`, коммит ветки `arena/88a0f764-struchord` и потомок текущей базы).
+- **База `affected`** хранится внутри `.git/struchord-test-base.json` (не засоряет рабочее дерево). Двигается только при `exit 0` (без `FAIL`, `INFRA`, `FLAKY` и непринятого `UNCOVERED`) и `uncommitted: false` на `full`/`affected` без `--only` и `--base`. Логи тестов и скриншоты пишутся в игнорируемую папку `.test-results/` и не трогают `dev/bench/results/`.
+- **Интеграционные UI-тесты (jsdom):** поднимают приложение в jsdom и проверяют работу интерфейса как живой пользователь (редактор аппликатур, модель пальцев, распознавание аккордов, drag-and-drop секций, масштабирование UI, ресайз сетки, сохранение песен).
 - **Юнит-тесты ядра (`unit-*.js`):**
   - `unit-core.js` — пересчёт длительностей между размерами такта, санитайзер импорта, вытеснение кэша;
   - `unit-scoring.js` — скоринг и ранжирование аппликатур, соответствие баса в слэш-аккордах;
   - `unit-tables.js` — аудит таблиц `OPEN_CHORDS` и `CAGED_SHAPES` по составу ступеней и нот.
+- Исторический инструктаж для стенда B-12.12 — в [отчёте 0.668](dev/bench/results/tab-insert-0.668/REPORT.md#повторить).
 
 ## Инструменты разработки
 

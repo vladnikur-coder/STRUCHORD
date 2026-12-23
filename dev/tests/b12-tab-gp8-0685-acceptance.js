@@ -22,7 +22,7 @@ const puppeteer = require('puppeteer-core');
 
 const BASE_URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 const CHROME_PATH = process.env.CHROME_PATH || '/tmp/chromium';
-const OUT_DIR = path.join(__dirname, '..', 'bench', 'results', 'tab-gp8-0.685');
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-gp8-0.685');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 let passed = 0;

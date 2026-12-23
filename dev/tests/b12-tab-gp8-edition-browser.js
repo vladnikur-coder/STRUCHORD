@@ -10,9 +10,9 @@ const puppeteer = require('puppeteer-core');
 const { readScore } = require('./helpers/export-oracle');
 const { parseMidi } = require('midi-file');
 
-const BASE_URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000';
+const BASE_URL = (process.env.STRUCHORD_URL || process.env.STRUCHORD_ORIGIN || 'http://127.0.0.1:8000').replace(/\/STRUCHORD\.html(?:[?#].*)?$/i, '').replace(/\/+$/, '');
 const CHROMIUM = process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium';
-const OUT_DIR = path.resolve(__dirname, '../bench/results/tab-gp8-0.681');
+const OUT_DIR = path.resolve(process.env.STRUCHORD_BENCH_OUT || path.resolve(__dirname, '../bench/results'), 'tab-gp8-0.681');
 
 let passed = 0;
 let failed = 0;

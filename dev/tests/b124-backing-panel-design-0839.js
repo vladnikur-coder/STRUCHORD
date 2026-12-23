@@ -18,7 +18,7 @@ const path = require('path');
 const puppeteer = require('puppeteer');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const OUT = path.join(ROOT, 'dev', 'bench', 'results', 'backing-panel-0.839',
+const OUT = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(ROOT, 'dev', 'bench', 'results')), 'backing-panel-0.839',
   process.env.BEFORE ? 'before' : 'after');
 fs.mkdirSync(OUT, { recursive: true });
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';

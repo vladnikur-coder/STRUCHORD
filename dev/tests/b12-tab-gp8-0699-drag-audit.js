@@ -16,7 +16,7 @@ const puppeteer = require('puppeteer');
 const sparticuz = require('@sparticuz/chromium').default;
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const OUT_DIR = path.join(__dirname, '..', 'bench', 'results', 'tab-drag-0.699');
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-drag-0.699');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const results = [];
