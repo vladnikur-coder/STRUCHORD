@@ -1,7 +1,8 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* B-39: единственный размер клавиатуры — свойство активной дорожки. */
 const assert=require('assert'),puppeteer=require('puppeteer');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width:390,height:844});
  await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));
  await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html',{waitUntil:'load'});

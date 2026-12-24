@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.780: настоящее голосоведение вместо «выбрать позицию поближе к центру».
 // Проверяем то, что слышно на слух, а не только то, что ноты из аккорда:
 //   * общие тоны соседних аккордов остаются на месте;
@@ -13,10 +14,7 @@ const assert = require('assert'), puppeteer = require('puppeteer');
 const mod12 = n => ((n % 12) + 12) % 12;
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium',
-    args: ['--no-sandbox']
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     page.on('pageerror', e => { throw Error(e.message); });

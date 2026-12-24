@@ -31,17 +31,8 @@ function check(name, ok, detail) {
 
 async function launchBrowser() {
   const puppeteer = require('puppeteer');
-  const options = { headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] };
-  // CHROMIUM_PATH — для ручного запуска, PUPPETEER_EXECUTABLE_PATH — тот же
-  // путь, что ставят остальные браузерные наборы и dev/run-tests.sh.
-  const explicit = process.env.CHROMIUM_PATH || process.env.PUPPETEER_EXECUTABLE_PATH;
-  if (explicit) options.executablePath = explicit;
-  else {
-    const chromium = require('@sparticuz/chromium');
-    options.executablePath = await chromium.executablePath();
-    options.args = [...chromium.args, ...options.args];
-  }
-  return puppeteer.launch(options);
+  const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH
+  return puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] }));
 }
 
 // 1 секунда моно 8 кГц — достаточно, чтобы проверить декодирование и старт.

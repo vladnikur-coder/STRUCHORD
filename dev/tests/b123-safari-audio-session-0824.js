@@ -5,6 +5,7 @@
 // Chromium does not implement navigator.audioSession, so the browser test
 // injects the small Safari surface and checks the actual app call sites.
 const puppeteer = require('puppeteer');
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 let pass = 0, fail = 0;
@@ -14,10 +15,7 @@ function check(name, ok, detail) {
 }
 
 (async () => {
-  const options = { headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] };
-  const executable = process.env.CHROMIUM_PATH || process.env.PUPPETEER_EXECUTABLE_PATH;
-  if (executable) options.executablePath = executable;
-  const browser = await puppeteer.launch(options);
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] }));
   try {
     const page = await browser.newPage();
     const errors = [];

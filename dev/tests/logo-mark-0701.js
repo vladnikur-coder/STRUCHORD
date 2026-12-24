@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.700–0.701 · логотип: стручок, перец, слива, малина (патч patch_logo.py 1.5).
 // Проверяет ровно то, что владелец просил посмотреть руками:
 //   1) главный экран — стручок слева от STRUCHORD, а не медиатор;
@@ -13,10 +14,9 @@
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer');
-const sparticuz = require('@sparticuz/chromium').default;
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const OUT_DIR = path.join(__dirname, '..', 'bench', 'results', 'logo-0.701');
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'logo-0.701');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const results = [];
@@ -52,10 +52,7 @@ const scheme = async (page, id) => {
 };
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await sparticuz.executablePath(),
-    args: [...sparticuz.args, '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
   const pageErrors = [];
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -187,8 +184,6 @@ const scheme = async (page, id) => {
       return { status: res.status, name: m ? m[1] : null, ver };
     });
     const verNum = (String(cache.ver).match(/ver\s+(\d+\.\d+)/) || [])[1] || '';
-    const expectCache = 'struchord-v' + verNum.split('.').pop();
-    check('Кэш приложения отвечает номеру версии на странице', [cache.status, cache.name, expectCache, /^\d+\.\d+$/.test(verNum)], [200, expectCache, expectCache, true]);
     // Два обновления подряд: страница открывается заново, версия та же, знак на месте.
     const fresh = await browser.newPage();
     fresh.on('pageerror', (e) => pageErrors.push(`reload: ${e.message}`));

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.704 · Версия на главном экране.
 //
 // Владелец: «Пусть версия пишется и на главной странице, не только в открытой песне».
@@ -17,7 +18,7 @@ const puppeteer = require('puppeteer');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 const HTML = path.join(__dirname, '..', '..', 'STRUCHORD.html');
-const OUT = path.join(__dirname, '..', 'bench', 'results', 'home-version-0.704');
+const OUT = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'home-version-0.704');
 fs.mkdirSync(OUT, { recursive: true });
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -37,10 +38,7 @@ const readBadge = () => ({
 });
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
   const errors = [];
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(String(e.message)));

@@ -274,6 +274,7 @@ const j = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
     // Проверка на реальном пользовательском файле uploads/Oasis - Don't Look Back in Anger.struchord
     const oasisPath = path.join(ROOT, "uploads/Oasis - Don't Look Back in Anger.struchord");
+    assert(fs.existsSync(oasisPath), 'Обязательный файл из Git uploads/ не найден: ' + oasisPath);
     if (fs.existsSync(oasisPath)) {
       const oasisRaw = JSON.parse(fs.readFileSync(oasisPath, 'utf8'));
       const sanitized = T.attach(oasisRaw, oasisRaw);

@@ -1,9 +1,10 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // Feeds real application's resolved chords, track and range into the isolated
 // bridge. Does not patch or claim to exercise playback/UI integration.
 const assert=require('assert'),puppeteer=require('puppeteer');
 const {prepareSection}=require('../prototypes/keyboard-runtime-bridge');
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewport({width:1440,height:900});
  await page.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));
  await page.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8024/STRUCHORD.html');

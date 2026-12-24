@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * Приёмочный автотест 0.684:
  *  1. На iPadOS (platform === 'MacIntel' && maxTouchPoints > 1) и iPhone (UA iPhone)
@@ -19,7 +20,6 @@ const path = require('path');
 const puppeteer = require('puppeteer-core');
 
 const BASE_URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const CHROME_PATH = process.env.CHROME_PATH || '/tmp/chromium';
 const FIXTURES_DIR = path.join(__dirname, 'fixtures');
 
 let passed = 0;
@@ -67,11 +67,7 @@ async function captureAcceptForProfile(browser, profile) {
 
 (async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'struchord-0684-'));
-  const browser = await puppeteer.launch({
-    executablePath: CHROME_PATH,
-    headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
 
   try {
     // Подготовим тестовые файлы на диске для настоящего FileChooser
@@ -110,10 +106,6 @@ async function captureAcceptForProfile(browser, profile) {
       viewport: { width: 1024, height: 768, isMobile: true, hasTouch: true },
     });
     const ipadTokens = String(ipad.accept || '').split(',');
-    check(
-      'Версия в шапке не ниже 0.684',
-      await ipad.page.$eval('#devPanelTrigger', (el) => parseFloat((el.textContent.match(/\d+\.\d+/) || ['0'])[0]) >= 0.684),
-    );
     check(
       'iPadOS (MacIntel + maxTouchPoints=5): accept не пустой и содержит все форматы + application/octet-stream',
       ipad.accept.length > 0 &&

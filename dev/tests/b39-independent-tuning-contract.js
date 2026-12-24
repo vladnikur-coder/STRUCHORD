@@ -1,8 +1,9 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Живой контракт будущего независимого строя (проверяет рабочую реализацию). */
 const assert=require('assert'),puppeteer=require('puppeteer'),{parseMidi}=require('midi-file');
 const {readScore,gpifZip,notes}=require('./helpers/export-oracle'),codec=require('../gpx-bcfz-runtime');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','guitar'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8015/STRUCHORD.html');
  const setup=await p.evaluate(()=>{startNewSongFromHome();addSection('Verse');let s=sections[0],q=s.squares[0],e=q.events[0],T=StruChordTracks;e.chord='D';e.fingering='0,0,0,0,0,0';return{cell:T.cellKey(s,q,0)}});await wait(100);
  await p.click('#tuningPill');await p.click('#tuningPickerList [data-id="drop-d"]');

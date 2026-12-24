@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.879 · Приёмка «Только цифры» в реальном браузере (кадры «до» и «после»).
  *
@@ -38,7 +39,7 @@ const puppeteer = require('puppeteer');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 const TAG = process.env.SHOTS_TAG || 'after';
-const OUT = path.join(__dirname, '..', 'bench', 'results', 'tab-digits-0.879-' + TAG);
+const OUT = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-digits-0.879-' + TAG);
 fs.mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = [
@@ -193,11 +194,7 @@ function measure(page) {
 }
 
 (async () => {
-  const execPath = process.env.PUPPETEER_EXECUTABLE_PATH || (fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : undefined);
-  const browser = await puppeteer.launch({
-    executablePath: execPath, headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'] }));
   try {
     for (const vp of VIEWPORTS) {
       for (const theme of THEMES) {

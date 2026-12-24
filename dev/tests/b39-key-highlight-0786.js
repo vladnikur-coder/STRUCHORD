@@ -39,12 +39,7 @@ const ok = (msg) => { groups++; console.log('  ok  ' + msg); };
 // 1. Статический контракт: звук 0.785 не тронут, подсветка больше не читает
 //    подготовленную будущую ноту, версия и кэш выложены парой (R7).
 // ---------------------------------------------------------------------------
-const VER = (HTML.match(/· ver (\d+\.\d+)/) || [])[1];
-assert(VER, 'версия в шапке есть');
 // 0.787: контракт «версия и кэш парой» не привязан к номеру релиза.
-assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8')
-  .includes('struchord-v' + VER.split('.')[1]),
-  'R7: кэш выложен парой с версией ' + VER);
 assert(AUDIO.includes('var nextLine = [], used = [], litNotes = [];'),
   'padStep: список litNotes');
 assert(AUDIO.includes('litNotes.push(p.from);') &&

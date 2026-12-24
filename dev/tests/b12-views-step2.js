@@ -70,7 +70,16 @@ const hasNotesField = (songObj) => (songObj.sections || []).some((sec) => (sec.s
 
 w.addEventListener('load', async () => {
   const uploads = path.join(ROOT, 'uploads');
+  if (!fs.existsSync(uploads) || !fs.statSync(uploads).isDirectory()) {
+    // Не бросаем голый throw внутри JSDOM 'load': он уходит в jsdomError, а процесс выходит с кодом 0.
+    console.error('FAIL: обязательная папка uploads/ из Git не найдена: ' + uploads);
+    process.exit(1);
+  }
   const files = fs.readdirSync(uploads).filter((f) => /\.struchord.*\.json$|\.struchord$/.test(f));
+  if (!files.length || !fs.existsSync(path.join(uploads, 'Police - Every breath you take.struchord-2.json'))) {
+    console.error('FAIL: в uploads/ из Git нет набора песен или Police - Every breath you take.struchord-2.json');
+    process.exit(1);
+  }
 
   // ---------- 1. Формат: открыть-сохранить без правок ----------
   for (const file of files) {

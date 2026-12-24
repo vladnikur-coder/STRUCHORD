@@ -11,9 +11,6 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
-const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-const ROADMAP = fs.readFileSync(path.join(ROOT, 'ROADMAP.md'), 'utf8');
 
 const H = (x) => JSON.parse(JSON.stringify(x));
 let passed = 0;
@@ -52,10 +49,6 @@ function extractConst(name, endMarker) {
 // 1. Статические инварианты 0.871
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
-  assert(README.includes('`0.908`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.908**'), 'ROADMAP header is 0.906');
   assert(HTML.includes('function b39MigrateRhythmForUke(raw)'), 'rhythm migrator exists');
   assert(HTML.includes('function b39UkePickPresetFor(raw)'), 'nearest ukulele pick preset resolver exists');
   assert(

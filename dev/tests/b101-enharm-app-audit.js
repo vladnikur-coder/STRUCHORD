@@ -1,18 +1,16 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
+const { closeBrowser } = require('./helpers/close-browser');
 // B-101: энгармоническая коррекция в реальном приложении.
 // Проверяет настоящие сценарии: смена тональности, транспозиция, модуляция
 // секции, читаемые имена, свои аппликатуры, undo, сохранение и звук.
 const assert = require('assert');
 const puppeteer = require('puppeteer');
-const chromium = require('@sparticuz/chromium').default;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const getStyleIsFlat = (key) => /^(F|Bb|Eb|Ab|Db|Gb|Cm|Fm|Bbm|Ebm|Dm|Gm)$/.test(key);
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || (await chromium.executablePath()),
-    args: ['--no-sandbox'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     const errors = [];
@@ -223,7 +221,10 @@ const getStyleIsFlat = (key) => /^(F|Bb|Eb|Ab|Db|Gb|Cm|Fm|Bbm|Ebm|Dm|Gm)$/.test(
 
     assert.deepStrictEqual(errors, []);
     console.log('Enharmonic correction in app: ' + sound.cases + ' spellings keep pitch and stability; key change, transpose, modulation, shapes, undo, save/load and readable names — OK');
+  } catch (e) {
+    console.error(e);
+    process.exitCode = 1;
   } finally {
-    await browser.close();
+    await closeBrowser(browser);
   }
-})().catch((e) => { console.error(e); process.exit(1); });
+})().then(() => process.exit(process.exitCode || 0), (e) => { console.error(e); process.exit(1); });

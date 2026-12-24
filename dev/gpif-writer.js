@@ -517,7 +517,7 @@
     const out = [];
     out.push('<?xml version="1.0" encoding="UTF-8"?>');
     out.push('<GPIF>');
-    out.push(`<GPVersion>${GP_VERSION}</GPVersion>`);
+    out.push(`<GPVersion>${settings.gpVersion || GP_VERSION}</GPVersion>`);
     out.push(`<GPRevision required="${GP_REVISION_REQUIRED}" recommended="${GP_REVISION_RECOMMENDED}">${GP_REVISION}</GPRevision>`);
     out.push('<Encoding>');
     out.push('<EncodingDescription>UTF-8</EncodingDescription>');

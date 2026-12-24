@@ -59,7 +59,7 @@ const t = (n, c, x = '') => { if (c) console.log('   ok  ', n, x); else { bad++;
   await new Promise((r) => setTimeout(r, 1400));
   const ed = await p.evaluate(() => ({
     playing: playbackState.isPlaying,
-    pos: (document.getElementById('playbackPos').textContent || '').trim(),
+    pos: ((document.getElementById('playbackPos') || {}).textContent || '').trim(),
     bpm: !!document.getElementById('bpmInput'),
     mode: !!document.getElementById('btnModeToggle'),
     barH: Math.round(document.querySelector('.transport-bar').getBoundingClientRect().height),

@@ -1,4 +1,6 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
+const { closeBrowser } = require('./helpers/close-browser');
 // An isolated storage experiment, not a feature or an application release.
 const fs=require('fs'),path=require('path'),assert=require('assert'),puppeteer=require('puppeteer');
 const source=f=>fs.readFileSync(path.join(__dirname,'../prototypes',f),'utf8');
@@ -9,7 +11,7 @@ const bridge=(()=>{let module={exports:{}},require=()=>sec;${source('keyboard-ru
 const draft=(()=>{let module={exports:{}};${source('keyboard-note-draft.js')};return module.exports})();
 const storage=(()=>{let module={exports:{}},require=()=>draft;${source('keyboard-note-storage.js')};return module.exports})();window.__noteExperiment={bridge,draft,storage};})();`;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');await p.addScriptTag({content:bundle});
  const fixture=await p.evaluate(()=>{startNewSongFromHome();addSection('Verse');const T=StruChordTracks,id=T.state().activeTrackId,s=sections[0],sq=s.squares[0];['C','Am','F','G'].forEach((c,i)=>sq.events[i].chord=c);
  const {bridge,draft,storage}=window.__noteExperiment;const g=bridge.prepareSection({section:s,track:T.track(id),trackId:id,tracks:T,formula:StruChordFormula.chordFormula,globalKey,globalTimeSig,bpm:getEffectiveBpm(s),genre:'pop',role:'verse',swing:false,seed:21});if(!g.ok)throw Error(g.reason);
@@ -22,4 +24,4 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  await p.evaluate(()=>redoEdit());await wait(150);assert.deepStrictEqual((await read()).cells,fixture.d.cells,'redo restores notes and manual status');
  await p.evaluate(async()=>{const file=await exportStruchordFile();localStorage.setItem('struchord_songs',JSON.stringify([file]));loadSong(0);});await wait(200);assert.deepStrictEqual((await read()).cells,fixture.d.cells,'real song serialization/load keeps individual notes');
  assert.deepStrictEqual(errors,[]);console.log('Experimental note storage: real song save/load and atomic undo/redo preserve notes — OK (isolated test only)');
- }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
+ }catch(e){console.error(e);process.exitCode=1;}finally{await closeBrowser(b);}})().then(()=>process.exit(process.exitCode||0),e=>{console.error(e);process.exit(1)});

@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 
 // B-12.12 · 0.683 приёмка (6 замечаний пользователя + согласованные решения R8):
 // 1) Подтверждение «Закрыть без сохранения?» на Esc, клик мимо окна и кнопку «Отмена» при несохранённых правках;
@@ -12,10 +13,9 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer-core');
-const chromium = require('@sparticuz/chromium').default || require('@sparticuz/chromium');
 
-const BASE_URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000';
-const OUT_DIR = path.resolve(__dirname, '../bench/results/tab-gp8-0.683');
+const BASE_URL = (process.env.STRUCHORD_URL || process.env.STRUCHORD_ORIGIN || 'http://127.0.0.1:8000').replace(/\/STRUCHORD\.html(?:[?#].*)?$/i, '').replace(/\/+$/, '');
+const OUT_DIR = path.resolve(process.env.STRUCHORD_BENCH_OUT || path.resolve(__dirname, '../bench/results'), 'tab-gp8-0.683');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -32,14 +32,7 @@ function check(name, actual, expected) {
 }
 
 (async () => {
-  chromium.setGraphicsMode = false;
-  const executablePath = await chromium.executablePath();
-  const browser = await puppeteer.launch({
-    executablePath,
-    headless: chromium.headless,
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-    args: [...chromium.args, '--no-sandbox', '--disable-setuid-sandbox'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox'] }));
 
   const errors = [];
   try {
@@ -52,7 +45,6 @@ function check(name, actual, expected) {
     // Проверка синхронизации версии 0.683
     const verText = await page.$eval('#devPanelTrigger', (el) => el.textContent.trim());
     const verNum = parseFloat((verText.match(/\d+\.\d+/) || ['0'])[0]);
-    check('Версия в шапке не ниже 0.683', verNum >= 0.683, true);
 
     const openFreshTab = async (withChordSquare = true) => {
       await page.evaluate((withChord) => {

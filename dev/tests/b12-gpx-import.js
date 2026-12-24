@@ -179,13 +179,25 @@ const cp1251Gp6 = fixture.compressBcfz(fixture.buildImage([
   check('encoding notice reports the chosen encoding', /Windows-1251/.test(cpPreview.closest('.strum-modal-content').textContent));
   clickButton(cpModal, 'Отмена');
 
-  // --- Файл с чужим расширением отклоняется строго по списку (0.684 R8) ---
-  toastMessages.length = 0;
-  w.importSong(new w.File([sampleGp6], 'renamed-song.dat', { type: 'application/octet-stream' }));
+  // --- Импорт по содержимому: настоящий BCFZ узнаётся и под чужим именем (.dat) (B-136) ---
+  const stateBeforeDat = JSON.stringify(currentState());
+  const renamedPreview = await openImport(sampleGp6, 'renamed-song.dat');
+  const renamedModal = renamedPreview.closest('.strum-modal-content');
+  check('GP6 BCFZ content opens its preview despite a .dat extension and leaves song untouched',
+    renamedModal.textContent.includes('Импорт Guitar Pro 6') && !reportModal() &&
+    JSON.stringify(currentState()) === stateBeforeDat);
+  clickButton(renamedModal, 'Отмена');
   await wait(80);
-  check('an unsupported extension (.dat) is refused with the supported-formats message',
-    /Этот тип файла не поддерживается/.test(lastToast()) && !previewModal(),
-    lastToast());
+  check('closing .dat GP6 preview does not change the song', JSON.stringify(currentState()) === stateBeforeDat);
+  const garbageToastFrom = toastMessages.length;
+  w.importSong(new w.File([new Uint8Array(1024).fill(0x5a)], 'garbage.dat', { type: 'application/octet-stream' }));
+  const garbageToast = await waitFor(
+    () => toastMessages.slice(garbageToastFrom).find((m) => /Этот тип файла/.test(m)),
+    'supported-formats refusal for garbage bytes', 3000);
+  check('true garbage bytes are refused with the supported-formats message',
+    /Этот тип файла не поддерживается/.test(garbageToast) && garbageToast.includes('.struchord') &&
+    garbageToast.includes('.mid') && !previewModal(),
+    garbageToast);
 
   // --- Append ---------------------------------------------------------------
   await wait(40);
@@ -214,12 +226,16 @@ const cp1251Gp6 = fixture.compressBcfz(fixture.buildImage([
     currentState().parts.length === partsBefore * 2);
 
   toastMessages.length = 0;
-  w.importSong(new w.File([new Uint8Array(fs.readFileSync(path.join(fixturesDir, 'sample-gp5.gp5')))], 'not-gp6.gpx',
-    { type: 'application/octet-stream' }));
-  await wait(400);
-  check('a non-GP file named .gpx is refused without a partial import',
-    /Не удалось прочитать Guitar Pro/.test(lastToast()) && currentState().parts.length === partsBefore * 2,
-    lastToast());
+  const stateBeforeGp5Name = JSON.stringify(currentState());
+  const gp5Preview = await openImport(new Uint8Array(fs.readFileSync(path.join(fixturesDir, 'sample-gp5.gp5'))), 'not-gp6.gpx');
+  const gp5Modal = gp5Preview.closest('.strum-modal-content');
+  check('GP5 binary header opens GP3–5 preview despite a .gpx name without partial import',
+    gp5Modal.textContent.includes('Импорт Guitar Pro 3–5') && JSON.stringify(currentState()) === stateBeforeGp5Name,
+    gp5Modal.textContent.slice(0, 160));
+  clickButton(gp5Modal, 'Отмена');
+  await wait(80);
+  check('after cancelling the .gpx-named GP5 preview song parts are unchanged',
+    currentState().parts.length === partsBefore * 2 && JSON.stringify(currentState()) === stateBeforeGp5Name);
 
   check('no uncaught jsdom errors during the GP6 import', domErrors.length === 0, domErrors.join(' | '));
 

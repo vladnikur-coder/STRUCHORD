@@ -329,8 +329,8 @@ const NOT_A_MIDI = buildMidi({ format: 1, division: 480, tracks: [{ notes: [] }]
   consoleErrors.length = 0;
 
   // --- Настоящие файлы пользователя ----------------------------------------
-  const oracleDir = '/home/user/oracles';
-  const monsoonPath = path.join(oracleDir, 'monsoon.mid');
+  const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
+  const monsoonPath = path.join(uploadsDir, 'monsoon.mid');
   if (fs.existsSync(monsoonPath)) {
     preview = await openImport(new Uint8Array(fs.readFileSync(monsoonPath)), 'monsoon.mid');
     modal = preview.closest('.strum-modal-content');
@@ -353,13 +353,13 @@ const NOT_A_MIDI = buildMidi({ format: 1, division: 480, tracks: [{ notes: [] }]
       JSON.stringify(state.parts.map((part) => part.mix)));
     closeReport();
   } else {
-    console.log('   пропуск: /home/user/oracles/monsoon.mid недоступен в этом прогоне');
+    check('обязательный monsoon.mid из Git uploads/ присутствует', false, monsoonPath);
   }
 
-  const dayFile = fs.existsSync(oracleDir)
-    ? fs.readdirSync(oracleDir).find((name) => /\.midi?$/i.test(name) && name !== 'monsoon.mid') : null;
+  const dayFile = fs.existsSync(uploadsDir) && fs.statSync(uploadsDir).isDirectory()
+    ? fs.readdirSync(uploadsDir).find((name) => /\.midi?$/i.test(name) && name !== 'monsoon.mid') : null;
   if (dayFile) {
-    preview = await openImport(new Uint8Array(fs.readFileSync(path.join(oracleDir, dayFile))), dayFile);
+    preview = await openImport(new Uint8Array(fs.readFileSync(path.join(uploadsDir, dayFile))), dayFile);
     modal = preview.closest('.strum-modal-content');
     check('файл с ударными: дорожка ch10 помечена «Ударные»', /Ударные/.test(preview.textContent));
     clickButton(modal, /Импортировать/);
@@ -374,7 +374,7 @@ const NOT_A_MIDI = buildMidi({ format: 1, division: 480, tracks: [{ notes: [] }]
       bass.length === 1 && bass[0].instrument === 'bass', JSON.stringify(bass.map((part) => part.instrument)));
     closeReport();
   } else {
-    console.log('   пропуск: второго настоящего MIDI нет в этом прогоне');
+    check('второй настоящий MIDI-файл в Git uploads/ присутствует', false, `папка ${uploadsDir} и второй *.mid/*.midi файл`);
   }
 
   // --- Итог -----------------------------------------------------------------

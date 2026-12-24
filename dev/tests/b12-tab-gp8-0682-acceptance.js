@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
 const puppeteer = require('puppeteer-core');
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8000';
-const CHROME_PATH = process.env.CHROME_PATH || '/tmp/chromium';
-const OUT_DIR = path.resolve(__dirname, '../bench/results/tab-gp8-0.682');
+const BASE_URL = (process.env.STRUCHORD_URL || process.env.BASE_URL || 'http://127.0.0.1:8000').replace(/\/STRUCHORD\.html(?:[?#].*)?$/i, '').replace(/\/+$/, '');
+const OUT_DIR = path.resolve(process.env.STRUCHORD_BENCH_OUT || path.resolve(__dirname, '../bench/results'), 'tab-gp8-0.682');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 let passed = 0;
@@ -26,12 +26,7 @@ function check(label, actual, expected = true) {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: CHROME_PATH,
-    headless: 'new',
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] }));
 
   try {
     // =========================================================================

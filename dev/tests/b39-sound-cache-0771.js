@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.771 → 0.776: записанные звуки должны работать офлайн.
 //
 // В 0.771 все четыре тембра лежали одним keyboard-sounds.js (10 МБ base64),
@@ -13,10 +14,7 @@ const cacheName = /CACHE_NAME = '([^']+)'/.exec(fs.readFileSync('sw.js', 'utf8')
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8028/STRUCHORD.html';
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium',
-    args: ['--no-sandbox']
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument(() => localStorage.setItem('struchord-default-instrument', 'keys'));

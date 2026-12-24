@@ -162,8 +162,7 @@ const truncated = simple.slice(0, simple.length - 6);
 throws('обрезанный файл отклоняется', () => midi.readMidi(truncated));
 
 console.log('=== 8. настоящие файлы пользователя ===');
-const oracleDir = '/home/user/oracles';
-const monsoonPath = path.join(oracleDir, 'monsoon.mid');
+const monsoonPath = path.join(__dirname, '..', '..', 'uploads', 'monsoon.mid');
 if (fs.existsSync(monsoonPath)) {
   const real = midi.readMidi(new Uint8Array(fs.readFileSync(monsoonPath)));
   ok('monsoon.mid: формат 1, деление 480', real.format === 1 && real.division === 480,
@@ -180,7 +179,7 @@ if (fs.existsSync(monsoonPath)) {
   ok('monsoon.mid: ноты посчитаны', real.notes === 3132, String(real.notes));
   ok('monsoon.mid: без потерь при разборе', real.warnings.length === 0, JSON.stringify(real.warnings));
 } else {
-  console.log('   пропуск: /tmp/oracles/monsoon.mid недоступен в этом прогоне');
+  ok('monsoon.mid: обязательный файл из Git uploads/monsoon.mid присутствует', false, monsoonPath);
 }
 
 console.log(`\nитого: ${pass} ok, ${fail} FAIL`);

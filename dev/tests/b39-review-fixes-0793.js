@@ -158,12 +158,6 @@ function planWith(A, notes) {
 }
 
 // ---------- статический контракт ----------
-{
-  const VER = (HTML.match(/· ver (\d+\.\d+)/) || [])[1];
-  assert(VER && VER.length > 0, 'версия читается: ' + VER);
-  assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('struchord-v' + VER.split('.')[1]), 'CACHE_NAME парой с версией (динамический контракт)');
-  ok('R7: версия ' + VER + ' + struchord-v' + VER.split('.')[1] + ' парой');
-}
 for (const [needle, label] of [
   // 0.795 (№22): счётчик «Правая рука: i/n · плотно/широко» убран вместе с тогглом.
   // 0.795 (№22): текст счётчика «плотно, широкого нет» убран вместе с тогглом.

@@ -1,8 +1,8 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // B-13: стартовый экран, библиотека, настройки и защита от потери работы.
 // Открывает настоящий HTML в headless Chromium; отдельный HTTP-сервер не нужен.
 const path = require('path');
 const { pathToFileURL } = require('url');
-const chromium = require('@sparticuz/chromium').default;
 const puppeteer = require('puppeteer-core');
 
 let failed = 0;
@@ -54,19 +54,8 @@ function makeSong(artist, title, date, key, sectionCount) {
 }
 
 (async () => {
-  process.env.AWS_EXECUTION_ENV ||= 'AWS_Lambda_nodejs22.x';
   const libraryPath = path.resolve(__dirname, '..', '..', 'STRUCHORD.html');
-  const browser = await puppeteer.launch({
-    args: [...chromium.args, '--no-sandbox'],
-    executablePath: await chromium.executablePath(),
-    headless: 'shell',
-    defaultViewport: { width: 1440, height: 1000 },
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: ['/tmp/al2023/lib', '/tmp/libs/al2023/lib', '/tmp/dist/Release/lib', process.env.LD_LIBRARY_PATH]
-        .filter(Boolean).join(':'),
-    },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'], defaultViewport: { width: 1440, height: 1000 } }));
   const page = await browser.newPage();
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));

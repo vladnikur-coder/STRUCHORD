@@ -20,18 +20,8 @@ function check(name, pass, detail = '') {
 }
 
 async function launchBrowser() {
-  const options = {
-    headless: true,
-    args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
-  };
-  if (process.env.CHROMIUM_PATH) {
-    options.executablePath = process.env.CHROMIUM_PATH;
-  } else {
-    const chromium = require('@sparticuz/chromium');
-    options.executablePath = await chromium.executablePath();
-    options.args = [...chromium.args, ...options.args];
-  }
-  return puppeteer.launch(options);
+  const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH
+  return puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] }));
 }
 
 (async () => {
