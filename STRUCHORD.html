@@ -5322,6 +5322,9 @@ body.is-resizing .tab-insert > .chord-ticks-step {
   font-weight: 600;
 }
 .tab-digits-digit.is-out { fill: var(--color-danger); }
+/* 0.923 (B-137 волна 2, шаг 3): звучащая цифра при игре — акцентным цветом,
+   класс ставит таймер schedulePlaybackVisualAt, стан не перерисовывается. */
+.tab-digits-digit.is-sounding { fill: var(--color-accent); font-weight: 700; }
 /* Пауза — короткая приглушённая чёрточка на средней линии. */
 .tab-digits-pause { stroke: var(--color-text-secondary); stroke-linecap: round; opacity: 0.6; }
 .tab-digits-tech-line { stroke: var(--color-text-secondary); fill: none; stroke-width: 1.2; stroke-linecap: round; opacity: 0.85; }
@@ -17039,7 +17042,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.922</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.923</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28222,7 +28225,7 @@ function tabDigitsSvgMarkup(layout) {
   });
   L.positions.forEach((p) => {
     p.digits.forEach((d) => {
-      parts.push(`<text class="tab-digits-digit${d.out ? ' is-out' : ''}" x="${tabDigitsNum(p.x)}" y="${tabDigitsNum(d.y)}" font-size="${tabDigitsNum(d.font)}" text-anchor="middle" dominant-baseline="central">${d.label}</text>`);
+      parts.push(`<text class="tab-digits-digit${d.out ? ' is-out' : ''}" x="${tabDigitsNum(p.x)}" y="${tabDigitsNum(d.y)}" font-size="${tabDigitsNum(d.font)}" text-anchor="middle" dominant-baseline="central" data-tab-pos="${p.index}">${d.label}</text>`);
     });
   });
   // 0.922 (B-137 волна 2, шаг 2): приёмы у самой цифры — отдельным слоем поверх
@@ -53187,6 +53190,9 @@ function scheduleNextEvent(ctx) {
 function clearActiveHighlight() {
   playbackState.activeElements.forEach((el) => el.classList.remove('playback-active'));
   playbackState.activeElements = [];
+  // 0.923 (B-137 волна 2, шаг 3): подсвеченные звучащие цифры гаснут здесь же —
+  // при смене события и при остановке игры (таймеры уже отменены поколением).
+  document.querySelectorAll('.tab-digits-digit.is-sounding').forEach((el) => el.classList.remove('is-sounding'));
 
   // Скрываем все тултипы при смене аккорда
   const mainTooltip = document.getElementById('fingering-tooltip');
@@ -56598,6 +56604,59 @@ function playTabNote(stringIdx, fret) {
 
 // Проигрывает все ноты таб-квадрата в момент времени evStart, позиционируя
 // каждую ноту по явному start; точка/триоль изменяют звучащую длительность.
+// 0.923 (B-137 волна 2, шаг 3; решение владельца на R8): подсвечивать
+// звучащие цифры только сменой класса у уже нарисованных цифр — без
+// перерисовки стана и без innerHTML на горячем пути. Таймеры — те же, что у
+// остальных визуалов игры (schedulePlaybackVisualAt): остановка отменяет их
+// поколением, класс снимает clearActiveHighlight. По умолчанию — только
+// ячейки редактора (карточка data-tab-layout="cell"); блок-строка и Лента
+// включаются тем же механизмом отдельной правкой (+S), здесь не тронуты.
+function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, unit, evStart, notes) {
+  if (!ctx || !section || !sq || !isInline) return;
+  if (typeof timelineMode !== 'undefined' && timelineMode) return;
+  if (typeof schedulePlaybackVisualAt !== 'function' || !Array.isArray(perf) || !perf.length) return;
+  const ei = Number.isInteger(eventIdx) ? eventIdx : 0;
+  const selector = `.tab-insert--digits[data-tab-layout="cell"][data-sec="${section.id}"][data-square="${sq.id}"][data-ei="${ei}"]`;
+  // Индекс позиции раскладки по моменту ноты — та же группировка, что в
+  // tabDigitsLayout (уникальные старты по возрастанию).
+  const posByStart = new Map();
+  {
+    const seen = new Set();
+    const starts = [];
+    (Array.isArray(notes) ? notes : []).forEach((n) => {
+      if (!n) return;
+      const st = Number(n.start);
+      if (!Number.isFinite(st) || st < 0) return;
+      const key = Math.round(st * 1e6);
+      if (seen.has(key)) return;
+      seen.add(key);
+      starts.push([key, st]);
+    });
+    starts.sort((a, b) => a[1] - b[1]).forEach(([key], i) => posByStart.set(key, i));
+  }
+  const paint = (pos, on) => {
+    if (pos == null) return;
+    const card = document.querySelector(selector);
+    if (!card || !card.isConnected) return;
+    card.querySelectorAll(`.tab-digits-digit[data-tab-pos="${pos}"]`).forEach((el) => {
+      el.classList.toggle('is-sounding', on);
+    });
+  };
+  perf.forEach((event) => {
+    if (!event || !event.note) return;
+    const offAt = evStart + (event.start + event.duration) * unit;
+    const segs = Array.isArray(event.segments) && event.segments.length
+      ? event.segments
+      : [{ note: event.note, offset: 0 }];
+    segs.forEach((seg) => {
+      const pos = posByStart.get(Math.round(Number(seg.note.start) * 1e6));
+      if (pos == null) return;
+      schedulePlaybackVisualAt(ctx, evStart + (event.start + (Number(seg.offset) || 0)) * unit, () => paint(pos, true));
+      schedulePlaybackVisualAt(ctx, offAt, () => paint(pos, false));
+    });
+  });
+}
+
 function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx, trackId) {
   const ctx = getAudioContext();
   if (!ctx || !sq) return;
@@ -56612,10 +56671,14 @@ function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx, track
   const freqs = tabInsertStringFreqs(domain);
   applyTabTrackTuningAndCapo(freqs, domain, trackId);
   const notes = tabInsertCleanNotes(rawNotes, totalBeats, parentTs, domain);
-  for (const event of tabTechPerformance(notes, totalBeats)) {
+  const perf = tabTechPerformance(notes, totalBeats);
+  const sounded = [];
+  for (const event of perf) {
     const options=tabTechSoundOptions(event,secondsPerUnit,freqs,evStart,sound,domain);
-    if(options)pluckString(ctx,options);
+    if(options){ pluckString(ctx,options); sounded.push(event); }
   }
+  // 0.923: подсветка звучащих цифр теми же моментами, что у звука выше.
+  scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, sounded, secondsPerUnit, evStart, notes);
 }
 
 // Вычисляет громкость, которую в момент времени t уже имеет голос,

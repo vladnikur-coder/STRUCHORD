@@ -579,6 +579,74 @@ function gpNotes(bytes, format) {
     const plainSvg = techMarkup([note(0, 3), note(1, 5, { string: 2 })], 'cell', 200, 96);
     check('digits plain notes have no tech marks',
       !plainSvg.includes('tab-digits-tech') && !plainSvg.includes('tab-digits-pm-dot'), true);
+    // 0.923 (B-137 волна 2, шаг 3): подсветка звучащих цифр — data-tab-pos
+    // в разметке, класс по таймерам schedulePlaybackVisualAt (группа, лига
+    // по сегментам, снятие по длительности), блок не подсвечивается,
+    // clearActiveHighlight снимает класс.
+    {
+      const hlNotes = [
+        note(0, 3, { string: 2 }),
+        note(0, 5, { string: 1 }),
+        note(1, 7, { string: 2 }),
+        note(2, 3, { string: 2 }),
+        note(3, 3, { string: 2, tie: true }),
+      ];
+      const hlSvg = techMarkup(hlNotes, 'cell', 280, 96);
+      check('highlight digits carry data-tab-pos',
+        hlSvg.includes('data-tab-pos="0"') && hlSvg.includes('data-tab-pos="3"'), true);
+      const htmlSrc = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
+      check('highlight CSS rule exists',
+        htmlSrc.includes('.tab-digits-digit.is-sounding') && /fill:\s*var\(--color-accent\)/.test(htmlSrc), true);
+      const hlState = () => run(`(() => {
+        const q = (sec, pos) => document.querySelector('.tab-insert--digits[data-sec="' + sec + '"] .tab-digits-digit[data-tab-pos="' + pos + '"]');
+        return [0, 1, 2, 3].map((p) => {
+          const el = q(77, p);
+          return !!(el && el.classList.contains('is-sounding'));
+        });
+      })()`, null);
+      run(`(() => {
+        const mk = (sec, layout) => {
+          const host = document.createElement('div');
+          host.innerHTML = '<div class="tab-insert tab-insert--digits" data-tab-layout="' + layout + '" data-sec="' + sec + '" data-square="88" data-ei="0">'
+            + tabDigitsSvgMarkup(tabDigitsLayout(__tech, 4, '4/4', { strings: 6 }, { layout: 'cell', width: 280, height: 96 }))
+            + '</div>';
+          document.body.appendChild(host);
+        };
+        mk(77, 'cell');
+        mk(78, 'block');
+        playbackState.isPlaying = true;
+        const t0 = performance.now();
+        window.__hlCtx = { get currentTime() { return 1000 + (performance.now() - t0) / 1000; }, outputLatency: 0, baseLatency: 0 };
+        const perf = tabTechPerformance(__tech, 4);
+        scheduleTabDigitHighlight(window.__hlCtx, { id: 77 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, __tech);
+        scheduleTabDigitHighlight(window.__hlCtx, { id: 78 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, __tech);
+      })()`, hlNotes);
+      // Опрашиваем состояние до ожидаемой картины (окна по 250 мс): стенд
+      // под нагрузкой может отставать, а порядок переходов важнее миллисекунд.
+      const waitState = async (want) => {
+        const deadline = Date.now() + 2500;
+        while (Date.now() < deadline) {
+          if (JSON.stringify(hlState()) === JSON.stringify(want)) return true;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return JSON.stringify(hlState()) === JSON.stringify(want);
+      };
+      check('highlight chord group on', await waitState([true, false, false, false]), true);
+      check('highlight next note on, chord off', await waitState([false, true, false, false]), true);
+      check('highlight tie first segment on', await waitState([false, false, true, false]), true);
+      check('highlight tie second segment on', await waitState([false, false, true, true]), true);
+      check('highlight off after duration', await waitState([false, false, false, false]), true);
+      check('highlight block card stays dark',
+        run(`!!document.querySelector('.tab-insert--digits[data-sec="78"] .tab-digits-digit.is-sounding')`, null), false);
+      run(`(() => {
+        const el = document.querySelector('.tab-insert--digits[data-sec="77"] .tab-digits-digit[data-tab-pos="0"]');
+        if (el) el.classList.add('is-sounding');
+        clearActiveHighlight();
+        playbackState.isPlaying = false;
+      })()`, null);
+      check('highlight cleared by clearActiveHighlight',
+        run(`!document.querySelector('.tab-digits-digit.is-sounding')`, null), true);
+    }
     console.log(`${checks} PASS / 0 FAIL`);
   } finally {
     dom.window.close();
