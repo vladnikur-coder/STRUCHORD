@@ -16,7 +16,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   assert.equal(await p.$eval('#b39KeysSettingsToggle',e=>e.getAttribute('aria-expanded')),'false');assert(await p.$eval('#b39KeysSettings',e=>e.hidden));
   assert.equal(await p.evaluate(()=>JSON.stringify(StruChordTracks.exportForSave())),before,'открытие и прокрутка не меняют данные');
   // Ручной выбор расположения остаётся на виду и работает без настроек.
-  await p.click('[aria-label="Следующая позиция"]');let choice=await p.evaluate(()=>StruChordTracks.track(1).voicings);assert(Object.keys(choice).length,'переключение позиции доступно');
+  await p.click('[aria-label="Следующее расположение"]');let choice=await p.evaluate(()=>StruChordTracks.track(1).voicings);assert(Object.keys(choice).length,'переключение позиции доступно');
   await p.click('#b39KeysSettingsToggle');assert.equal(await p.$eval('#b39KeysSettingsToggle',e=>e.getAttribute('aria-expanded')),'true');assert(!(await p.$eval('#b39KeysSettings',e=>e.hidden)));
   assert(await p.$('#b39LinkedVoicings'));assert(await p.$('[aria-label="Тембр"]'));
   await p.select('#b39KeysTrackSize','25');await p.click('#b39KeysSettingsToggle');let h25=await p.$eval('.b39-keys-body svg',e=>e.getBoundingClientRect().height);
