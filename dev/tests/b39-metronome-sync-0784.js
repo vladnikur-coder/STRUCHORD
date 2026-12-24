@@ -47,7 +47,7 @@ assert(!HTML.includes('if (tsChanged && !playbackState.metronomeMuted)'),
   'старый перевес только по размеру удалён');
 assert((HTML.match(/scheduleMetronomeEvents\(ctx, playbackState\.squareAnchorTime, ts, bpm, true\)/g) || []).length === 3,
   'перевес сетки, включение на ходу и смена доли получили resumeAtNow');
-assert(HTML.includes('  metronomeGridKey = null;\n}\nfunction applyBpmChange()'),
+assert(HTML.includes('  metronomeGridKey = null;\n}\n// ---------- B-135 / 0.926: процент темпа у BPM ----------'),
   'смена темпа на ходу больше не вешает сетку на старый якорь');
 assert(HTML.includes('playbackState.squareAnchorTime = evStart - getSquareEventOffsetSeconds'),
   'якорь фазы такта по-прежнему считается из факта (0.783 не тронут)');
