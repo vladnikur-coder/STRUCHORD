@@ -536,6 +536,49 @@ function gpNotes(bytes, format) {
     check('tab pick sound hammer destination is soft',
       pickOpts([note(0, 3, { string: 2, legato: true }), note(1, 5, { string: 2 })], GTR_DOM, GTR_FREQS, 1),
       { gain: 0.24, brightness: 0.65, pan: -0.056, duration: 1.7, instrument: 'guitar', skipAttack: 0.025 });
+    // 0.922 (B-137 волна 2, шаг 2): приёмы у цифры в «только цифры»-стане —
+    // связи h/p/лига в раскладке, знаки всех видов списка владельца в разметке
+    // (cell/block/lenta), slur не рисуется, у обычных нот знаков нет.
+    const techNotes = [
+      note(0, 3, { string: 2, legato: true }),
+      note(1, 5, { string: 2, legato: true }),
+      note(2, 3, { string: 2 }),
+      note(3, 3, { string: 2, tie: true }),
+    ];
+    check('digits tech links h/p/tie',
+      run(`tabDigitsLayout(__tech, 4, '4/4', { strings: 6 }, { layout: 'cell', width: 260, height: 96 }).links.map((l) => l.kind)`, techNotes),
+      ['h', 'p', 'tie']);
+    check('digits tech slur is not linked',
+      run(`tabDigitsLayout(__tech, 4, '4/4', { strings: 6 }, { layout: 'cell', width: 260, height: 96 }).links.map((l) => l.kind)`,
+        [note(0, 3, { string: 2, slur: true }), note(1, 5, { string: 0 })]),
+      []);
+    const techMarkup = (notes, kind, width, height) => run(
+      `tabDigitsSvgMarkup(tabDigitsLayout(__tech.notes, 6, '4/4', { strings: 6 }, { layout: __tech.kind, width: __tech.width, height: __tech.height }))`,
+      { notes, kind, width, height },
+    );
+    const richNotes = [
+      note(0, 3, { string: 0, accent: 2, pm: true }),
+      note(0, 5, { string: 3, vibrato: 'slight' }),
+      note(1, 7, { string: 1, harm: { type: 'natural' }, accent: 1 }),
+      note(2, 5, { string: 5, bend: { type: 'bend', points: [[0, 0], [0.5, 2], [1, 0]] } }),
+      note(2, 3, { string: 2, slide: 'in-below' }),
+      note(3, 8, { string: 3, harm: { type: 'artificial', note: 'B4' }, slide: 'out-up' }),
+      note(3, 2, { string: 4, slide: 'shift' }),
+      note(4, 9, { string: 4 }),
+      note(5, 4, { string: 5, pm: true }),
+    ];
+    for (const [kind, width, height] of [['cell', 340, 96], ['block', 440, 96], ['lenta', 440, 98]]) {
+      const svg = techMarkup(richNotes, kind, width, height);
+      check('digits tech marks in ' + kind,
+        ['tab-digits-tech-text', 'tab-digits-pm-dot', 'tab-digits-tech-bend', 'tab-digits-tech-vibrato', 'tab-digits-tech-slide', '>2<', 'N.H.', 'A.H.', '>^<', '><']
+          .every((s) => svg.includes(s)),
+        true);
+    }
+    const hpSvg = techMarkup(techNotes, 'cell', 300, 96);
+    check('digits tech h/p letters', hpSvg.includes('>h<') && hpSvg.includes('>p<'), true);
+    const plainSvg = techMarkup([note(0, 3), note(1, 5, { string: 2 })], 'cell', 200, 96);
+    check('digits plain notes have no tech marks',
+      !plainSvg.includes('tab-digits-tech') && !plainSvg.includes('tab-digits-pm-dot'), true);
     console.log(`${checks} PASS / 0 FAIL`);
   } finally {
     dom.window.close();
