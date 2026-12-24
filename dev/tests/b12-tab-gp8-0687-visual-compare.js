@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.687 visual comparison harness — «паузы и удаление: STRUCHORD vs Guitar Pro 8».
  * Снимает крупным планом одни и те же состояния стана, чтобы сравнить с GP8:
@@ -17,20 +18,13 @@ const path = require('path');
 const puppeteer = require('puppeteer');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const OUT_DIR = path.join(__dirname, '..', 'bench', 'results', 'tab-pause-vs-gp8');
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-pause-vs-gp8');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
-  const execPath =
-    process.env.PUPPETEER_EXECUTABLE_PATH ||
-    (fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : undefined);
-  const browser = await puppeteer.launch({
-    headless: 'new',
-    executablePath: execPath,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
   const report = {};
 
   try {

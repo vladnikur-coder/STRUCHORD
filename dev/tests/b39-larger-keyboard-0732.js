@@ -1,7 +1,8 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Читаемый размер изображения клавиш не меняет число клавиш дорожки или плеер. */
 const assert=require('assert'),puppeteer=require('puppeteer');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  for(const [width,height,scale] of [[1920,1080,100],[1440,900,125],[1366,768,125],[1280,720,150]]){
   const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width,height});
   await p.evaluateOnNewDocument(s=>{localStorage.setItem('struchord-default-instrument','keys');localStorage.setItem('struchord-ui-scale',String(s));},scale);

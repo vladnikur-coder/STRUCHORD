@@ -1,7 +1,8 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Лента: активная дорожка, свои ноты и формы, пустая главная, живое воспроизведение. */
 const assert=require('assert'),puppeteer=require('puppeteer');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','guitar'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8011/STRUCHORD.html');
  const x=await p.evaluate(()=>{startNewSongFromHome();addSection('Verse');const s=sections[0],q=s.squares[0],T=StruChordTracks;q.events[0].chord='C';q.events[0].fingering='x,3,2,0,1,0';const g=T.addTrack('guitar'),k=T.cellKey(s,q,0);T.setTrackChord(g,k,'Am');T.setGuitarShape(g,k,'Am',['x',0,2,2,1,0],[],null);const piano=T.addTrack('keys');T.setTrackChord(piano,k,'Dm');T.setExactNotes(piano,k,'Dm',[50,62,65,69]);return{g,piano,k}});await wait(200);await p.click('#btnModeToggle');await wait(400);
  const read=()=>p.evaluate(()=>({cell:document.querySelector('.tl-cell-name')?.textContent,now:document.querySelector('#tlNowChord').textContent,svg:!!document.querySelector('#tlNowFing .b39-keys-svg'),notes:document.querySelectorAll('#tlNowFing .b39-key-inset').length,empty:document.querySelector('#tlEmpty').hidden,attached:!!timelineActiveCell?.isConnected}));

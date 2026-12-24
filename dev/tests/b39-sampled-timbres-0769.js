@@ -1,6 +1,7 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 const assert=require('assert'),puppeteer=require('puppeteer');const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{let b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{let b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));
  await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8035/STRUCHORD.html');
  await p.evaluate(async()=>{startNewSongFromHome();StruChordKeys.open();let c=getAudioContext();await c.resume();});await p.click('#b39KeysSettingsToggle');

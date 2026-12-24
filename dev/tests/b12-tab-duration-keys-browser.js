@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // GP8: +/= укорачивают, минус удлиняет. Основная клавиатура и Numpad.
 // Fixtures через модель; проверяемые действия — реальные клавиши Chromium.
 const {isDeepStrictEqual} = require('util');
 const fs = require('fs'), path = require('path'), assert = require('assert/strict'), crypto = require('crypto');
-const chromium = require('@sparticuz/chromium').default, puppeteer = require('puppeteer-core');
+const puppeteer = require('puppeteer-core');
 const root = path.resolve(__dirname, '../..');
 const output = process.env.B12_DURATION_RESULTS ? path.resolve(process.env.B12_DURATION_RESULTS) : null;
 const checks = [], errors = [], wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -13,8 +14,7 @@ function check(name, ok, detail) {
   assert.ok(ok, name);
 }
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: chromium.args,
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' } });
+  const browser = await puppeteer.launch(await chromeOptions({}));
   try {
     const page = await browser.newPage();
     page.on('pageerror', error => errors.push(error.message));

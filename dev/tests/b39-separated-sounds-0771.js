@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.771 → 0.776: записанные звуки не внутри HTML, а отдельными файлами.
 //
 // В 0.771 проверялось, что рядом с приложением лежит keyboard-sounds.js и что
@@ -34,10 +35,7 @@ const assert = require('assert'), puppeteer = require('puppeteer'), path = requi
     }
   }
 
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium',
-    args: ['--no-sandbox']
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument(() => localStorage.setItem('struchord-default-instrument', 'keys'));

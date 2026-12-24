@@ -1,8 +1,11 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* B-39: единый редактор клавишного аккомпанемента и наследование. */
 const assert = require('assert');
 const puppeteer = require('puppeteer');
+const { ensureKeysSoundReady, measureSound } = require('./helpers/sound-meter');
+const { closeBrowser } = require('./helpers/close-browser');
 (async()=>{
- const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});
+ const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
  try {
   const page=await browser.newPage(), errors=[]; page.on('pageerror',e=>errors.push(e.message));
   await page.setViewport({width:390,height:844});
@@ -27,14 +30,14 @@ const puppeteer = require('puppeteer');
   await page.evaluate(()=>StruChordKeys.close());
   const open=(scope,ei=0)=>page.evaluate((scope,ei)=>openStrumPatternEditor(scope,sections[0].id,sections[0].squares[0].id,ei),scope,ei);
   const patterns=()=>page.evaluate(()=>StruChordTracks.state().tracks[0].patterns);
+  await ensureKeysSoundReady(page);
   await open('section');
   assert(await page.$eval('#b39AccPanel',e=>!e.hidden));
   assert(await page.$eval('.b39-acc-scope',e=>e.hidden),'подпись секции убрана');
   await page.click('[data-preset="keys-arp-up"]');
   assert.deepStrictEqual(await patterns(),{},'черновик не меняет песню');
-  const before=await page.evaluate(()=>StruChordAudio.stats().notes);
-  await page.click('#b39AccPreview');
-  assert((await page.evaluate(()=>StruChordAudio.stats().notes))>before,'прослушивание запускает клавишные ноты');
+  const previewAudio = await measureSound(page, () => page.click('#b39AccPreview'));
+  assert(previewAudio.notes > 0 && previewAudio.noteSources.length > 0, 'прослушивание запускает клавишные ноты');
   await page.click('#b39AccCancel'); assert.deepStrictEqual(await patterns(),{},'отмена не меняет песню');
   await open('section'); await page.click('[data-preset="keys-waltz"]'); await page.click('#b39AccSave');
   assert.equal(await page.evaluate(()=>StruChordTracks.track(1).keyboardSize), 49, 'размер дорожки сохраняется');
@@ -56,5 +59,5 @@ const puppeteer = require('puppeteer');
   assert(await page.$eval('.strum-badge-wrap', e=>getComputedStyle(e).display !== 'none'), 'гитарный бейдж боя остался видимым');
   await open('section'); assert(await page.$('.strum-modal-content--pattern:not(#b39AccPanel)'),'гитарный редактор остался');
   assert.deepStrictEqual(errors,[]); console.log('B-39: редактор аккомпанемента — браузерные проверки пройдены');
- } finally {await browser.close();}
+ } finally {await closeBrowser(browser);}
 })().catch(e=>{console.error(e);process.exit(1)});

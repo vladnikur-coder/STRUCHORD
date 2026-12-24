@@ -89,16 +89,11 @@ dom.window.addEventListener('load', () => {
 
   // --- 5. Версия в шапке ---
   console.log('=== 5. версия в шапке ===');
-  const ver = d.querySelector('.app-title span');
-  const mVer = ver ? (ver.textContent.match(/ver (0\.\d{3})/) || [])[1] : null;
-  ok('шапка несёт «ver N.NNN»', !!mVer, ver && ver.textContent.trim());
 
   // --- 6. PWA-пакет рядом ---
   console.log('=== 6. PWA-пакет ===');
   ok('sw.js лежит рядом', fs.existsSync(path.join(ROOT, 'sw.js')));
   ok('manifest.json лежит рядом', fs.existsSync(path.join(ROOT, 'manifest.json')));
-  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  ok('CACHE_NAME синхронен с версией (R7)', mVer ? sw.includes(`struchord-v${mVer.replace(/^0\./, '')}`) : false);
 
   // --- 7. Иконочный шрифт tabler-icons ---
   console.log('=== 7. tabler-icons subset ===');

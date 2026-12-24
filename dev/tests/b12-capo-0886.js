@@ -1,27 +1,32 @@
 #!/usr/bin/env node
 'use strict';
-// 0.886 · Каподастр — кнопка «Капо» рядом со «Строй».
+// 0.886 / 0.920 · Каподастр — кнопка «Капо» рядом со «Строй».
 //
-// Задача владельца: «нужна функция каподастр, кнопка рядом со "строй";
-// условно, при каподастре на 4 ладу аккорд G#m будет обозначаться как Em».
-// Ответы владельца на уточнения задали три вещи:
-//   1) семантика — ПЕРЕПИСАТЬ запись (аккорды, аппликатуры, ступени,
-//      тональность вниз на N), звук не меняется: капо поднимает строй обратно;
-//   2) область — всё: имена аккордов, аппликатуры, подписи ступеней,
-//      тональность в шапке, имена в колесе;
-//   3) владелец — ДОРОЖКА: у каждой струнной дорожки своё капо, как строй.
+// История 0.886: «при каподастре на 4 ладу аккорд G#m будет обозначаться как
+// Em» — тогда запись переписывалась вниз на N, а капо поднимал строй обратно.
+// 0.920 (B-137 п.4, явное решение владельца на R8) пересматривает модель для
+// капо ПЕСНИ / ГЛАВНОЙ дорожки:
+//   • после изменения капо аккорды в ячейках НЕ меняются — меняется только
+//     звучащая тональность на пилюлях (в шапке и на ленте, буквой «Cm» для G#m+4);
+//   • globalKey и sec.key записи остаются прежними, хваты/пальцы/баррэ, ★ и
+//     лады записанных нот не сбрасываются и не переписываются;
+//   • звук хвата поднимается капо-множителем струн ровно на 2^(N/12) (N
+//     полутонов), при капо 0 частоты возвращаются без переписи записи;
+//   • неглавные дорожки не тронуты («мы очень скоро уберем дорожки как концепцию…
+//     не тратим силы впустую»): у неглавной струнной дорожки капо по-прежнему своё
+//     и её собственная карта аккордов переписывается одна.
 //
 // Прогон держит пять вещей:
 //   1) СТАТИКА: плашка на месте рядом со строем, список 0…12 без окна,
 //      скрытие на клавишах, одна атомарная запись истории.
-//   2) МОДЕЛЬ: G#m → Em, C#m → Am, D# → B; тональность на N ниже; форма
-//      сбрасывается (она принадлежит имени), запись возвращается при снятии.
-//   3) ЗВУК: до и после — одни и те же частоты (сдвиг записи и подъём капо
-//      взаимно сокращаются, двойного сдвига нет).
+//   2) МОДЕЛЬ (главная): имена G#m|C#m|D# и globalKey G#m прежние при капо 4;
+//      пилюля тональности показывает звучащий ключ (Cm); хваты/ноты целы.
+//   3) ЗВУК: тот же хват на поднятом строе звучит ровно в 2^(N/12) раз выше
+//      (подъём ровно на N полутонов, без двойного сдвига), на капо 0 возвращается.
 //   4) ДОРОЖКИ: у неглавной дорожки своё капо, она переписывается одна,
 //      главная не тронута, ступени считаются в «песенном» мире.
 //   5) ФАЙЛ И ИСТОРИЯ: поле `capo` дорожки пишется/читается, ноль — нет;
-//      Ctrl+Z возвращает всё одним шагом.
+//      Ctrl+Z/Ctrl+Y возвращают/ставят капо одним шагом, не трогая запись.
 //
 // Запуск: node dev/tests/b12-capo-0886.js
 
@@ -32,9 +37,6 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
-const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-const ROADMAP = fs.readFileSync(path.join(ROOT, 'ROADMAP.md'), 'utf8');
 const CHANGELOG = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
 
 let passed = 0;
@@ -67,10 +69,6 @@ function ruleFrom(selectorStart, mustMatch) {
 // 1. Статика
 // =====================================================================
 {
-  assert(HTML.includes('ver 0.908'), 'STRUCHORD.html header is ver 0.908');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v908';"), 'sw.js CACHE_NAME is struchord-v908');
-  assert(README.includes('`0.908`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.908**'), 'ROADMAP header is 0.906');
   assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.907 entry');
 
   // А. Плашка стоит рядом со строем, в одной панели песни-свойств.
@@ -119,19 +117,28 @@ function ruleFrom(selectorStart, mustMatch) {
     'в файл пишется необязательное поле capo — только у неглавных струнных и только ненулевое');
   assert(HTML.includes('if (want) t.capo = want; else delete t.capo;'), 'ноль хранится как отсутствие поля');
 
-  // Е. Двойного сдвига нет: звук считает капо, запись опускается на столько же.
+  // Е. Новая модель 0.920 (B-137 п.4): звук считает капо, запись главной НЕ переписывается.
   assert(/const capo = (?:typeof activeCapoFactor === 'function' \? )?activeCapoFactor\(\)/.test(HTML),
     'аккомпанемент поднимается на капо активной дорожки');
   assert(HTML.includes('function activeCapoFactor()') && HTML.includes('Math.pow(2, activeTrackCapo() / 12)'),
     'множитель ровно 2^(N/12)');
-  assert(!/function songStringFreqs\(\)[\s\S]{0,400}songCapoFactor\(\)/.test(HTML),
-    'старый песенный множитель в аккомпанементе больше не применяется — иначе сдвиг был бы двойным');
-  assert(HTML.includes('const delta = cur - want;'), 'запись опускается на delta = прежний − новый');
+  assert(HTML.includes("const capo = typeof activeCapoFactor === 'function' ? activeCapoFactor() : songCapoFactor();"),
+    'аккомпанемент берёт множитель activeCapoFactor (у главной он равен капо песни)');
+  assert(!HTML.includes('function transposeSongNotation('),
+    'переписывающей запись песни функции transposeSongNotation больше нет');
+  {
+    const i0 = HTML.indexOf('function applySongCapoChange(');
+    const i1 = HTML.indexOf('window.applySongCapoChange = applySongCapoChange;', i0);
+    const block = i0 > 0 && i1 > i0 ? HTML.slice(i0, i1) : '';
+    assert(block.includes('songCapo = want;'), 'капо главной меняет songCapo');
+    assert(!block.includes('transposeChord(') && !block.includes('ev.chord') && !block.includes('globalKey ='),
+      'капо главной не меняет ни ev.chord, ни globalKey');
+    assert(!block.includes('ev.fingering') && !block.includes('fingers') && !block.includes('ev.notes'),
+      'капо главной не сбрасывает ручные хваты/пальцы и не трогает ноты');
+    assert(!block.includes('T.setCapo('), 'и не вызывает Tracks.setCapo (главной хваты не чистятся)');
+  }
 
-  // Ж. Форма принадлежит имени, запись ступеней — «песенному» миру.
-  assert(/delete ev\.fingering;[\s\S]{0,120}delete ev\.fingers;/.test(HTML.slice(HTML.indexOf('function transposeSongNotation'))),
-    'при переписывании формы старых имён сбрасываются');
-  assert(HTML.includes('dropPreferredFingeringsAt(s.id, sq.id, ei)'), 'и запомненный хват на ячейке тоже');
+  // Ж. Ступени по-прежнему считаются в «песенном» мире (у главной сдвиг 0).
   assert(HTML.includes('getCellDegreeLabel(analysis, capoDegreeChord(chord), key)'),
     'подпись ступени считается по аккорду в «песенной» записи');
   assert(HTML.includes('function activeCapoNotationShift()'), 'разница капо дорожки и песни считается отдельно');
@@ -220,9 +227,12 @@ async function runLive() {
     return sh ? sh.join(',') : '';
   })()`);
 
-  // Песня владельца: G#m | C#m | D# — при капо 4 это Em | Am | B.
+  // Песня G#m | C#m | D# записана вручную (keyMode = 'manual'): звучащая тональность
+  // от записанного globalKey считается без вмешательства авто-детекта ключа.
   w.eval(`
     startNewSongFromHome();
+    keyMode = 'manual';
+    globalKey = 'G#m';
     sections = [{ id: 1, type: 'Verse', repeat: 1, key: 'G#m', shift: null, timeSig: null, bpm: null, strumPattern: null, squares: [
       { id: 101, repeat: 1, customBeats: null, events: [
         { chord: 'G#m', span: 2, timeSig: null },
@@ -232,10 +242,17 @@ async function runLive() {
       ] }
     ] }];
     if (window.StruChordTracks) { window.StruChordTracks.resetToEmpty(); window.StruChordTracks.addTrack('guitar'); }
+    DOM.rootKey.value = 'G#m';
     render();
     resetHistory();
   `);
-  await sleep(200);
+  await sleep(350);
+  w.eval(`
+    keyMode = 'manual'; globalKey = 'G#m';
+    sections[0].key = 'G#m'; sections[0].shift = null;
+    DOM.rootKey.value = 'G#m'; render(); resetHistory();
+  `);
+  await sleep(150);
   assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'исходная запись: G#m | C#m | D#');
   assert.strictEqual(key(), 'G#m', 'тональность песни — G#m');
   assert.strictEqual(pillName(), 'без каподастра', 'плашка капо говорит «без каподастра»');
@@ -262,54 +279,94 @@ async function runLive() {
     ok('Плашка рядом со строем: список ладов 0…12 без окна, клик ставит капо');
   }
 
-  // --- 2. Модель: запись переписана вниз, тональность тоже ------------------
+  // --- 2. Модель: запись главной прежняя, звучащая тональность на пилюле ----
+  const keyPillText = () => doc.getElementById('keyPillName').textContent;
+  const tlKeyPillText = () => doc.getElementById('tlKeyPillName').textContent;
   {
-    assert.deepStrictEqual(chords(), ['Em', 'Am', 'B', ''],
-      'капо 4: G#m → Em, C#m → Am, D# → B (пример владельца)');
-    assert.strictEqual(key(), 'Em', 'тональность шапки ушла на те же 4 полутона');
-    assert.strictEqual(w.eval('songCapo'), 4, 'у главной дорожки капо живёт в песне');
+    assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''],
+      'капо 4 на главной НЕ переписывает аккорды: остаётся G#m, C#m, D#');
+    assert.strictEqual(key(), 'G#m', 'внутренний globalKey остаётся прежним (G#m)');
+    assert.strictEqual(w.eval('sections[0].key'), 'G#m', 'и тональность секции sec.key не меняется');
+    assert.strictEqual(w.eval(`document.getElementById('rootKey').value`), 'G#m',
+      'скрытый селектор #rootKey держит записанный ключ');
+    assert.strictEqual(w.eval('songCapo'), 4, 'у главной дорожки капо живёт в песне (songCapo = 4)');
     const inputs = JSON.parse(w.eval(`JSON.stringify([...document.querySelectorAll('#sectionsContainer .chord-input')].map(i => i.value))`));
-    assert.deepStrictEqual(inputs.slice(0, 3), ['Em', 'Am', 'B'], 'в клетках сетки стоят новые имена');
-    assert.strictEqual(w.eval(`sections[0].squares[0].events[0].fingering || ''`), '',
-      'форма G#m сброшена: она принадлежала прежнему имени');
-    const shapeAfter = shapeOf(0);
-    assert.strictEqual(shapeAfter, '0,2,2,0,0,0', 'под новое имя подобрана форма Em');
-    ok('Модель: запись опущена на 4 полутона, тональность и формы — вместе с ней');
+    assert.deepStrictEqual(inputs.slice(0, 3), ['G#m', 'C#m', 'D#'], 'в клетках сетки стоят прежние имена');
+    assert.strictEqual(shapeOf(0), shapeBefore, 'хват первой ячейки не переподбирался под новое имя');
+    assert.strictEqual(keyPillText(), 'Cm', 'пилюля тональности в шапке показывает звучащий ключ: G#m + 4 п. = Cm');
+    assert.strictEqual(tlKeyPillText(), 'Cm', 'и пилюля тональности на ленте показывает тот же звучащий Cm');
+    ok('Модель 0.920: имена и globalKey в записи прежние, пилюля тональности звучащая');
   }
 
-  // --- 3. Звук не изменился: сдвиг записи и подъём капо сокращаются --------
+  // --- 3. Звук поднимается капо ровно на +4 полутона (при том же хвате) ------
   {
     const freqsAfter = freqsOf(0);
-    assert.deepStrictEqual(freqsAfter, freqsBefore,
-      'частоты аккомпанемента до и после капо 4 совпадают до третьего знака');
+    assert.strictEqual(freqsAfter.length, freqsBefore.length, 'на том же хвате звучат те же 6 струн');
+    freqsBefore.forEach((f, idx) => {
+      assert(Math.abs(freqsAfter[idx] - f * Math.pow(2, 4 / 12)) < 0.01,
+        `струна ${idx}: звук поднят ровно на 2^(4/12) (было ${f} Гц, стало ${freqsAfter[idx]} Гц)`);
+    });
     const ratio = w.eval(`songStringFreqs()[0] / noteToFrequency(b39GuitarTuningNotes()[0])`);
     assert(Math.abs(ratio - Math.pow(2, 4 / 12)) < 1e-6, 'строй поднят ровно на 2^(4/12) — без двойного сдвига');
-    ok('Звук тот же: форма Em на капо 4 звучит как форма G#m без капо');
+    ok('Звук: прежний хват на капо 4 звучит ровно на +4 полутона выше своего звука на капо 0');
   }
 
   // --- 4. История: один шаг на включение, один на выключение ---------------
   {
     w.eval('undoEdit()');
     await sleep(200);
-    assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'Ctrl+Z вернул запись одним шагом');
-    assert.strictEqual(key(), 'G#m', 'и тональность');
-    assert.strictEqual(w.eval('songCapo'), 0, 'и сам каподастр');
+    assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'Ctrl+Z оставил запись прежней');
+    assert.strictEqual(key(), 'G#m', 'и globalKey');
+    assert.strictEqual(w.eval('songCapo'), 0, 'и вернул каподастр в 0 одним шагом');
     assert.strictEqual(pillName(), 'без каподастра', 'плашка снова «без каподастра»');
+    assert.strictEqual(keyPillText(), 'G#m', 'подпись тональности вернулась к записанному G#m за 1 шаг');
+    assert.strictEqual(tlKeyPillText(), 'G#m', 'и на ленте тоже');
+    assert.deepStrictEqual(freqsOf(0), freqsBefore, 'и звук сразу вернулся к исходному');
     w.eval('redoEdit()');
     await sleep(200);
-    assert.deepStrictEqual(chords(), ['Em', 'Am', 'B', ''], 'Ctrl+Y вернул капо 4 целиком');
-    ok('История: включение и выключение капо — по одному шагу отмены');
+    assert.strictEqual(w.eval('songCapo'), 4, 'Ctrl+Y вернул капо 4 одним шагом');
+    assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'и запись при этом по-прежнему не переписана');
+    assert.strictEqual(key(), 'G#m', 'globalKey не изменился');
+    assert.strictEqual(keyPillText(), 'Cm', 'звучащая подпись снова Cm');
+    ok('История: включение и выключение капо — по одному шагу, запись не трогается');
   }
 
-  // --- 5. Выключение капо возвращает запись --------------------------------
+  // --- 5. Выключение капо и целость ручных хватов и ладов нот --------------
   {
     w.eval('setActiveTrackCapo(0)');
     await sleep(200);
-    assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'снятие капо вернуло запись на 4 вверх');
-    assert.strictEqual(key(), 'G#m', 'и тональность');
+    assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'снятие капо оставило прежние имена');
+    assert.strictEqual(key(), 'G#m', 'и globalKey');
     assert.strictEqual(pillName(), 'без каподастра', 'плашка снова «без каподастра»');
     assert.deepStrictEqual(freqsOf(0), freqsBefore, 'и звук снова тот же');
-    ok('Выключение капо: запись и тональность вернулись как были');
+
+    // Ручной хват и записанные ноты ячейки: при капо 4 лады НЕ сдвигаются
+    // и ни одна нота НЕ удаляется (прежний transposeSongNotation убирал это).
+    w.eval(`
+      sections[0].squares[0].events[0].fingering = '4,6,6,4,4,4';
+      sections[0].squares[0].events[0].notes = [
+        { start: 0, dur: 0.5, string: 3, fret: 2 },
+        { start: 0.5, dur: 0.5, string: 2, fret: 3 }
+      ];
+      render();
+    `);
+    await sleep(120);
+    w.eval('setSongCapoFromUi(4)');
+    await sleep(200);
+    assert.strictEqual(w.eval('songCapo'), 4, 'селектор капо песни поставил songCapo = 4');
+    assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'и тоже не переписал имена');
+    assert.strictEqual(w.eval('sections[0].squares[0].events[0].fingering'), '4,6,6,4,4,4',
+      'ручной хват ячейки сохранён на том же ладу формы');
+    assert.deepStrictEqual(
+      JSON.parse(w.eval(`JSON.stringify(sections[0].squares[0].events[0].notes.map(n => n.fret))`)),
+      [2, 3],
+      'лады ev.notes НЕ сдвинуты на −4 и ни одна нота не удалена');
+    w.eval('setSongCapoFromUi(0)');
+    await sleep(200);
+    assert.strictEqual(w.eval('songCapo'), 0, 'капо снят через UI');
+    w.eval(`delete sections[0].squares[0].events[0].notes; render();`);
+    assert.deepStrictEqual(freqsOf(0), freqsBefore, 'и после капо 4 → 0 звук первой формы вернулся');
+    ok('Выключение капо и ноты: лады неизменны, ничего не удалено, звук вернулся при 0');
   }
 
   // --- 6. Свой капо у неглавной дорожки ------------------------------------
@@ -358,7 +415,7 @@ async function runLive() {
     ok('Клавиши: капо нет ни в модели, ни в плашке');
   }
 
-  // --- 8. Микшер и API: из интерфейса — то же значение, что и плашка -----
+  // --- 8. Микшер и API: UI ставит капо песни (звук), запись не переписывает ---
   {
     const guitarId = w.eval(`window.StruChordTracks.state().tracks[0].id`);
     w.eval(`window.StruChordTracks.setActive(${guitarId}); render(); resetHistory();`);
@@ -366,10 +423,12 @@ async function runLive() {
     assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'перед проверкой запись исходная');
     w.eval('setSongCapoFromUi(2)');
     await sleep(250);
-    assert.strictEqual(w.eval('songCapo'), 2, 'выбор в микшере ставит капо песни');
-    assert.deepStrictEqual(chords(), ['F#m', 'Bm', 'C#', ''],
-      'и переписывает запись так же, как плашка: G#m → F#m, C#m → Bm, D# → C#');
-    assert.strictEqual(key(), 'F#m', 'тональность тоже поехала на 2');
+    assert.strictEqual(w.eval('songCapo'), 2, 'выбор в UI ставит капо песни');
+    assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''],
+      'и НЕ переписывает запись: G#m | C#m | D# остаются как были');
+    assert.strictEqual(key(), 'G#m', 'записанная тональность тоже на месте');
+    assert.strictEqual(doc.getElementById('keyPillName').textContent, 'Bbm',
+      'а пилюля показывает звучащую тональность: G#m + 2 п. = Bbm');
     w.eval('undoEdit()');
     await sleep(200);
     assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''], 'одна отмена возвращает всё');
@@ -377,12 +436,12 @@ async function runLive() {
     w.eval('setSongCapo(2)');
     await sleep(250);
     assert.deepStrictEqual(chords(), ['G#m', 'C#m', 'D#', ''],
-      'программный setSongCapo (0.631) по-прежнему только поднимает звук');
+      'программный setSongCapo (0.631) тоже только поднимает звук');
     assert(Math.abs(w.eval('songStringFreqs()[0] / noteToFrequency(b39GuitarTuningNotes()[0])') - Math.pow(2, 2 / 12)) < 1e-6,
       'и его звук считается от капо песни');
     w.eval('setSongCapo(0)');
     await sleep(150);
-    ok('Микшер и API: интерфейс меняет запись, программный setSongCapo 0.631 не тронут');
+    ok('Микшер/UI и API: капо главной поднимает звук и не меняет запись');
   }
 
   assert(!errors.length, 'по ходу прогона ошибок нет: ' + errors.join(' | '));

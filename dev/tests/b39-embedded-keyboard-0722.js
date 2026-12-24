@@ -1,9 +1,10 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* B-39: встроенная панель клавиатуры, контекст и мобильная прокрутка. */
 const assert = require('assert');
 const puppeteer = require('puppeteer');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
- const browser = await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium', args:['--no-sandbox']});
+ const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
  try {
   const page=await browser.newPage(), errors=[];
   page.on('pageerror', e=>errors.push(e.message));
@@ -29,7 +30,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   assert.match(await page.$eval('.b39-keys-title',e=>e.textContent),/Am/);
   await page.evaluate(id=>{let T=StruChordTracks,s=sections[0],q=s.squares[0];T.setTrackChord(id,T.cellKey(s,q,1),'');},other);
   await wait(150); pos=await page.evaluate(()=>StruChordKeys.last()); assert.equal(pos.chord,null);
-  assert.match(await page.$eval('.b39-keys-body',e=>e.textContent),/нет аккорда активной дорожки/);
+  const empty1=await page.evaluate(()=>{const b=document.querySelector('.b39-keys-body'),svg=b.querySelector('svg');return {aria:svg&&svg.getAttribute('aria-label'),insets:b.querySelectorAll('.b39-key-inset').length,count:document.querySelector('#b39KeysPanel .b39-keys-count').textContent};});
+  assert(empty1.aria&&/без выбранного аккорда/.test(empty1.aria),'живой aria-label пустой панели: '+empty1.aria);assert.equal(empty1.insets,0,'в пустой ячейке 0 каёмок нот');assert.equal(empty1.count,'—','счётчик пустой панели — «—»');
   await page.evaluate(()=>StruChordTracks.setActive(1)); await wait(100); assert.equal((await page.evaluate(()=>StruChordKeys.last())).chord,'G');
   await page.evaluate(()=>songStore.dispatch('test/change-chord',()=>{sections[0].squares[0].events[1].chord='Dm';}));
   assert.equal((await page.evaluate(()=>StruChordKeys.last())).chord,'Dm','правка аккорда обновляет панель');
@@ -78,7 +80,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // При новом содержимом по тому же ключу старая строка не остаётся.
   await page.evaluate(()=>{songStore.dispatch('test/empty',()=>{sections[0].squares[0].events[0].chord='';sections[0].squares[0].events[1].chord='';});StruChordKeys.open();});
   assert.equal((await page.evaluate(()=>StruChordKeys.last())).chord,null);
-  assert.match(await page.$eval('.b39-keys-body',e=>e.textContent),/нет аккорда/);
+  const empty2=await page.evaluate(()=>{const b=document.querySelector('.b39-keys-body'),svg=b.querySelector('svg');return {aria:svg&&svg.getAttribute('aria-label'),insets:b.querySelectorAll('.b39-key-inset').length,count:document.querySelector('#b39KeysPanel .b39-keys-count').textContent};});
+  assert(empty2.aria&&/без выбранного аккорда/.test(empty2.aria),'после очистки аккордов живой aria-label: '+empty2.aria);assert.equal(empty2.insets,0);assert.equal(empty2.count,'—');
   // Настоящий вход с телефона: «Ещё» раскрывает клавиатуру и микшер.
   const mobile=await browser.newPage(); await mobile.setViewport({width:390,height:844});
   await mobile.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));

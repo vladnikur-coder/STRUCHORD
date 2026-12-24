@@ -748,18 +748,34 @@
     // Один шаг pad-фигуры: сопоставляем план с живыми голосами дорожки.
     // Общий тон -> продление, изменённый -> слайд, лишний -> затухание,
     // новый -> наплыв. Паузы между ячейками нет ни при каком исходе.
+    function padReleaseLine(trackId, fromTime, fade) {   // B-136: мягко отпустить живые голоса pad этой дорожки
+      var key = String(trackId);
+      var list = padLines.get(key) || [];
+      var f = Number.isFinite(fade) && fade >= 0 ? fade : .12;
+      list.forEach(function (v) {
+        if (v && !v.dead) padRelease(v, fromTime, fromTime + f);
+      });
+      padLines.set(key, []);
+    }
     function padStep(ctx, channel, trackId, st, start, dur, level) {
       var target = voiceTarget(channel);
       if (!target) return;
-      var info = st && st.pad;
+      st = st || {};
+      var info = st.pad;
       var notes = (Array.isArray(st.notes) ? st.notes : []).map(Number)
         .filter(function (n) { return Number.isFinite(n); });
-      if (!info || !notes.length) {                 // запасной путь как в 0.779
+      var key = String(trackId);
+      var line = (padLines.get(key) || []).filter(function (v) { return !v.dead && v.end + v.tail > start; });
+      // B-136: пауза/тишина (silence или пустой notes:[]) отпускает текущий pad, а не оставляет его гудеть.
+      if (st.silence || (info && info.silence) || !notes.length) {
+        padReleaseLine(trackId, start, .12);
+        return;
+      }
+      if (!info) {                                  // запасной путь как в 0.779
+        padReleaseLine(trackId, start, .12);
         notes.forEach(function (m) { playNote(ctx, channel, m, start, dur, level); });
         return;
       }
-      var key = String(trackId);
-      var line = (padLines.get(key) || []).filter(function (v) { return !v.dead && v.end + v.tail > start; });
       var lead = Math.max(.05, Math.min(Number(info.lead) || .35, dur * .45));
       // 0.785 (B-113): смена аккорда больше НЕ опережает щелчок. Граница
       // ячейки — это сам щелчок; изгиб, уход старых нот и наплыв новых идут
@@ -768,8 +784,9 @@
       // ячейка продлевает их обычным padExtend(), лишних источников нет.
       var boundary = start + dur;
       var end = boundary + lead;
+      // B-136: info.release без карты тоже отпускает ноты, а не продлевает их через hold.
       var map = Array.isArray(info.map) && info.map.length ? info.map
-        : notes.map(function (n) { return { from: n, to: null, kind: 'hold' }; });
+        : notes.map(function (n) { return { from: n, to: null, kind: info.release ? 'release' : 'hold' }; });
       var nextLine = [], used = [], litNotes = [];
       map.forEach(function (p) {
         if (p.from !== null && p.from !== undefined) {
@@ -804,7 +821,11 @@
       line.forEach(function (v) {
         if (used.indexOf(v) < 0 && nextLine.indexOf(v) < 0) padRelease(v, start, start + crossfade);
       });
-      padLines.set(key, nextLine);
+      // B-136: явный info.release гарантирует отпускание любого ещё живого голоса линии.
+      if (info.release) {
+        line.forEach(function (v) { if (!v.dead && nextLine.indexOf(v) >= 0) padRelease(v, end - lead, end); });
+      }
+      padLines.set(key, nextLine.filter(function (v) { return v && !v.dead; }));
       // 0.763 / 0.786 (B-114): звучащие клавиши подсвечиваются и в
       // непрерывной линии pad. Раньше здесь читали v.midi — но padGlide()
       // помечает голос нотой СЛЕДУЮЩЕГО аккорда заранее, поэтому с 0.785
@@ -847,9 +868,9 @@
       state.tracks.forEach(function (track) {
         if (track.instrument !== 'keys') return;
         var chord = T.trackChord(track.id, cell, ev);
-        if (!chord) { stats.skippedGhost++; return; }   // призрак не звучит
+        if (!chord) { padReleaseLine(track.id, evStart, .12); stats.skippedGhost++; return; }   // призрак не звучит, старый pad гасится
         var gain = effectiveGain(state, track);
-        if (gain <= 0) { stats.skippedMuted++; return; }
+        if (gain <= 0) { padReleaseLine(track.id, evStart, .12); stats.skippedMuted++; return; }
         var channel = channelFor(ctx, track.id, gain, track.timbre);
         if (!channel) return;
         var range = T.keyRange(track.id);
@@ -885,6 +906,8 @@
             if (st.timbre === 'pad' && channel.__timbre === 'pad' && st.pad) {
               padStep(ctx, channel, track.id, st, evStart + at, len, level);
             } else {
+              // B-136: уход с pad-шага на обычную ноту/паузу отпускает оставшуюся pad-линию дорожки.
+              padReleaseLine(track.id, evStart + at, .12);
               (Array.isArray(st.notes) ? st.notes : []).forEach(function (midi) {
                 var dynamics=Number.isFinite(st.gain) ? st.gain : null;
                 playNote(ctx, channel, midi, evStart + at, len, level * (dynamics===null ? 1 : dynamics), dynamics);
@@ -892,6 +915,7 @@
             }
           });
         } else {
+          padReleaseLine(track.id, evStart, .12);
           notes.forEach(function (midi) { playNote(ctx, channel, midi, evStart, seconds, level); });
         }
       });
@@ -1017,6 +1041,9 @@
       voices.forEach(function (src) { try { src.stop(); } catch (e) {} });
       voices.clear();
       prevByTrack.clear();
+      padLines.forEach(function (list) {   // B-136: на всякий случай гасим и src линий напрямую
+        (Array.isArray(list) ? list : []).forEach(function (v) { if (v && v.src) { try { v.src.stop(); } catch (e) {} } });
+      });
       padLines.clear();   // 0.782: Стоп рвёт непрерывную линию pad
       // B-39 STAGE5: снимаем подсветку шагов, если она была запланирована.
       var Acc = HOST.StruChordAccomp;

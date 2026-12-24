@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.699 · B-12.12 «Таб-вставка»: аудит всего жеста переноса.
 // Проверяет пять находок ручной проверки 0.698 и то, что прежнее поведение
 // не сломалось:
@@ -13,10 +14,9 @@
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer');
-const sparticuz = require('@sparticuz/chromium').default;
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const OUT_DIR = path.join(__dirname, '..', 'bench', 'results', 'tab-drag-0.699');
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-drag-0.699');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const results = [];
@@ -100,10 +100,7 @@ const dragState = (page) => page.evaluate(() => ({
 }));
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await sparticuz.executablePath(),
-    args: [...sparticuz.args, '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
   const pageErrors = [];
   fs.mkdirSync(OUT_DIR, { recursive: true });
 

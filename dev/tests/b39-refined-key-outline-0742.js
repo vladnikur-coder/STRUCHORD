@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Тонкая скруглённая каёмка внутри клавиш и значки углов без пересечения рамки. */
 const assert=require('assert'),puppeteer=require('puppeteer');
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  for(const scale of [100,125,150]){
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewport({width:1440,height:900});await page.evaluateOnNewDocument(s=>{localStorage.setItem('struchord-theme','light');localStorage.removeItem('struchord-scheme');localStorage.setItem('struchord-ui-scale',String(s));localStorage.setItem('struchord-default-instrument','keys');},scale);await page.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');
   await page.evaluate(()=>{startNewSongFromHome();addSection('Verse');sections[0].squares[0].events[0].chord='C#';document.getElementById('showFingers').checked=true;StruChordTracks.setTrackKeyboardSize(1,25);StruChordKeys.open();});await new Promise(r=>setTimeout(r,180));

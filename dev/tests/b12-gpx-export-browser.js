@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Браузерная приёмка B-12.9.8: экспорт в Guitar Pro 6 из настоящей страницы.
  *
  * Нужен локальный сервер: python3 -m http.server 8000 в корне репозитория
@@ -12,8 +13,8 @@
  */
 const fs = require('fs');
 const path = require('path');
-const sparticuz = require('@sparticuz/chromium').default;
 const puppeteer = require('puppeteer-core');
+const { closeBrowser } = require('./helpers/close-browser');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let fails = 0;
@@ -24,24 +25,15 @@ const ok = (name, cond, extra = '') => {
 
 (async () => {
   const song = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'gp-export-roundtrip-song.json'), 'utf8'));
-  const browser = await puppeteer.launch({
-    args: [...sparticuz.args, '--no-sandbox'],
-    executablePath: await sparticuz.executablePath(),
-    headless: 'shell',
-    defaultViewport: { width: 1440, height: 1000 },
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: ['/tmp/al2023/lib', '/tmp/libs/al2023/lib', '/tmp/dist/Release/lib', process.env.LD_LIBRARY_PATH]
-        .filter(Boolean).join(':'),
-    },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'], defaultViewport: { width: 1440, height: 1000 } }));
+  try {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(String(error)));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push('console: ' + message.text());
   });
-  await page.goto(`http://127.0.0.1:8000/STRUCHORD.html?view=editor&acc=${Date.now()}`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html'}?view=editor&acc=${Date.now()}`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction('typeof addSection === "function"');
   await page.evaluate((value) => {
     localStorage.setItem('struchord_songs', JSON.stringify([value]));
@@ -58,12 +50,19 @@ const ok = (name, cond, extra = '') => {
     HTMLAnchorElement.prototype.click = function () { if (this.download) window.__downloadName = this.download; };
   });
 
-  // 1. Окно выбора формата.
+  // 1. Окно выбора формата (читаем открытый диалог по его кнопке GP6, а не первый шаблон в DOM).
   await page.click('.toolbar button[onclick="exportSong()"]');
   await page.waitForSelector('#gpExportGpBtn', { timeout: 15000 });
   ok('кнопка «Экспорт» открывает окно выбора формата', true);
-  const dialogText = await page.$eval('.strum-modal-content', (node) => node.textContent);
-  ok('в окне есть и своя песня, и Guitar Pro 6', /STRUCHORD/.test(dialogText) && /Guitar Pro 6/.test(dialogText));
+  const dialogInfo = await page.$eval('#gpExportGpBtn', (btn) => {
+    const modal = btn.closest('.strum-modal-content');
+    const ids = [...modal.querySelectorAll('button')].map((b) => b.id);
+    const must = ['gpExportStruchordBtn', 'gpExportGpBtn', 'gpExportCancelBtn'];
+    return { text: modal.textContent, buttons: ids, okButtons: must.every((id) => ids.includes(id)) && ids.every((id) => /^gpExport\w+Btn$/.test(id)) };
+  });
+  ok('в окне есть и своя песня, и Guitar Pro 6 (и остальные кнопки форматов экспорта)',
+    /STRUCHORD/.test(dialogInfo.text) && /Guitar Pro 6/.test(dialogInfo.text) && dialogInfo.okButtons,
+    dialogInfo.buttons.join(', '));
 
   // 2. Экспорт в Guitar Pro 6 и подробный отчёт.
   await page.click('#gpExportGpBtn');
@@ -166,7 +165,7 @@ const ok = (name, cond, extra = '') => {
   ok('темп доехал', songAfter.bpm === songBefore.bpm, `${songBefore.bpm} → ${songAfter.bpm}`);
 
   ok('в консоли браузера нет ошибок', errors.length === 0, errors.slice(0, 2).join(' | '));
-  await browser.close();
+  } finally { await closeBrowser(browser); }
   console.log(fails ? `\nПРОВАЛЕНО: ${fails}` : '\nALL OK');
   process.exit(fails ? 1 : 0);
 })().catch((error) => {

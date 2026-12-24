@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Края каёмки, включая толщину линии, целиком внутри выбранных клавиш. */
 const assert=require('assert'),puppeteer=require('puppeteer');
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>{localStorage.setItem('struchord-theme','light');localStorage.removeItem('struchord-scheme');localStorage.setItem('struchord-default-instrument','keys');});await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');
  const result=await p.evaluate(()=>{const box=document.createElement('div');box.style.cssText='position:fixed;left:-9999px;top:0';document.body.append(box);let bad=[],checked=0;
   for(const w of [14,16,28,55,90])for(const h of [12,40,100,260])for(const dark of [false,true]){

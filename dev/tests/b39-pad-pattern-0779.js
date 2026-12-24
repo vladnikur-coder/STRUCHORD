@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.779: pad перестал играть чужой рисунок. Раньше он его разрежал — и от
 // аккорда оставалась одна басовая нота, а второй удар в фанке был пустым.
 // Теперь pad собирает свой рисунок: аккорд целиком, от смены гармонии до
@@ -7,10 +8,7 @@
 const assert = require('assert'), puppeteer = require('puppeteer');
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium',
-    args: ['--no-sandbox']
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     page.on('pageerror', e => { throw Error(e.message); });

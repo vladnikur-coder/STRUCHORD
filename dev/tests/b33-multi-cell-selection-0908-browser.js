@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.908 · Реальный Chromium E2E (B-33):
  *   1. Обычный клик открывает круг аккордов (#chordWheelModal.open) без мультивыделения.
@@ -16,9 +17,6 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 
-if (fs.existsSync('/tmp/al2023/lib')) {
-  process.env.LD_LIBRARY_PATH = ['/tmp/al2023/lib', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
-}
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DOZHDI_PATH = path.join(ROOT, 'uploads', 'Звери - Дожди-Пистолеты.struchord.json');
@@ -57,31 +55,15 @@ function startStaticServer() {
   });
 }
 
-async function resolveChromium() {
-  if (process.env.CHROMIUM_BIN && fs.existsSync(process.env.CHROMIUM_BIN)) return process.env.CHROMIUM_BIN;
-  if (fs.existsSync('/tmp/chromium')) return '/tmp/chromium';
-  const sp = require('@sparticuz/chromium');
-  const mod = sp.default || sp;
-  return await mod.executablePath();
-}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const puppeteer = require('puppeteer');
-  const executablePath = await resolveChromium();
   const srv = process.env.STRUCHORD_URL ? null : await startStaticServer();
   const baseUrl = process.env.STRUCHORD_URL || srv.url;
 
-  const browser = await puppeteer.launch({
-    executablePath,
-    headless: 'new',
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: ['/tmp/al2023/lib', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
-    },
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] }));
 
   const errors = [];
   try {

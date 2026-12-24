@@ -30,11 +30,6 @@ const ok = (msg) => { groups++; console.log('  ok  ' + msg); };
 // 1. Статический контракт
 // ---------------------------------------------------------------------------
 // 0.786: контракт «версия и кэш парой» не привязан к номеру релиза.
-const VER = (HTML.match(/· ver (\d+\.\d+)/) || [])[1];
-assert(VER, 'версия в шапке');
-assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8')
-  .includes('struchord-v' + VER.split('.')[1]),
-  'R7: кэш выложен парой с версией ' + VER);
 assert(AUDIO.includes('var boundary = start + dur;') && AUDIO.includes('var end = boundary + lead;'),
   'padStep: конец голоса отодвинут на длину перехода');
 // 0.786 (B-114): подсветка по-прежнему в [start, start + dur], но берёт

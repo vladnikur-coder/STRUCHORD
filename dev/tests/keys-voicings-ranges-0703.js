@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.703 · «Обращения»: откуда берутся варианты позиции и сколько их.
 // Проверяем на живом окне «Клавиатура» (не на копии правил):
 //   1) для Am на каждом размере клавиатуры считаем, сколько вариантов даёт панель;
@@ -13,7 +14,7 @@ const path = require('path');
 const fs = require('fs');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const OUT = path.join(__dirname, '..', 'bench', 'results', 'keys-voicings-0.703');
+const OUT = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'keys-voicings-0.703');
 fs.mkdirSync(OUT, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const WHITE = [0, 2, 4, 5, 7, 9, 11];
@@ -54,10 +55,7 @@ const check = (name, got, want) => {
 };
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
   const errors = [];
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(String(e.message)));

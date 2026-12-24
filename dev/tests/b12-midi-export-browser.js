@@ -1,16 +1,16 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // E4: настоящий Chromium, клик MIDI → Blob → независимый SMF parser.
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
-const chromium = require('@sparticuz/chromium').default;
 const puppeteer = require('puppeteer-core');
 const { parseMidi } = require('midi-file');
+const { closeBrowser } = require('./helpers/close-browser');
 const root = path.resolve(__dirname, '../..');
 const output = process.env.B12_E4_RESULTS ? path.resolve(process.env.B12_E4_RESULTS) : null;
 const checks = [], errors = [];
 function check(name, ok, detail) { checks.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); assert.ok(ok, detail || name); }
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: [...chromium.args, '--no-sandbox'], headless: 'shell',
-    env: { ...process.env, LD_LIBRARY_PATH: ['/tmp/al2023/lib', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') } });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage(); page.on('pageerror', e => errors.push(e.message));
     await page.goto(process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html?view=editor', { waitUntil: 'load' });
@@ -24,9 +24,11 @@ function check(name, ok, detail) { checks.push({ name, ok: !!ok, detail }); cons
       const geometry = await page.evaluate(() => {
         const m = document.querySelector('#gpExportMidiBtn').closest('.strum-modal-content');
         const r = m.getBoundingClientRect(), b = m.querySelector('#gpExportCancelBtn').getBoundingClientRect();
-        return { x:r.x, y:r.y, width:r.width, height:r.height, bottom:r.bottom, cancelBottom:b.bottom, buttons:m.querySelectorAll('button').length, scroll:m.scrollHeight, client:m.clientHeight };
+        const ids = [...m.querySelectorAll('button')].map((x) => x.id);
+        const must = ['gpExportStruchordBtn','gpExportGpBtn','gpExportGp5Btn','gpExportMidiBtn','gpExportCancelBtn'];
+        return { x:r.x, y:r.y, width:r.width, height:r.height, bottom:r.bottom, cancelBottom:b.bottom, buttons:ids.length, coreOk:must.every(id => ids.includes(id)) && ids.every(id => /^gpExport\w+Btn$/.test(id)), scroll:m.scrollHeight, client:m.clientHeight };
       });
-      check(`четыре формата + Отмена, ${theme} ${width}×${height}`, geometry.buttons === 5);
+      check(`основные форматы + «Отмена» в окне (${geometry.buttons} кн.), ${theme} ${width}×${height}`, geometry.coreOk, JSON.stringify(geometry));
       check(`диалог и Отмена не обрезаны, ${theme} ${width}×${height}`, geometry.y >= 0 && geometry.bottom <= height && geometry.cancelBottom <= height && geometry.scroll <= geometry.client + 1, JSON.stringify(geometry));
       if (output) { fs.mkdirSync(output, { recursive: true }); await page.screenshot({ path: path.join(output, `formats-${theme}-${width}x${height}.png`) }); }
       await page.click('#gpExportCancelBtn');
@@ -54,5 +56,5 @@ function check(name, ok, detail) { checks.push({ name, ok: !!ok, detail }); cons
     check('нет ошибок страницы', errors.length === 0, errors.join(' | '));
     if (output) fs.writeFileSync(path.join(output, 'browser-checks.json'), JSON.stringify({ checks, errors, filename: result.name, format: midi.header }, null, 2));
     console.log(`${checks.length} ok / 0 FAIL`);
-  } finally { await browser.close(); }
+  } finally { await closeBrowser(browser); }
 })().catch(e => { console.error(e.stack); process.exitCode = 1; });

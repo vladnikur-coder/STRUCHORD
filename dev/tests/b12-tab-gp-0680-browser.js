@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // B-12.12 0.680: приёмка по отчёту 07 §7 (P0-1..P1-6) в настоящем Chromium:
 // 1) ⌥↑/⌥↓ (Move Up / Move Down) с сохранением лада/приёмов, защитой от коллизий, звуком и Undo;
 // 2) Ctrl+Del / ⌃− / ⌘Backspace (удаление такта / всех выделенных тактов), Shift+Del (доли),
@@ -13,8 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer');
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8000';
-const CHROMIUM = process.env.CHROMIUM_BIN || process.env.CHROME_PATH || '/tmp/chromium';
+const BASE_URL = (process.env.STRUCHORD_URL || process.env.BASE_URL || 'http://127.0.0.1:8000').replace(/\/STRUCHORD\.html(?:[?#].*)?$/i, '').replace(/\/+$/, '');
 const OUT_DIR = process.env.B12_GP_0680_RESULTS || '';
 
 let passed = 0;
@@ -514,16 +514,7 @@ async function runMobileCheck(browser) {
 
 (async () => {
   if (OUT_DIR) fs.mkdirSync(OUT_DIR, { recursive: true });
-  const browser = await puppeteer.launch({
-    executablePath: CHROMIUM,
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-    args: [
-      '--no-sandbox',
-      '--disable-dev-shm-usage',
-      '--font-render-hinting=none',
-      '--blink-settings=primaryPointerType=4,primaryHoverType=2',
-    ],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none', '--blink-settings=primaryPointerType=4,primaryHoverType=2'] }));
   try {
     await runDesktopSuite(browser, 1600, 1000, 'light', true);
     await runDesktopSuite(browser, 1280, 800, 'light', true);
@@ -575,11 +566,7 @@ async function runMobileCheck(browser) {
     }
 
     // Мобильный прогон без desktop pointer override
-    const mobileBrowser = await puppeteer.launch({
-      executablePath: CHROMIUM,
-      env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-      args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'],
-    });
+    const mobileBrowser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'] }));
     try {
       await runMobileCheck(mobileBrowser);
     } finally {

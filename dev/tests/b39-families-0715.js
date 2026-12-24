@@ -1,6 +1,8 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* B-39: связанные жанровые варианты, звук, старые пресеты и автоплан. */
 const assert=require('assert'), puppeteer=require('puppeteer');
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+const { ensureKeysSoundReady, measureSound } = require('./helpers/sound-meter'), { closeBrowser } = require('./helpers/close-browser');
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewport({width:320,height:640});
  await page.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');await page.evaluate(()=>localStorage.setItem('struchord-default-instrument','keys'));await page.reload();
  await page.evaluate(()=>{startNewSongFromHome();addSection('Verse');sections[0].squares[0].events[0].chord='Am';requestRender();StruChordTracks.setTrackKeyboardSize(1,49);});
@@ -8,9 +10,9 @@ const assert=require('assert'), puppeteer=require('puppeteer');
  assert.equal(data.length,9);for(const g of data){assert.deepStrictEqual(g.roles.map(x=>Number(x.slice(-1))),[0,1,2,3,2,1,4,1]);for(let meter=0;meter<3;meter++){assert.equal(new Set(g.patterns.map(x=>JSON.stringify(x.configs[meter].steps))).size,5,`${g.id}: пять различных вариантов`);for(const p of g.patterns){let c=p.configs[meter];assert.equal(c.steps.length,[8,6,12][meter]);assert(c.notes.length>0,`${p.id} звучит`);assert(c.notes.every(n=>n>=36&&n<=84));}}}
  // Старый рисунок не меняется и по-прежнему загружается по своему ID.
  const old=await page.evaluate(()=>{let A=StruChordAccomp,T=StruChordTracks;T.setPattern(1,'s:'+sections[0].id,{type:'style-blues-0',subdivision:2,swing:true});let raw={sections:JSON.parse(JSON.stringify(sections)),...T.exportForSave()},p=T.attach(raw,raw).tracks[0].patterns['s:'+sections[0].id];return {p,steps:A.buildSteps(p.type,2,4)};});assert.equal(old.p.type,'style-blues-0');assert.deepStrictEqual(old.steps,['B',null,'H','H','B',null,'H','H']);
- await page.evaluate(()=>openStrumPatternEditor('section',sections[0].id));await page.select('#b39AccGenre','hiphop');await page.click('[data-preset="family-hiphop-1"]');
- const before=await page.evaluate(()=>StruChordAudio.stats().notes);await page.click('#b39AccPreview');const after=await page.evaluate(()=>StruChordAudio.stats().notes);assert(after>before,'прослушивание использует аккорд песни');
+ await ensureKeysSoundReady(page);await page.evaluate(()=>openStrumPatternEditor('section',sections[0].id));await page.select('#b39AccGenre','hiphop');await page.click('[data-preset="family-hiphop-1"]');
+ const after=await measureSound(page,()=>page.click('#b39AccPreview'));assert(after.notes>0&&after.noteSources.length>0,'прослушивание использует аккорд песни');
  await page.click('#b39AccSave');const saved=await page.evaluate(()=>({p:StruChordTracks.patternFor(1,'s:'+sections[0].id),size:StruChordTracks.keyRange(1).size,chord:sections[0].squares[0].events[0].chord}));assert.equal(saved.p.type,'family-hiphop-1');assert.equal(saved.size,49);assert.equal(saved.chord,'Am');
  const restored=await page.evaluate(()=>{const T=StruChordTracks,raw={sections:JSON.parse(JSON.stringify(sections)),...T.exportForSave()};return T.attach(raw,raw).tracks[0].patterns['s:'+sections[0].id];});assert.equal(restored.type,'family-hiphop-1');
  assert.deepStrictEqual(errors,[]);console.log('B-39: 45 связанных рисунков, секции, 3 размера, старые песни и прослушивание — OK');
- }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});
+ }finally{await closeBrowser(browser);}})().catch(e=>{console.error(e);process.exit(1)});

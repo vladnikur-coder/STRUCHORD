@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.903 · Приёмка окна «Таб-вставка» и блока в реальном Chromium.
  *
@@ -35,7 +36,7 @@ const path = require('path');
 const puppeteer = require('puppeteer');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const OUT = path.join(__dirname, '..', 'bench', 'results', 'tab-editor-0.903');
+const OUT = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-editor-0.903');
 fs.mkdirSync(OUT, { recursive: true });
 
 const DOZHDI = [
@@ -260,11 +261,7 @@ if (card.error) {
 }
 
 (async () => {
-  const execPath = process.env.PUPPETEER_EXECUTABLE_PATH || (fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : undefined);
-  const browser = await puppeteer.launch({
-    executablePath: execPath, headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
   try {
     const VIEWPORTS = [
       { id: '1280x900', w: 1280, h: 900, themes: ['light', 'dark'], minStaffPct: 40, minStaff: 220 },
@@ -286,6 +283,7 @@ if (card.error) {
     for (const k of Object.keys(REAL)) {
       const f = path.join(UPLOADS, REAL[k]);
       realText[k] = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
+      check(`[real-${k}] обязательный файл из Git uploads/ присутствует: ${REAL[k]}`, realText[k] !== null, f);
     }
     // Ноты реального файла против реконструкции DOZHDI (start, string, fret).
     const asSet = (notes) => notes.map((n) => [n.start, n.string, n.fret].join(':')).sort().join('|');
@@ -296,8 +294,6 @@ if (card.error) {
         { type: sq.type, beats: sq.beats, notes: sq.notes.length, squares: real.sections[0].squares.length, repeat: sq.repeat, customBeats: sq.customBeats, tuning: real.tuning, ts: real.globalTimeSig });
       check('[real-dozhdi] ноты файла совпадают с реконструкцией DOZHDI (31/31)', asSet(sq.notes) === asSet(DOZHDI.map(([start, string, fret]) => ({ start, string, fret }))),
         { durs: [...new Set(sq.notes.map((n) => n.dur))], dots: sq.notes.filter((n) => n.dots).length });
-    } else {
-      info('[real-dozhdi] файла нет в uploads/ — проверяется только реконструкция', REAL.dozhdi);
     }
     if (realText.kukla) {
       const real = JSON.parse(realText.kukla);

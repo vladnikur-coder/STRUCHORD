@@ -1,8 +1,9 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* B-39: интерфейс удаления дорожки, защита, подтверждение и история. */
 const assert = require('assert');
 const puppeteer = require('puppeteer');
 (async () => {
-  const browser = await puppeteer.launch({executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium', args:['--no-sandbox']});
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     const errors=[]; page.on('pageerror', e=>errors.push(e.message));

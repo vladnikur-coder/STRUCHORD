@@ -1,7 +1,9 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // Experimental monkey patch in an isolated page ONLY; no change to application.
 // Tests the shape of the proposed adapter against real scheduling and export.
 const fs=require('fs'),path=require('path'),assert=require('assert'),puppeteer=require('puppeteer');
+const { ensureKeysSoundReady } = require('./helpers/sound-meter'), { closeBrowser } = require('./helpers/close-browser');
 function source(file){return fs.readFileSync(path.join(__dirname,'../prototypes',file),'utf8');}
 const bundle=`(()=>{
  const hand=(()=>{let module={exports:{}};${source('keyboard-hand-voicings.js')};return module.exports;})();
@@ -10,10 +12,10 @@ const bundle=`(()=>{
  const bridge=(()=>{let module={exports:{}},require=()=>section;${source('keyboard-runtime-bridge.js')};return module.exports;})();
  window.__experimentalBridge=bridge;
 })();`;
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewport({width:1440,height:900});
  await page.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));
- await page.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8024/STRUCHORD.html');await page.addScriptTag({content:bundle});
+ await page.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8024/STRUCHORD.html');await page.addScriptTag({content:bundle});await ensureKeysSoundReady(page);
  const result=await page.evaluate(async()=>{
   startNewSongFromHome();addSection('Verse');const T=StruChordTracks,id=T.state().activeTrackId,s=sections[0],sq=s.squares[0];
   songStore.dispatch('test/chords',()=>['C','Am','F','G'].forEach((chord,i)=>sq.events[i].chord=chord));
@@ -46,8 +48,8 @@ const bundle=`(()=>{
   const q=sq.events, cell=T.cellKey(s,sq,0),range=T.keyRange(id), track=T.track(id), notes=[36,48,52,55], span=q[0].span;
   const planned=experimental({trackId:id,cell,sec:s,sq,ev:q[0],ei:0,ts:'4/4',dur:span,span,chord:'C',key:'C',range,notes,noSwing:true});
   const exported=StruChordExport.stepsFor(track,cell,s,sq,q[0],0,'C','C',range,notes,span,'4/4');
-  const ctx=getAudioContext();await ctx.resume();const before=StruChordAudio.stats().notes;
-  StruChordAudio.scheduleEvent(ctx,s,sq,q[0],0,ctx.currentTime+.1,2,120,'4/4');const played=StruChordAudio.stats().notes-before;
+  const ctx=getAudioContext();await ctx.resume();window.__soundMeter.mark();
+  StruChordAudio.scheduleEvent(ctx,s,sq,q[0],0,ctx.currentTime+.1,2,120,'4/4');const played=window.__soundMeter.since().notes;
   const parts=StruChordExport.buildParts({sections,globalKey,globalTimeSig}), gpParts=StruChordExport.buildParts({sections,globalKey,globalTimeSig},{gp5:true});
   const midi=window.midiExportBytes(), gp5=window.gpExportBytesGP5(), gpx=window.gpExportBytes();
   StruChordAudio.stopAll();window.StruChordAccomp=original;StruChordAudio.setPatternPlanner(original.plan);
@@ -85,4 +87,4 @@ const bundle=`(()=>{
    console.log(name+' written pitches match');
  }
  assert.deepStrictEqual(errors,[]);console.log(`Experimental browser injection: ${result.played} notes scheduled; real MIDI, GP5 and GPX checked; application unchanged`);
- }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
+ }finally{await closeBrowser(browser)}})().catch(e=>{console.error(e);process.exit(1)});

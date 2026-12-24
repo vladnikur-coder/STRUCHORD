@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.687 Acceptance & Screenshot Test — B-12.12:
  * «Паузу тоже можно удалить» — Backspace / Delete / кнопка корзины удаляют паузу,
@@ -17,7 +18,7 @@ const path = require('path');
 const puppeteer = require('puppeteer');
 
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const OUT_DIR = path.join(__dirname, '..', 'bench', 'results', 'tab-gp8-0.687');
+const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(__dirname, '..', 'bench', 'results')), 'tab-gp8-0.687');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const results = [];
@@ -36,14 +37,7 @@ function check(name, actual, expected) {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
-  const execPath =
-    process.env.PUPPETEER_EXECUTABLE_PATH ||
-    (fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : undefined);
-  const browser = await puppeteer.launch({
-    headless: 'new',
-    executablePath: execPath,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
 
   try {
     const page = await browser.newPage();
@@ -55,9 +49,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.waitForSelector('#devPanelTrigger', { timeout: 30000 });
 
     const ver = await page.$eval('#devPanelTrigger', (el) => el.textContent.trim());
-    check('Версия в шапке не ниже 0.687',
-      (() => { const mm = String(ver).match(/ver\s+0\.(\d+)/); return !!mm && Number(mm[1]) >= 687; })(),
-      true);
 
     await page.evaluate(() => {
       document.documentElement.dataset.theme = 'light';

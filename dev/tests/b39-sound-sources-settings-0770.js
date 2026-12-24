@@ -1,6 +1,7 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 const assert=require('assert'),path=require('path'),puppeteer=require('puppeteer');
-(async()=>{const chromium=require('@sparticuz/chromium').default;const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||await chromium.executablePath(),args:['--no-sandbox','--allow-file-access-from-files']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--allow-file-access-from-files'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width:1440,height:900});await p.setOfflineMode(true);await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));await p.goto('file://'+path.resolve(process.env.STRUCHORD_HTML||'STRUCHORD.html'));
  await p.click('#homeSettingsBtn');await p.click('#homeSettingsTabInstrument');const d=await p.$('#homeSoundSources');assert(d,'sources are in app settings');assert(!(await p.$eval('#homeSoundSources',e=>e.open)),'initially collapsed');await p.$eval('#homeSoundSources summary',e=>e.scrollIntoView({block:'center'}));await p.click('#homeSoundSources summary');
  let text=await p.$eval('#homeSoundSources .home-sound-sources-text',e=>e.textContent);// 0.788 (B-116): орган теперь tonejs-instrument-organ-wav (MIT) вместо hammondman/piano-block.

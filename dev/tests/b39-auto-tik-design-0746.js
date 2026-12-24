@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Авто-бас и общие элементы «Тык»: только компьютерные экраны. */
 const assert=require('assert'),puppeteer=require('puppeteer');const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  for(const [w,h,scale,dark] of [[1440,900,125,false],[1280,720,150,true]]){
   const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.dismiss());await p.setViewport({width:w,height:h});await p.evaluateOnNewDocument(s=>{localStorage.setItem('struchord-default-instrument','keys');localStorage.setItem('struchord-ui-scale',String(s));},scale);await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');
   await p.evaluate(dark=>{startNewSongFromHome();addSection('Intro');addSection('Chorus');addSection('Verse');sections.forEach(s=>s.squares[0].events[0].chord='C');if(dark)document.documentElement.setAttribute('data-theme','dark');StruChordTracks.setTrackKeyboardSize(1,25);StruChordTracks.setBassRole(1,sections[0].id,'bass');StruChordTracks.setBassRole(1,sections[1].id,'nobass');StruChordKeys.open();},dark);await p.click('#b39KeysSettingsToggle');await p.evaluate(()=>window.scrollTo(0,900));await wait(150);

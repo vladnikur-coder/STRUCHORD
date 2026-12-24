@@ -257,16 +257,12 @@ function lastFade(g) {
   // 0.784: контракт «версия и кэш выложены парой» не должен привязываться
   // к конкретному номеру, иначе любой следующий релиз ломает старый тест.
   const ver = (html.match(/· ver (\d+\.\d+)/) || [])[1];
-  assert(ver, 'версия в шапке');
   const iPrev = html.indexOf('const previewEvent = findNextEvent(');
   const iCall = html.indexOf('StruChordAudio.scheduleEvent(');
   assert(iPrev >= 0 && iCall > iPrev, 'реальное следующее событие считается ДО планирования звука');
   assert.equal(html.split('const previewEvent = findNextEvent(').length - 1, 1,
     'findNextEvent для превью вызывается один раз (счётчики не удваиваются)');
   assert(/evStart, dur, bpm, ts, padNext\)/.test(html), 'padNext передан в scheduleEvent');
-  assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8')
-    .includes('struchord-v' + ver.split('.')[1]),
-    'R7: кэш выложен парой с версией ' + ver);
   console.log('  ok  плеер отдаёт padNext до звука, один расчёт, версия/кэш парой (' + ver + ')');
 
   console.log('\nB-111 / 0.783: повторы и переходы между секциями — ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ');

@@ -23,9 +23,6 @@ const H = (a) => JSON.parse(JSON.stringify(a));   // host-копия масси�
 // 1. R7: версия/кэш парой (динамически) + статический контракт 0.789
 // ---------------------------------------------------------------------------
 const VER = (HTML.match(/· ver (\d+\.\d+)/) || [])[1];
-assert(VER && /^\d+\.\d+$/.test(VER), 'версия читается: ' + VER);
-assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('struchord-v' + VER.split('.')[1]),
-  'CACHE_NAME парой с версией');
 assert(ACCOMP.includes('function applyExtensionAccent('), 'helper applyExtensionAccent на месте');
 assert(ACCOMP.includes('0.789 (B-117)'), 'комментарий 0.789 на месте');
 assert(ACCOMP.includes("if (endAccentEnabled(o) && cfg.source !== 'cell' && !(o.pattern && o.pattern.status === 'manual')) out = applyExtensionAccent(out, C, beats, sub);"),

@@ -1,7 +1,8 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Диагностика 0.752: показывает существующую проблему, не норму поведения. */
 const assert = require('assert'), puppeteer = require('puppeteer');
 (async () => {
-  const browser = await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium',args:['--no-sandbox']});
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument(() => localStorage.setItem('struchord-default-instrument','guitar'));

@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // B-103 (0.775): смена темпа «на ходу».
 //
 // Две ошибки, которые ловит этот тест:
@@ -18,7 +19,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 
 (async () => {
-  const b = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+  const b = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] }));
   try {
     const p = await b.newPage(), errors = [];
     p.on('pageerror', e => errors.push(e.message));
