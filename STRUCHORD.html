@@ -17032,7 +17032,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.916</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.917</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -38793,20 +38793,41 @@ html:not([data-theme='dark']):not([data-scheme]) .b39-keys-svg rect[fill="var(--
     return m0 * (t * t * t - 2 * t * t + t) + (-2 * t * t * t + 3 * t * t);
   }
 
-  // Прежняя цель позиционирования: рука без первой (самой низкой) ноты, медиана хвата в центре окна.
+  // 0.917: цель позиционирования окна — безопасная зона для всех нот хвата, а не одна медиана в центре.
   function keysFocusTarget(range, notes, resWidth, whiteW) {
+    // 0.917 (уточнение владельца после просмотра 0.916): «камера много двигается без надобности
+    // и иногда оставляет крайние ноты у самого края клавиатуры». Окно больше не центрирует одну
+    // ноту при каждой смене ячейки: оно стоит (null), пока все ноты хвата лежат в комфортной зоне —
+    // центральных 72% ширины окна (по 14% запаса от левого и правого краёв).
     if (!body || !(body.scrollWidth > body.clientWidth)) return null;
-    var hand = notes.length > 1 ? notes.slice(1) : notes;
-    var focus = hand.length ? hand[Math.floor(hand.length / 2)] : range.low;
-    var layout = keyLayout(range.low, range.high, whiteW, keyboardWhiteHeight);
-    var focusKey = null;
-    for (var i = 0; i < layout.keys.length; i++) {
-      if (layout.keys[i].midi === focus) { focusKey = layout.keys[i]; break; }
+    if (!notes || !notes.length || !(resWidth > 0)) return null;
+    var curSvg = body.querySelector('svg.b39-keys-svg') || body.firstElementChild;
+    if (!curSvg || curSvg.tagName.toLowerCase() !== 'svg') return null;
+    var scale = body.scrollWidth / resWidth;
+    var minLeft = Infinity, maxRight = -Infinity;
+    for (var i = 0; i < notes.length; i++) {
+      var m = notes[i];
+      if (m < range.low || m > range.high) continue;
+      var r = curSvg.querySelector('rect[data-midi="' + m + '"]');
+      if (!r) continue;
+      var x = parseFloat(r.getAttribute('x')), w = parseFloat(r.getAttribute('width'));
+      if (isNaN(x)) continue;
+      if (isNaN(w) || !(w > 0)) w = whiteW || 28;
+      if (x * scale < minLeft) minLeft = x * scale;
+      if ((x + w) * scale > maxRight) maxRight = (x + w) * scale;
     }
-    if (!focusKey) return null;
-    var maxScroll = Math.max(0, body.scrollWidth - body.clientWidth);
-    var raw = Math.max(0, focusKey.x * body.scrollWidth / resWidth - body.clientWidth / 2);
-    return Math.min(maxScroll, raw);
+    if (!isFinite(minLeft) || !isFinite(maxRight)) return null;
+    var W = body.clientWidth, maxScroll = Math.max(0, body.scrollWidth - W);
+    var pad = Math.round(W * 0.14), next;
+    if (maxRight - minLeft <= W - 2 * pad) {
+      if (minLeft >= body.scrollLeft + pad && maxRight <= body.scrollLeft + W - pad) return null;
+      next = (maxRight > body.scrollLeft + W - pad) ? (maxRight - W + pad) : (minLeft - pad);
+    } else {
+      next = (minLeft + maxRight) / 2 - W / 2;
+    }
+    next = Math.max(0, Math.min(maxScroll, next));
+    if (Math.abs(next - body.scrollLeft) < 1) return null;
+    return next;
   }
 
   function startKeysScrollTo(target) {
@@ -38995,10 +39016,12 @@ html:not([data-theme='dark']):not([data-scheme]) .b39-keys-svg rect[fill="var(--
     if (!reuseSvg || forceInstant) {
       cancelKeysScrollAnim();
       if (target !== null) body.scrollLeft = target;
-    } else if (target === null) {
+    } else if (!(body.scrollWidth > body.clientWidth)) {
       cancelKeysScrollAnim();
     } else if (contextChanged && !keysManualHold) {
-      startKeysScrollTo(target);
+      // 0.917: хват уже в комфортной зоне — гасим только старый перелёт к прошлой ячейке и стоим здесь.
+      if (target !== null) startKeysScrollTo(target);
+      else cancelKeysScrollAnim();
     }
     lastVisibleContext = visibleContext;
     countEl.textContent = noteDraft ? 'Ввод' : exact ? 'Своя' : !chord ? '—' : selected && selected.chord===chord ? (selected.limited ? 'Обычная' : selected.manual ? 'Ручная' : 'Авто') : (idx + 1) + '/' + Math.max(1, variants.length);
