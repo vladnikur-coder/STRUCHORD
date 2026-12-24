@@ -17036,7 +17036,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.920</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.921</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -25551,6 +25551,20 @@ function tabTechPerformance(notes, total) {
       };
     });
 }
+// 0.921 (B-137, волна 2, шаг 1; решение владельца на R8 — звук табов полностью
+// как перебор): громкость, яркость, панорама и звон щипка берутся у перебора
+// именно этой струны (pluckSingleGuitarString / pickDur плеера), а не плоские
+// для всего стана. norm — положение струны: модель 0 (толстая) → 0, верхняя → 1.
+function tabPickStringTimbre(stringIdx, domain) {
+  const uke = !!(domain && domain.instrument === 'ukulele');
+  const count = domain && Number.isInteger(domain.strings) && domain.strings > 1
+    ? domain.strings
+    : (uke ? 4 : 6);
+  const norm = Math.min(1, Math.max(0, (Number(stringIdx) || 0) / (count - 1)));
+  return uke
+    ? { gain: 0.24, brightness: 0.62 + norm * 0.34, pan: -0.2 + norm * 0.4, duration: 1.7 }
+    : { gain: 0.24, brightness: 0.45 + norm * 0.5, pan: -0.28 + norm * 0.56, duration: 1.7 };
+}
 function tabTechSoundOptions(event, unit, freqs, start, sound, domain) {
   const n = event.note,
     open = freqs[n.string];
@@ -25558,11 +25572,12 @@ function tabTechSoundOptions(event, unit, freqs, start, sound, domain) {
   if (!open) return null;
   const written = event.duration * unit;
   // Используем тот же движок приёмов, что у скрытых партий, но тембр песни.
-  // 0.870: у укулельной вставки тембр нейлона — тот же, что у 4-струнных «Партий».
-  const timbre = domain && domain.instrument === 'ukulele'
-    ? { gain: PART_TIMBRE.ukulele.gain, bright: PART_TIMBRE.ukulele.bright }
-    : { gain: 0.5, bright: 0.5 };
-  const v = partNoteSound(n, timbre, written, written, event.room * unit);
+  const pick = tabPickStringTimbre(n.string, domain);
+  const v = partNoteSound(n, { gain: pick.gain, bright: pick.brightness },
+    written, written, event.room * unit);
+  // 0.921: обычный щипок звенит как перебор (не короче 1.7 с), а приглушённые
+  // приёмы (pm/staccato/dead — v.damp) остаются короткими, как были.
+  const ring = v.damp ? v.ring : Math.max(v.ring, pick.duration);
   if (n.harm) v.harm = tabTechHarmonicOffset(n);
   const freq = v.harm?.freq || open * Math.pow(2, (v.harm?.semitones ?? n.fret) / 12);
   let points = null;
@@ -25603,10 +25618,11 @@ function tabTechSoundOptions(event, unit, freqs, start, sound, domain) {
   return {
     freq,
     startTime: start + event.start * unit,
-    duration: v.ring,
+    duration: ring,
     gain: v.gain,
     brightness: v.bright,
-    pan: 0,
+    pan: pick.pan,
+    instrument: domain && domain.instrument ? domain.instrument : undefined,
     sound,
     vibratoDepth: v.vibratoDepth || 0,
     bendPoints: points,
@@ -29932,13 +29948,15 @@ function tabPlayNoteAtEditor(editor, stringIdx, fret) {
     }
   }
   const freq = base * Math.pow(2, fret / 12);
+  // 0.921: одиночный щелчок ноты — тот же щипок перебора, что и игра таба.
+  const pick = tabPickStringTimbre(stringIdx, domain);
   pluckString(ctx, {
     freq,
     startTime: ctx.currentTime + 0.01,
-    gain: 0.5,
-    duration: 1.2,
-    brightness: 0.5,
-    pan: 0,
+    gain: pick.gain,
+    duration: pick.duration,
+    brightness: pick.brightness,
+    pan: pick.pan,
     ...(sound ? { sound } : {}),
     ...(domain && domain.instrument ? { instrument: domain.instrument } : {}),
   });
@@ -56437,7 +56455,9 @@ function playTabNote(stringIdx, fret) {
   const base = freqs[stringIdx];
   if (!base) return;
   const freq = base * Math.pow(2, fret / 12);
-  pluckString(ctx, { freq, startTime: ctx.currentTime + 0.01, gain: 0.5, duration: 1.2, brightness: 0.5, pan: 0, instrument: noteDomain.instrument });
+  // 0.921: одиночный щелчок ноты — тот же щипок перебора, что и игра таба.
+  const pick = tabPickStringTimbre(stringIdx, noteDomain);
+  pluckString(ctx, { freq, startTime: ctx.currentTime + 0.01, gain: pick.gain, duration: pick.duration, brightness: pick.brightness, pan: pick.pan, instrument: noteDomain.instrument });
 }
 
 // Проигрывает все ноты таб-квадрата в момент времени evStart, позиционируя

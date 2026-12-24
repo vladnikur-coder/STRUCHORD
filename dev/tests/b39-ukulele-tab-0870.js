@@ -214,7 +214,7 @@ const api = bootDomain();
   // Звук: частоты и тембр по домену.
   assert(HTML.includes('const freqs = tabInsertStringFreqs(domain);'), 'playback uses domain string freqs');
   assert(HTML.includes('tabTechSoundOptions(event,secondsPerUnit,freqs,evStart,sound,domain)'), 'playback passes domain to the technique engine');
-  assert(HTML.includes('? { gain: PART_TIMBRE.ukulele.gain, bright: PART_TIMBRE.ukulele.bright }'), 'ukulele timbre is used');
+  assert(HTML.includes('tabPickStringTimbre(n.string, domain)'), 'ukulele tab timbre comes from the picking timbre helper');
   ok('Вставка целиком: спека и кэш миниатюры, 4-струнный стан, редактор, серая чужая карточка, звук по домену');
 }
 

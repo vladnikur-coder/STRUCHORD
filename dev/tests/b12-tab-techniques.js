@@ -500,6 +500,42 @@ function gpNotes(bytes, format) {
       run('JSON.stringify(tabInsertEditorState.draft) === __fallbackBefore'),
       true,
     );
+    // 0.921 (B-137 волна 2, шаг 1): таб-нота звучит как щипок перебора своей
+    // струны — громкость/яркость/панорама по струне, звон не короче переборного,
+    // а приёмы (pm/staccato/dead/акцент/легато) поверх этой базы прежние.
+    const pickOpts = (notes, domain, freqs, index = 0, total = 4, unit = 0.5) => run(
+      `(() => {
+        const ev = tabTechPerformance(__tech.notes, __tech.total)[__tech.index];
+        const o = tabTechSoundOptions(ev, __tech.unit, __tech.freqs, 0, undefined, __tech.domain);
+        if (!o) return null;
+        const r = (v) => Math.round(v * 1e6) / 1e6;
+        return { gain: r(o.gain), brightness: r(o.brightness), pan: r(o.pan), duration: r(o.duration), instrument: o.instrument || null, skipAttack: r(o.skipAttack || 0) };
+      })()`,
+      { notes, domain, freqs, index, total, unit },
+    );
+    const GTR_FREQS = [82.41, 110, 146.83, 196, 246.94, 329.63];
+    const GTR_DOM = { instrument: 'guitar', strings: 6 };
+    const UKE_DOM = { instrument: 'ukulele', strings: 4 };
+    check('tab pick sound low string', pickOpts([note(0, 3)], GTR_DOM, GTR_FREQS),
+      { gain: 0.24, brightness: 0.45, pan: -0.28, duration: 1.7, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound high string', pickOpts([note(0, 3, { string: 5 })], GTR_DOM, GTR_FREQS),
+      { gain: 0.24, brightness: 0.95, pan: 0.28, duration: 1.7, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound ukulele top string', pickOpts([note(0, 3, { string: 3 })], UKE_DOM, GTR_FREQS),
+      { gain: 0.24, brightness: 0.96, pan: 0.2, duration: 1.7, instrument: 'ukulele', skipAttack: 0 });
+    check('tab pick sound pm stays short', pickOpts([note(0, 3, { string: 5, pm: true })], GTR_DOM, GTR_FREQS),
+      { gain: 0.168, brightness: 0.475, pan: 0.28, duration: 0.175, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound staccato stays short', pickOpts([note(0, 3, { staccato: true })], GTR_DOM, GTR_FREQS),
+      { gain: 0.24, brightness: 0.45, pan: -0.28, duration: 0.2, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound dead stays short', pickOpts([note(0, 3, { dead: true })], GTR_DOM, GTR_FREQS),
+      { gain: 0.12, brightness: 0.95, pan: -0.28, duration: 0.07, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound heavy accent scales gain', pickOpts([note(0, 3, { accent: 2 })], GTR_DOM, GTR_FREQS),
+      { gain: 0.384, brightness: 0.45, pan: -0.28, duration: 1.7, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound long written note keeps its length',
+      pickOpts([note(0, 3, { dur: 8 })], GTR_DOM, GTR_FREQS, 0, 8),
+      { gain: 0.24, brightness: 0.45, pan: -0.28, duration: 4, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound hammer destination is soft',
+      pickOpts([note(0, 3, { string: 2, legato: true }), note(1, 5, { string: 2 })], GTR_DOM, GTR_FREQS, 1),
+      { gain: 0.24, brightness: 0.65, pan: -0.056, duration: 1.7, instrument: 'guitar', skipAttack: 0.025 });
     console.log(`${checks} PASS / 0 FAIL`);
   } finally {
     dom.window.close();
