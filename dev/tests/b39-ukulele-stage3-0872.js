@@ -3,7 +3,8 @@
 // 0.872 · B-39 Этап 3, волна 3.
 //
 // Три вещи, которых не хватало волне 2:
-//   1. связка «вставка ↔ партия» — «В партию» и «Из партии» в редакторе вставки;
+//   1. B-136 (решение владельца): связка «вставка ↔ партия» («В партию»/«Из партии»)
+//      вырезана; здесь проверяется, что сама таб-вставка осталась рабочей;
 //   2. четыре строя укулеле живут в сохранённом файле и в экспорте
 //      (до 0.872 санитайзер проверял укулельную партию по гитарным пресетам
 //      и молча возвращал High G — Low G, баритон и Canadian терялись);
@@ -43,22 +44,19 @@ function sha256(text) {
 {
   // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
   // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.912'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v912';"), 'sw.js CACHE_NAME is struchord-v910');
-  assert(README.includes('`0.912`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.912**'), 'ROADMAP header is 0.906');
+  assert(HTML.includes('ver 0.913'), 'STRUCHORD.html header is ver 0.910');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v913';"), 'sw.js CACHE_NAME is struchord-v910');
+  assert(README.includes('`0.913`'), 'README header is 0.906');
+  assert(ROADMAP.includes('**0.913**'), 'ROADMAP header is 0.906');
 
-  assert(HTML.includes('function tabInsertMoveToPart(editor) {'), 'вставка → партия');
-  assert(HTML.includes('function tabInsertFillFromPart(editor) {'), 'партия → вставка');
-  assert(HTML.includes('data-tab-to-part'), 'кнопка «В партию» есть в панели редактора');
-  assert(HTML.includes('data-tab-from-part'), 'кнопка «Из партии» есть в панели редактора');
-  assert(HTML.includes('function tabInsertPartFor(domain) {'), 'партия ищется по домену вставки');
-  assert(HTML.includes("tuning: uke ? domain.tuning : null,"), 'новая укулельная партия берёт строй вставки');
+  assert(!HTML.includes('data-tab-to-part') && !HTML.includes('data-tab-from-part'), 'кнопок переноса «В партию» / «Из партии» нет');
+  assert(!HTML.includes('function tabInsertMoveToPart(') && !HTML.includes('function tabInsertFillFromPart('), 'функции переноса вырезаны');
+  assert(HTML.includes('function tabInsertEditNotes(secId, sqId, label, mutate) {'), 'общая функция правки нот таб-вставки сохранена');
   assert(HTML.includes('const tuningTable = partTuningTable(inst);'),
     'санитайзер партий берёт таблицу строёв роли (укулеле — своя)');
   assert(!HTML.includes("const tuningTable = inst === 'bass' ? PART_BASS_TUNINGS : TUNER_TUNINGS;"),
     'гитарная таблица больше не применяется к укулеле');
-  ok('Статика 0.872: версии, обе связи «вставка ↔ партия», таблица строёв роли в санитайзере');
+  ok('Статика 0.872/B-136: версии, переносы в партию вырезаны, правка нот вставки и таблица строёв роли в санитайзере сохранены');
 }
 
 // =====================================================================
@@ -119,143 +117,75 @@ function gpxXml(w) {
 
 async function main() {
   // -------------------------------------------------------------------
-  // 2. «В партию»: ноты уходят в рулон, вставка из песни убирается
+  // 2–4. B-136: самостоятельная таб-вставка после вырезания переносов в партию
   // -------------------------------------------------------------------
   {
-    const song = baseSong('stage3 to-part', [{
+    const preexistingPart = {
+      id: 'p-uke', name: 'Укулеле', instrument: 'ukulele', tuning: 'uke-baritone', viewMode: 'tab', visible: true,
+      pitchRolls: {},
+      rolls: { 101: [{ start: 1, dur: 1, string: 1, fret: 2 }] },
+    };
+    const song = baseSong('stage3 cut transfer', [{
       id: 101, type: 'Verse', repeat: 1, squares: [
-        { id: 102, type: 'tab', beats: 4, repeat: 1, events: [],
-          notes: [{ start: 0, dur: 1, string: 0, fret: 3 }, { start: 2, dur: 1, string: 5, fret: 5 }] },
+        { id: 102, type: 'tab', beats: 4, repeat: 1, events: [], notes: [{ start: 0, dur: 1, string: 0, fret: 3 }], tabInstrument: 'guitar' },
         { id: 103, type: 'tab', beats: 4, repeat: 1, events: [],
           notes: [{ start: 0, dur: 1, string: 0, fret: 0 }, { start: 2, dur: 1, string: 2, fret: 3 }],
           tabInstrument: 'ukulele', tabTuning: 'uke-high-g' },
-        { id: 104, type: 'tab', beats: 4, repeat: 1, events: [],
-          notes: [{ start: 0, dur: 0.5, string: 0, fret: 5 }], tabInstrument: 'ukulele', tabTuning: 'uke-baritone' },
-      ],
-    }]);
-    const { dom, w, doc } = await boot(song);
-
-    // Укулельная вставка на втором квадрате (offset 4).
-    w.openTabInsertEditor(101, 103);
-    await sleep(350);
-    assert(doc.querySelector('.tab-insert-editor'), 'редактор вставки открылся');
-    click(w, doc, '[data-tab-to-part]');
-    await sleep(300);
-    assert(!doc.querySelector('.tab-insert-editor'), 'после переноса редактор закрылся');
-
-    const part = w.partActivePart();
-    assert(part, 'партия создана');
-    assert.strictEqual(part.instrument, 'ukulele', 'вставка ушла в укулельную партию');
-    assert.strictEqual(part.tuning, 'uke-high-g', 'партия взяла строй вставки');
-    assert.strictEqual(part.viewMode, 'tab', 'партия открывается табулатурой');
-    const roll = (part.rolls && part.rolls['101']) || [];
-    assert.strictEqual(JSON.stringify(roll.map((n) => [n.start, n.string, n.fret])), JSON.stringify([[4, 0, 0], [6, 2, 3]]),
-      'ноты легли в рулон с абсолютной позицией секции (квадрат начинается на 4 доле)');
-    assert.strictEqual(w.tabInsertTarget(101, 103), null, 'вставка-квадрат убрана из песни');
-    assert(w.tabInsertTarget(101, 102), 'соседняя гитарная вставка осталась на месте');
-
-    // Гитара: та же кнопка, но домен другой — партия гитарная, строй песни.
-    w.openTabInsertEditor(101, 102);
-    await sleep(350);
-    click(w, doc, '[data-tab-to-part]');
-    await sleep(300);
-    const guitar = w.partActivePart();
-    assert.strictEqual(guitar.instrument, 'guitar', 'гитарная вставка ушла в гитарную партию');
-    assert.strictEqual(guitar.tuning, null, 'гитарная партия ссылается на строй песни');
-    assert.strictEqual(guitar.id === part.id, false, 'это отдельная партия, а не укулельная');
-    assert.strictEqual(JSON.stringify(((guitar.rolls || {})['101'] || []).map((n) => [n.start, n.string, n.fret])),
-      JSON.stringify([[0, 0, 3], [2, 5, 5]]), 'шестиструнные ноты легли как есть');
-    assert.strictEqual(w.tabInsertTarget(101, 102), null, 'гитарная вставка тоже убрана');
-
-    // Укулеле другого строя: новая партия не смешивается со старой.
-    w.openTabInsertEditor(101, 104);
-    await sleep(350);
-    click(w, doc, '[data-tab-to-part]');
-    await sleep(300);
-    const baritone = w.partActivePart();
-    assert.strictEqual(baritone.tuning, 'uke-baritone', 'вставка другого строя создала свою партию');
-    assert.notStrictEqual(baritone.id, part.id, 'партии не слились');
-    ok('«В партию»: рулон с абсолютными позициями, строй вставки, разные домены и строи не смешиваются');
-    dom.window.close();
-  }
-
-  // -------------------------------------------------------------------
-  // 3. Ячеечная вставка → партия: квадрат остаётся, длительности не едут
-  // -------------------------------------------------------------------
-  {
-    const song = baseSong('stage3 cell', [{
-      id: 101, type: 'Verse', repeat: 1, squares: [
-        { id: 102, type: 'tab', beats: 4, repeat: 1, events: [], notes: [{ start: 0, dur: 1, string: 0, fret: 1 }] },
-        { id: 103, repeat: 1, events: [
+        { id: 105, repeat: 1, events: [
           { chord: 'Am', span: 2, timeSig: null },
-          { chord: '', span: 2, timeSig: null, isTab: true, tabNotes: [{ start: 0, dur: 0.5, string: 1, fret: 2 }],
-            tabInstrument: 'ukulele', tabTuning: 'uke-low-g' },
+          { chord: '', span: 2, timeSig: null, isTab: true, tabNotes: [{ start: 0, dur: 0.5, string: 1, fret: 1 }], tabInstrument: 'ukulele', tabTuning: 'uke-low-g' },
         ] },
       ],
-    }]);
+    }], [preexistingPart]);
     const { dom, w, doc } = await boot(song);
-    w.openTabInsertEditor(101, 103, { ei: 1 });
-    await sleep(350);
-    assert(doc.querySelector('.tab-insert-editor'), 'редактор ячеечной вставки открылся');
-    click(w, doc, '[data-tab-to-part]');
-    await sleep(300);
-    const part = w.partActivePart();
-    const roll = (part.rolls || {})['101'] || [];
-    assert.strictEqual(JSON.stringify(roll.map((n) => [n.start, n.dur, n.string, n.fret])), JSON.stringify([[6, 0.5, 1, 2]]),
-      'нота ячейки встала на 4 (квадрат) + 2 (аккордовая ячейка) доли с той же длительностью');
-    assert.strictEqual(w.tabInsertTarget(101, 103, 1), null, 'ячейка больше не таб-вставка (стала пустым слотом)');
-    assert.strictEqual(part.tuning, 'uke-low-g', 'строй ячейки переехал в партию');
-    ok('«В партию» из ячейки: абсолютная позиция по аккордовому окну, длительность сохранена');
-    dom.window.close();
-  }
+    const partsBeforeJson = JSON.stringify(w.eval('songParts'));
 
-  // -------------------------------------------------------------------
-  // 4. «Из партии»: окно берётся, точка и триоль живы, лишнее — мимо
-  // -------------------------------------------------------------------
-  {
-    const song = baseSong('stage3 from-part', [{
-      id: 101, type: 'Verse', repeat: 1, squares: [
-        { id: 102, type: 'tab', beats: 4, repeat: 1, events: [],
-          notes: [], tabInstrument: 'ukulele', tabTuning: 'uke-baritone' },
-        { id: 103, type: 'tab', beats: 4, repeat: 1, events: [], notes: [] },
-      ],
-    }], [{
-      id: 'p-uke', name: 'Укулеле', instrument: 'ukulele', tuning: 'uke-baritone', viewMode: 'tab', visible: true,
-      pitchRolls: {},
-      rolls: {
-        101: [
-          { start: 0, dur: 1, string: 0, fret: 5 },
-          { start: 1, dur: 0.5, string: 1, fret: 2, dots: 1, triplet: true },
-          { start: 9, dur: 1, string: 3, fret: 1 },
-        ],
-      },
-    }]);
-    const { dom, w, doc } = await boot(song);
-    w.openTabInsertEditor(101, 102);
-    await sleep(350);
-    click(w, doc, '[data-tab-from-part]');
-    await sleep(250);
-    click(w, doc, '[data-tab-apply]');
-    await sleep(300);
-    const target = w.tabInsertTarget(101, 102);
-    assert(target, 'вставка на месте');
-    assert.strictEqual(JSON.stringify(target.sq.notes.map((n) => [n.start, n.string, n.fret])), JSON.stringify([[0, 0, 5], [1, 1, 2]]),
-      'в вставку попали только ноты из окна (нота на 9-й доле — мимо)');
-    assert.strictEqual(target.sq.notes[1].dots, 1, 'точка сохранена');
-    assert.strictEqual(target.sq.notes[1].triplet, true, 'триоль сохранена');
-    assert.strictEqual(target.sq.tabTuning, 'uke-baritone', 'строй вставки остался баритоновым');
-
-    // Гитара в песне без гитарной партии: переносить нечего, вставка не меняется.
+    // Квадратная укулельная вставка: только «Отмена» и «Применить», «Применить» пишет в песню.
     w.openTabInsertEditor(101, 103);
     await sleep(350);
-    click(w, doc, '[data-tab-from-part]');
-    await sleep(250);
+    const editorRoot = doc.querySelector('.tab-insert-editor');
+    assert(editorRoot, 'редактор вставки открылся');
+    const buttons = Array.from(editorRoot.querySelectorAll('.tab-editor-actions button'));
+    assert.strictEqual(buttons.length, 2, 'в панели действий осталось ровно две кнопки');
+    assert.strictEqual(buttons[0].getAttribute('data-tab-cancel') !== null, true, 'первая — Отмена');
+    assert.strictEqual(buttons[1].getAttribute('data-tab-apply') !== null, true, 'вторая — Применить');
+    assert.strictEqual(buttons.map((b) => b.textContent.trim()).join('|'), 'Отмена|Применить', 'подписи «Отмена» и «Применить»');
+    assert(buttons.every((b) => !b.hidden), 'обе кнопки видимы');
+    assert(!doc.querySelector('[data-tab-to-part]') && !doc.querySelector('[data-tab-from-part]'), 'кнопок «В партию» / «Из партии» в DOM нет');
+
+    // Общая правка нот вставки (та же функция tabInsertEditNotes, которую используют поля редактора) + «Применить».
+    assert.strictEqual(w.tabInsertSetFret(101, 103, 0, 5), true, 'лад первой ноты в черновике изменён через tabInsertSetFret');
     click(w, doc, '[data-tab-apply]');
-    await sleep(250);
-    const guitarTarget = w.tabInsertTarget(101, 103);
-    assert(guitarTarget && guitarTarget.sq.notes.length === 0,
-      'гитарная вставка не получила укулельные ноты');
-    ok('«Из партии»: окно, точка и триоль, чужой домен не подмешивается');
+    await sleep(300);
+    assert(!doc.querySelector('.tab-insert-editor'), 'после «Применить» редактор закрыт');
+    const afterApply = w.tabInsertTarget(101, 103);
+    assert(afterApply && afterApply.sq.type === 'tab', 'вставка-квадрат осталась на месте в песне');
+    assert.strictEqual(JSON.stringify(afterApply.sq.notes.map((n) => [n.string, n.fret])), JSON.stringify([[0, 5], [2, 3]]),
+      'новый лад записан в ноты вставки, строй/ноты укулеле не повреждены');
+
+    // Правка прямо в сохранённой вставке при закрытом редакторе — тот же tabInsertEditNotes работает и вне окна.
+    assert.strictEqual(w.tabInsertSetFret(101, 103, 0, 4), true, 'при закрытом окне лад правится прямо в песне');
+    assert.strictEqual(w.tabInsertTarget(101, 103).sq.notes[0].fret, 4, 'в песне записан лад 4');
+
+    // Ячеечная вставка (таб внутри события аккордового квадрата) открывается через свой редактор с теми же двумя кнопками.
+    w.openTabInsertEditor(101, 105, { ei: 1 });
+    await sleep(350);
+    const cellEditor = doc.querySelector('.tab-insert-editor');
+    assert(cellEditor, 'редактор ячеечной вставки открылся');
+    assert.strictEqual(cellEditor.querySelectorAll('.tab-editor-actions button').length, 2, 'в ячеечной вставке тоже только «Отмена» и «Применить»');
+    assert(!doc.querySelector('[data-tab-to-part]') && !doc.querySelector('[data-tab-from-part]'), 'в ячеечной вставке нет кнопок переноса');
+    assert.strictEqual(w.tabInsertSetFret(101, 105, 0, 2), true, 'лад ячеечной таб-вставки изменён в черновике');
+    click(w, doc, '[data-tab-apply]');
+    await sleep(300);
+    assert(!doc.querySelector('.tab-insert-editor'), 'редактор ячеечной вставки закрыт после «Применить»');
+    const cellTarget = w.tabInsertTarget(101, 105, 1);
+    assert(cellTarget && cellTarget.ev.isTab === true && cellTarget.ev.tabNotes[0].fret === 2, 'tabNotes ячейки обновлены, таб-ячейка на месте');
+
+    // Партии не получили чужих нот и ничего не удалили: модель партий жива как была.
+    assert.strictEqual(JSON.stringify(w.eval('songParts')), partsBeforeJson, 'модель партий не изменилась');
+    assert(w.tabInsertTarget(101, 102) && w.tabInsertTarget(101, 102).sq.notes[0].fret === 3, 'соседняя гитарная вставка цела');
+
+    ok('Таб-вставка без переноса в партию: квадратная и ячеечная вставки редактируются и сохраняются, партии не тронуты');
     dom.window.close();
   }
 

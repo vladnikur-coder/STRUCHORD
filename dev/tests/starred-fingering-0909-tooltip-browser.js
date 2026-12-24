@@ -780,8 +780,8 @@ function assertCleanCompactTip(m, expectedW, label) {
 
     // --- Статика версии в конце (на чистом 0.908 падём выше на скачке ширины) ---
     // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-    assert(HTML.includes('ver 0.912'), 'STRUCHORD.html: ver 0.910');
-    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("const CACHE_NAME = 'struchord-v912';"), 'sw.js: struchord-v910');
+    assert(HTML.includes('ver 0.913'), 'STRUCHORD.html: ver 0.910');
+    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("const CACHE_NAME = 'struchord-v913';"), 'sw.js: struchord-v910');
     ok('Версии STRUCHORD.html (0.909) и кэша SW (struchord-v909) синхронны');
 
     assert.deepStrictEqual(errors, [], 'за весь прогон 0 ошибок консоли и необработанных исключений в браузере:\n' + errors.join('\n'));

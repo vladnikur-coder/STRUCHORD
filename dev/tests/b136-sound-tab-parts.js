@@ -109,9 +109,9 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
   await wait(120);
 
   // --- Статика, ограничения B-130/B-136 ---
-  check('version 0.912 in devPanelTrigger and struchord-v912 cache',
-    w.document.getElementById('devPanelTrigger').textContent.includes('ver 0.912') &&
-    fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("struchord-v912"));
+  check('version 0.913 in devPanelTrigger and struchord-v913 cache',
+    w.document.getElementById('devPanelTrigger').textContent.includes('ver 0.913') &&
+    fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("struchord-v913"));
   check('exactly two player seam damps use onlyStrum=true (main track and extra track)',
     (rawHtml.match(/dampRingingVoicesAt\(ctx, evStart, 0\.04, (?:mainTrack\.id|track\.id), true\)/g) || []).length === 2);
   check('B-130 player/preview mix ratios and preview literal 1.4 are untouched',
@@ -349,8 +349,9 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
     sections[0].squares.push(sq);
     openTabInsertEditor(sections[0].id, sq.id);
     var root = document.querySelector('.tab-insert-editor');
-    var b1 = root && root.querySelector('[data-tab-to-part]');
-    var b2 = root && root.querySelector('[data-tab-from-part]');
+    var actions = root ? root.querySelector('.tab-editor-actions') : null;
+    var buttons = actions ? Array.prototype.slice.call(actions.querySelectorAll('button')) : [];
+    var hasTransfer = !!(root && (root.querySelector('[data-tab-to-part]') || root.querySelector('[data-tab-from-part]')));
     var played = [];
     var orig = pluckString;
     try {
@@ -372,15 +373,57 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
     var open1 = noteToFrequency(window.__tabOpenNotes[1]) * Math.pow(2, ${idsInfo.guitarCapoVal}/12);
     return {
       hadRoot: !!root,
-      toPartText: b1 && b1.textContent.trim(),
-      fromPartText: b2 && b2.textContent.trim(),
-      visibleTransfer: !!(b1 && b2 && !b1.hidden && !b2.hidden),
+      buttonCount: buttons.length,
+      labels: buttons.map(function(b){ return b.textContent.trim(); }),
+      visibleButtons: buttons.map(function(b){ return !b.hidden && getComputedStyle(b).display !== 'none'; }),
+      isCancelFirst: !!(buttons[0] && buttons[0].hasAttribute('data-tab-cancel')),
+      isApplySecond: !!(buttons[1] && buttons[1].hasAttribute('data-tab-apply')),
+      hasTransfer: hasTransfer,
       played: played, expectedOpen1: open1,
     };
   })()`);
-  check('transfer tab-insert buttons ("В партию" / "Из партии") remain in open tab editor',
-    editorInfo.toPartText === 'В партию' && editorInfo.fromPartText === 'Из партии' && editorInfo.visibleTransfer,
+  check('tab-insert editor has only visible «Отмена» and «Применить» (no «В партию» / «Из партии» buttons)',
+    editorInfo.hadRoot && editorInfo.buttonCount === 2 &&
+    editorInfo.labels[0] === 'Отмена' && editorInfo.labels[1] === 'Применить' &&
+    editorInfo.visibleButtons[0] && editorInfo.visibleButtons[1] &&
+    editorInfo.isCancelFirst && editorInfo.isApplySecond && !editorInfo.hasTransfer,
     JSON.stringify(editorInfo));
+  check('HTML has no transfer buttons/handlers/dead transfer functions and keeps tabInsertEditNotes',
+    !rawHtml.includes('data-tab-to-part') && !rawHtml.includes('data-tab-from-part') &&
+    !rawHtml.includes('tabInsertMoveToPart') && !rawHtml.includes('tabInsertFillFromPart') &&
+    rawHtml.includes('function tabInsertEditNotes(secId, sqId, label, mutate) {'),
+    'static cut check');
+
+  // Таб-вставка работает самостоятельно после вырезания переносов:
+  {
+    const sec0Id = w.eval('sections[0].id');
+    w.eval(`(function(){
+      sections[0].squares.push({ id: 795, type: 'tab', beats: 4, events: [],
+        notes: [{ start: 0, dur: 1, string: 1, fret: 2 }] });
+    })()`);
+    w.openTabInsertEditor(sec0Id, 795);
+    await wait(120);
+    w.tabInsertSetFret(sec0Id, 795, 0, 6); // правит черновик открытого редактора через общий tabInsertEditNotes
+    const applyBtn = w.document.querySelector('.tab-insert-editor [data-tab-apply]');
+    if (applyBtn) applyBtn.click();
+    await wait(80);
+    const applied = JSON.parse(w.eval(`JSON.stringify((function(){
+      var sq = sections[0].squares.find(function(q){ return q.id === 795; });
+      return { exists: !!sq, fret: sq && sq.notes && sq.notes[0] ? sq.notes[0].fret : -1, open: !!document.querySelector('.tab-insert-editor') };
+    })())`));
+    check('tab-insert «Применить» still saves edited notes into the song and closes editor after cutting transfer code',
+      applied.exists && applied.fret === 6 && !applied.open, JSON.stringify(applied));
+
+    const offOk = w.tabInsertSetFret(sec0Id, 795, 0, 3); // при закрытом редакторе пишет напрямую в ноты вставки в песне
+    const savedFret = w.eval(`(function(){
+      var sq = sections[0].squares.find(function(q){ return q.id === 795; });
+      var f = sq && sq.notes && sq.notes[0] ? sq.notes[0].fret : -1;
+      sections[0].squares = sections[0].squares.filter(function(q){ return q.id !== 795; });
+      return f;
+    })()`);
+    check('tabInsertEditNotes still edits saved tab-insert notes off-editor (fret 6 -> 3 on the string)',
+      offOk === true && savedFret === 3, JSON.stringify({ offOk, savedFret }));
+  }
   check('tab note preview while editor open (tabPlayNoteAtEditor) uses track tuning/capo of guitar domain',
     editorInfo.played.length === 1 && Math.abs(editorInfo.played[0] - editorInfo.expectedOpen1) < 1e-6,
     JSON.stringify(editorInfo));

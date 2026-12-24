@@ -80,10 +80,10 @@ const between = (from, to) => {
 {
   // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
   // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.912'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v912';"), 'sw.js CACHE_NAME is struchord-v910');
-  assert(README.includes('`0.912`'), 'README header is 0.909');
-  assert(ROADMAP.includes('**0.912**'), 'ROADMAP header is 0.909');
+  assert(HTML.includes('ver 0.913'), 'STRUCHORD.html header is ver 0.910');
+  assert(SW.includes("const CACHE_NAME = 'struchord-v913';"), 'sw.js CACHE_NAME is struchord-v910');
+  assert(README.includes('`0.913`'), 'README header is 0.909');
+  assert(ROADMAP.includes('**0.913**'), 'ROADMAP header is 0.909');
   assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.907 entry');
 
   // А. Ядро жеста — одно на оба вида.
