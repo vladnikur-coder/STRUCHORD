@@ -25,10 +25,50 @@ const dom = new JSDOM(html, {
   },
 });
 const w = dom.window;
-w.AudioContext = w.webkitAudioContext = function () {
+// Мок AudioContext для звука табов (pluckString -> гитарная шина/микшер -> источник буфера):
+// все узлы поддерживают connect/disconnect, у AudioParam — value и методы планирования,
+// а createBuffer возвращает настоящие массивы Float32Array (их заполняет синтез Карплюса–Стронга).
+function mockAudioParam(initial = 0) {
   return {
-    currentTime: 0, state: 'running', resume() {}, sampleRate: 44100,
-    createBuffer: (c, len) => ({ getChannelData: () => new Float32Array(len) }),
+    value: initial,
+    setValueAtTime(v) { this.value = v; return this; },
+    linearRampToValueAtTime(v) { this.value = v; return this; },
+    exponentialRampToValueAtTime(v) { this.value = v; return this; },
+    setTargetAtTime(v) { this.value = v; return this; },
+    cancelScheduledValues() { return this; },
+  };
+}
+function mockAudioNode(extra = {}) {
+  return Object.assign({ connect(target) { return target || this; }, disconnect() {} }, extra);
+}
+w.AudioContext = w.webkitAudioContext = function () {
+  const sampleRate = 44100;
+  return {
+    currentTime: 0, state: 'running', resume() {}, close() {}, destination: mockAudioNode(), sampleRate,
+    createGain: () => mockAudioNode({ gain: mockAudioParam(1) }),
+    createStereoPanner: () => mockAudioNode({ pan: mockAudioParam(0) }),
+    createBiquadFilter: () => mockAudioNode({ type: 'lowpass', frequency: mockAudioParam(350), Q: mockAudioParam(1), gain: mockAudioParam(0) }),
+    createConvolver: () => mockAudioNode({ buffer: null, normalize: true }),
+    createWaveShaper: () => mockAudioNode({ curve: null, oversample: 'none' }),
+    createDynamicsCompressor: () => mockAudioNode({
+      threshold: mockAudioParam(-24), knee: mockAudioParam(30), ratio: mockAudioParam(12),
+      attack: mockAudioParam(0.003), release: mockAudioParam(0.25),
+    }),
+    createBufferSource: () => mockAudioNode({
+      buffer: null, detune: mockAudioParam(0), playbackRate: mockAudioParam(1),
+      loop: false, loopStart: 0, loopEnd: 0, onended: null, start() {}, stop() {},
+    }),
+    createOscillator: () => mockAudioNode({
+      type: 'sine', frequency: mockAudioParam(440), detune: mockAudioParam(0), onended: null, start() {}, stop() {},
+    }),
+    createBuffer: (channels = 1, length = 1, rate = sampleRate) => {
+      const data = Array.from({ length: Math.max(1, channels) }, () => new Float32Array(Math.max(1, length)));
+      return {
+        numberOfChannels: data.length, length: data[0].length, sampleRate: rate || sampleRate,
+        duration: data[0].length / (rate || sampleRate),
+        getChannelData(ch) { return data[ch] || data[0]; },
+      };
+    },
   };
 };
 

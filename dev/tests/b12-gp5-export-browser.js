@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Браузерная приёмка B-12.9.9: экспорт в настоящий бинарный Guitar Pro 5 (.gp5)
  * из настоящей страницы в headless Chromium.
  *
@@ -12,8 +13,8 @@
  */
 const fs = require('fs');
 const path = require('path');
-const sparticuz = require('@sparticuz/chromium').default;
 const puppeteer = require('puppeteer-core');
+const { closeBrowser } = require('./helpers/close-browser');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let fails = 0;
@@ -24,24 +25,15 @@ const ok = (name, cond, extra = '') => {
 
 (async () => {
   const song = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'gp-export-roundtrip-song.json'), 'utf8'));
-  const browser = await puppeteer.launch({
-    args: [...sparticuz.args, '--no-sandbox'],
-    executablePath: await sparticuz.executablePath(),
-    headless: 'shell',
-    defaultViewport: { width: 1440, height: 1000 },
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: ['/tmp/al2023/lib', '/tmp/libs/al2023/lib', '/tmp/dist/Release/lib', process.env.LD_LIBRARY_PATH]
-        .filter(Boolean).join(':'),
-    },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'], defaultViewport: { width: 1440, height: 1000 } }));
+  try {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(String(error)));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push('console: ' + message.text());
   });
-  await page.goto(`http://127.0.0.1:8000/STRUCHORD.html?view=editor&acc=${Date.now()}`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html'}?view=editor&acc=${Date.now()}`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction('typeof addSection === "function"');
   await page.evaluate((value) => {
     localStorage.setItem('struchord_songs', JSON.stringify([value]));
@@ -58,13 +50,20 @@ const ok = (name, cond, extra = '') => {
     HTMLAnchorElement.prototype.click = function () { if (this.download) window.__downloadName = this.download; };
   });
 
-  // 1. Окно выбора формата: третий пункт.
+  // 1. Окно выбора формата (берём сам диалог по его кнопке, не шаблон боя в DOM; набор форматов в разных сборках 4 или 5).
   await page.click('.toolbar button[onclick="exportSong()"]');
   await page.waitForSelector('#gpExportGp5Btn', { timeout: 15000 });
   ok('кнопка «Экспорт» открывает окно с пунктом Guitar Pro 5', true);
-  const dialogText = await page.$eval('.strum-modal-content', (node) => node.textContent);
-  ok('в окне все три формата: STRUCHORD, Guitar Pro 6 и Guitar Pro 5',
-    /STRUCHORD/.test(dialogText) && /Guitar Pro 6/.test(dialogText) && /Guitar Pro 5/.test(dialogText));
+  const dialogInfo = await page.$eval('#gpExportGp5Btn', (btn) => {
+    const modal = btn.closest('.strum-modal-content');
+    const ids = [...modal.querySelectorAll('button')].map((b) => b.id);
+    const must = ['gpExportStruchordBtn', 'gpExportGpBtn', 'gpExportGp5Btn', 'gpExportMidiBtn', 'gpExportCancelBtn'];
+    return { text: modal.textContent, buttons: ids, okButtons: must.every((id) => ids.includes(id)) && ids.every((id) => /^gpExport\w+Btn$/.test(id)) };
+  });
+  ok('в окне форматы STRUCHORD, Guitar Pro 6 (.gpx), Guitar Pro 5 (.gp5), MIDI и «Отмена»',
+    /STRUCHORD/.test(dialogInfo.text) && /Guitar Pro 6/.test(dialogInfo.text) && /Guitar Pro 5/.test(dialogInfo.text) &&
+    /MIDI/.test(dialogInfo.text) && dialogInfo.okButtons,
+    dialogInfo.buttons.join(', '));
 
   // 2. Экспорт в GP5 и отчёт.
   await page.click('#gpExportGp5Btn');
@@ -163,7 +162,7 @@ const ok = (name, cond, extra = '') => {
   ok('темп доехал', after.bpm === before.bpm, `${before.bpm} → ${after.bpm}`);
 
   ok('в консоли браузера нет ошибок', errors.length === 0, errors.slice(0, 2).join(' | '));
-  await browser.close();
+  } finally { await closeBrowser(browser); }
   console.log(fails ? `\nПРОВАЛЕНО: ${fails}` : '\nALL OK');
   process.exit(fails ? 1 : 0);
 })().catch((error) => {
