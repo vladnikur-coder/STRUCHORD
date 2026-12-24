@@ -1,14 +1,18 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Живой браузер: выбор инструмента, призрак и микшер при прослушивании и транспорте. */
 const assert = require('assert');
 const puppeteer = require('puppeteer');
+const { ensureKeysSoundReady } = require('./helpers/sound-meter');
+const { closeBrowser } = require('./helpers/close-browser');
 (async () => {
-  const browser = await puppeteer.launch({executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium', args:['--no-sandbox']});
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.goto(process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html', {waitUntil:'load'});
     await page.evaluate(() => {localStorage.setItem('struchord-default-instrument', 'keys');});
     await page.reload({waitUntil:'load'});
+    await ensureKeysSoundReady(page);
     const r = await page.evaluate(async () => {
       startNewSongFromHome(); addSection('verse');
       const sec = sections[0], sq = sec.squares[0], ev = sq.events[0]; ev.chord = 'C';
@@ -18,12 +22,12 @@ const puppeteer = require('puppeteer');
       const T = StruChordTracks, A = StruChordAudio;
       let plucks = [], original = pluckString;
       pluckString = (c, opts) => { plucks.push({gain:b39GuitarGain, freq:opts.freq}); };
-      function preview() { const before=A.stats().notes; plucks=[]; playChord('C',wrapper); return {keys:A.stats().notes-before,guitars:plucks.length,gains:plucks.map(p=>p.gain)}; }
+      function preview() { window.__soundMeter.mark(); plucks=[]; playChord('C',wrapper); const m=window.__soundMeter.since(); return {keys:m.notes,guitars:plucks.length,gains:plucks.map(p=>p.gain)}; }
       function transport() {
-        const before=A.stats().notes; plucks=[];
+        window.__soundMeter.mark(); plucks=[];
         playbackState.isPlaying=true; playbackState.currentSectionIndex=0; playbackState.currentSquareIndex=0; playbackState.currentEventIndex=0;
         playbackState._sectionRepeatCount={}; playbackState._squareRepeatCount={}; playbackState._structureWalk=null; nextEventTime=ctx.currentTime+.3;
-        scheduleNextEvent(ctx); const result={keys:A.stats().notes-before,guitars:plucks.length,gains:plucks.map(p=>p.gain)}; stopPlayback(); return result;
+        scheduleNextEvent(ctx); const m=window.__soundMeter.since(); const result={keys:m.notes,guitars:plucks.length,gains:plucks.map(p=>p.gain)}; stopPlayback(); return result;
       }
       const keysPreview=preview(), keysSong=transport();
       const guitar=T.addTrack('guitar');
@@ -56,5 +60,5 @@ const puppeteer = require('puppeteer');
     assert(r.mainGuitarSong.guitars > 0 && r.mainGuitarSong.keys > 0, 'переставленные дорожки');
     assert.deepStrictEqual(errors, []);
     console.log('B-39: 13 браузерных сценариев звука пройдены');
-  } finally { await browser.close(); }
+  } finally { await closeBrowser(browser); }
 })().catch(e => {console.error(e); process.exit(1);});
