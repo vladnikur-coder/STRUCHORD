@@ -31,8 +31,8 @@ let glue = read('worker.js');
 glue = removeLine(glue, "import { DemucsProcessor } from './vendor/demucs-web/processor.js';", 'worker import processor');
 glue = removeLine(glue, "import { separateSix, SIX_TRACKS } from './six.js';", 'worker import six');
 
-const ORT_IMPORT = "import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.all.mjs';";
-assert(glue.includes(ORT_IMPORT), 'ort CDN import present in glue');
+assert(glue.includes("ort.wasm.min.mjs"), 'wasm bundle dynamic import in glue');
+assert(glue.includes("ort.all.min.mjs"), 'gpu bundle dynamic import in glue');
 
 const bundleCore = [
   '// B-134 single-file bundle: vendored demucs-web (MIT) + six.js + worker glue.',
@@ -82,7 +82,7 @@ console.log(`wrote ${out} (${size} bytes)`);
 // --- validation artifacts ---
 // 1) core bundle (no worker glue) + mock-session test code appended by caller
 writeFileSync('/tmp/b134-build-check-core.mjs', bundleCore, 'utf8');
-// 2) full bundle with ort import stubbed for a pure syntax check
-const glueCheck = bundleFull.replace(ORT_IMPORT, 'const ort = {};');
+// 2) full bundle as-is for a pure syntax check (dynamic imports are not executed by --check)
+const glueCheck = bundleFull;
 writeFileSync('/tmp/b134-bundle-glue-check.mjs', glueCheck, 'utf8');
 console.log('wrote build-check-core.mjs and /tmp/b134-bundle-glue-check.mjs');
