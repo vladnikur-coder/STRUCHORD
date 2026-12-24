@@ -273,6 +273,7 @@
 
     // M/S + громкость. Solo на любой дорожке глушит остальные.
     function effectiveGain(state, track) {
+      if (typeof window !== 'undefined' && window.__b39MetronomeSolo) return 0; // 0.925: соло метронома
       if (!track || track.mute) return 0;
       var anySolo = false;
       for (var i = 0; i < state.tracks.length; i++) if (state.tracks[i].solo) anySolo = true;

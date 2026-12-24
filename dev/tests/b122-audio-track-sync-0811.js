@@ -59,10 +59,10 @@ setTimeout(async () => {
       assert.strictEqual(meta.points.length, 2);
       assert.strictEqual(bt.sanitize({ id: 'too-large', size: bt.limit + 1 }), null);
     });
-    check('drawer and transport control are present; no-audio state hides transport button', () => {
+    check('drawer present; transport Playback button always visible (0.925)', () => {
       assert(w.document.getElementById('btDrawer'));
-      assert(w.document.getElementById('btMixerBlock'));
-      assert(w.document.getElementById('btTransportBtn').hidden);
+      assert.strictEqual(w.document.getElementById('btMixerBlock'), null, 'строка записи переехала в микшер меню');
+      assert(!w.document.getElementById('btTransportBtn').hidden, 'кнопка «Плейбек» видна всегда');
     });
     w.eval(`
       globalTimeSig = '4/4';
@@ -85,10 +85,8 @@ setTimeout(async () => {
       const intervalBpm = w.document.querySelector('[data-point-bpm="0"]');
       assert(intervalBpm, 'each non-final Sync Point shows the tempo to the next point');
       assert.strictEqual(intervalBpm.textContent, '80.0 BPM');
-      const speed = w.document.getElementById('btSpeed');
-      speed.value = '80'; speed.dispatchEvent(new w.Event('input', { bubbles: true }));
-      assert.strictEqual(intervalBpm.textContent, '80.0 → 64.0 BPM', 'tempo label reflects the selected playback rate');
-      speed.value = '100'; speed.dispatchEvent(new w.Event('input', { bubbles: true }));
+      assert.strictEqual(w.document.getElementById('btSpeed'), null, '0.925: ползунка скорости больше нет');
+      assert.strictEqual(intervalBpm.textContent, '80.0 BPM', 'tempo label at fixed 100% rate');
       preview.click();
       assert.strictEqual(w.document.querySelector('#btDrawer [data-bt-action="preview"]').textContent, 'Пауза MP3');
       assert(w.document.getElementById('btPlayheadCursor').classList.contains('is-visible'), 'playhead appears at the running audio position');
@@ -376,10 +374,10 @@ setTimeout(async () => {
       assert(Math.abs(bt.state.trackOffset + 0.8) < 0.001, 'track offset records the leftward shift');
     });
     await bt.loadSong({ backingTrack: { id: 'b122-test-audio', name: 'test.wav', type: 'audio/wav', size: 512, duration: 8, speed: 0.5, volume: 80, mute: false, solo: true, points: [{ bar: 0, time: 0 }, { bar: 2, time: 6 }] } });
-    check('50 percent speed scales scheduler BPM and duration without pitch shifting', () => {
+    check('0.925: saved 50% speed ignored — scheduler BPM/duration at native rate', () => {
       const slow = bt.resolveScheduledEvent(null, 0, 0, 0, 0, 0, 10, 4, '4/4', 120);
-      assert.strictEqual(slow.bpm, 40);
-      assert.strictEqual(slow.dur, 6);
+      assert.strictEqual(slow.bpm, 80);
+      assert.strictEqual(slow.dur, 3);
       assert.strictEqual(bt.isSolo(), true);
     });
     check('backing-track drift correction eases with pitch-preserved rate changes before any large resync', () => {

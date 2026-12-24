@@ -10,14 +10,9 @@
 //   2. Смещение начала в прошлое компенсируется (start() не «сейчас», а с
 //      поправкой) — иначе запись отставала бы ровно на опоздание кода.
 //   3. Позиция записи (playhead) считается от модели Web Audio и идёт ровно.
-//   4. На скорости ≠ 100 % ноль модели уточняется ИЗМЕРЕНИЕМ, а не
-//      намерением: медиана проб, затем один сдвиг сетки, если опоздание
-//      крупное (> 90 мс).
-//   5. Догон тихий: одна поправка скорости не чаще раза в 2,5 с, шаг ±0,8 %,
-//      и НИ ОДНОЙ периодической перестановки currentTime (это и было
-//      причиной «диких фризов»).
-//   6. Крупный разъезд (> 350 мс) — песня один раз ждёт запись (cut), запись
-//      не переставляется.
+//   4. 0.925 (B-132+B-133): старая скорость записи удалена полностью —
+//      сохранённая speed≠100% игнорируется, запись идёт буфером на 100%,
+//      ползунка #btSpeed в меню нет, громкость записи — ползунок микшера.
 //   7. Предел памяти: слишком длинная запись остаётся на элементе.
 //   8. Песня без фоновой записи ведёт себя как раньше.
 const fs = require('fs');
@@ -296,123 +291,31 @@ setTimeout(async () => {
       assert.strictEqual(bt.getPathInfo().path, 'element');
     });
 
-    // ── 4. Скорость ≠ 100 %: измеренный ноль и тихий догон ───────────────
+    // ── 4. 0.925 (B-132+B-133): старая скорость удалена полностью ─────────
     w.__decoded = fakeBuffer();
-    const shifts = [];
-    w.StruChordShiftPlaybackGrid = (delta, opts) => { shifts.push({ delta, opts: opts || {} }); };
     await loadBacking(bt, {
       id: 'slow-0823', name: 'slow.mp3', type: 'audio/mpeg', size: 4096,
       duration: 30, speed: 0.8, volume: 80, mute: false, solo: true,
       points: [{ bar: 0, time: 0 }, { bar: 2, time: 8 }],
     });
-    const slowLaunch = ctx.currentTime + 0.05;
-    bt.preparePlaybackStart(ctx, playbackState(), slowLaunch, slowLaunch, true);
-    const el = w.__audioInstances[w.__audioInstances.length - 1];
-    const plannedZero = bt.getPathInfo().zero;
-    check('на скорости ≠ 100 % используется элемент с плановым нулём', () => {
-      assert.strictEqual(bt.getPathInfo().path, 'element');
-      assert(el.playCalls > 0, 'элемент должен стартовать');
-      assert(Number.isFinite(plannedZero));
+    const launch925 = ctx.currentTime + 0.05;
+    bt.preparePlaybackStart(ctx, playbackState(), launch925, launch925, true);
+    check('0.925: сохранённая скорость игнорируется — запись идёт на 100% буфером', () => {
+      assert.strictEqual(bt.getPathInfo().path, 'buffer', 'путь ' + bt.getPathInfo().path);
+      assert(Number.isFinite(bt.getPathInfo().zero), 'плановый ноль конечен');
+      assert.strictEqual(bt.sanitize({ id: 'x925', name: 'x.wav', type: 'audio/wav', size: 8, speed: 0.8 }).speed, undefined,
+        'поле скорости не сохраняется в модель');
     });
-    await wait(120);
-    // Запись «опоздала» на 150 мс: элемент уже играет, но позже плана.
-    const measuredZero = plannedZero + 0.15;
-    el._currentTime = 0.1;
-    ctx.currentTime = measuredZero + 0.1 / 0.8;
-    await wait(700);
-    check('ноль модели уточняется измерением, а не намерением', () => {
-      const zero = bt.getPathInfo().zero;
-      assert(Math.abs(zero - measuredZero) < 0.02, `ноль ${zero} вместо ${measuredZero}`);
-    });
-    check('крупное опоздание один раз сдвигает сетку песни (без разрезания звука)', () => {
-      assert.strictEqual(shifts.length, 1, `ожидался 1 сдвиг, получено ${shifts.length}`);
-      assert(Math.abs(shifts[0].delta - 0.15) < 0.03, `сдвиг ${shifts[0].delta}`);
-      assert.strictEqual(shifts[0].opts.cut, false);
-    });
-
-    // Разъезд 0,2 с: тихая поправка скорости, без единой перестановки.
-    const seeksBefore = el.setCount;
-    const rateBefore = el.rateSetCount;
-    el._currentTime -= 0.2;
-    await wait(3200);
-    check('тихий догон: одна поправка скорости за жест, шаг ±0,8 %', () => {
-      assert(el.rateSetCount - rateBefore >= 1, 'скорость должна быть поправлена');
-      assert(el.rateSetCount - rateBefore <= 2, `слишком часто: ${el.rateSetCount - rateBefore} присвоений`);
-      assert(Math.abs(el._rate - 0.8 * 1.008) < 1e-6 || Math.abs(el._rate - 0.8) < 1e-6,
-        `скорость ${el._rate} вне шага ±0,8 %`);
-    });
-    check('за время догона запись ни разу не переставлялась (нет «диких фризов»)', () => {
-      assert.strictEqual(el.setCount, seeksBefore, `перестановок: ${el.setCount - seeksBefore}`);
-    });
-    check('сдвигов сетки от догона не было — это работа скорости', () => {
-      assert.strictEqual(shifts.length, 1, `сдвигов ${shifts.length}`);
-    });
-
-    // ── 5. Крупный разъезд: песня ждёт запись ─────────────────────────────
-    shifts.length = 0;
-    const relaunch = ctx.currentTime + 0.05;
-    bt.preparePlaybackStart(ctx, playbackState(), relaunch, relaunch, true);
-    await wait(120);
-    // Новый запуск законно ставит записи начальную секунду — это опора, а не
-    // догон, поэтому基线 берём уже после него.
-    const seekBaseline = el.setCount;
-    const zero2 = bt.getPathInfo().zero;
-    el._currentTime = 0.1;
-    ctx.currentTime = zero2 + 0.1 / 0.8;
-    await wait(700);       // измеренный ноль совпадёт — сдвига нет
-    const afterAnchor = shifts.length;
-    el._currentTime -= 0.6;  // запись «застряла» на Safari
-    await wait(3600);
-    check('крупный разъезд лечится ожиданием песни, а не перестановкой записи', () => {
-      const reanchor = shifts.filter(item => item.opts.cut === true);
-      assert.strictEqual(reanchor.length, 1, `ожидался 1 сдвиг с разрезом, получено ${reanchor.length} (всего ${shifts.length})`);
-      assert(reanchor[0].delta > 0.3, `сдвиг ${reanchor[0].delta} должен быть положительным и крупным`);
-      assert.strictEqual(bt.getPathInfo().path, 'element');
-    });
-    check('после сдвига запись по-прежнему не переставлялась', () => {
-      assert.strictEqual(el.setCount, seekBaseline, 'currentTime записи не должен меняться во время игры');
-      assert.strictEqual(afterAnchor >= 0, true);
-    });
-
-    // ── 6. Смена скорости на ходу ────────────────────────────────────────
-    // Ползунок нужен владельцу часто, поэтому проверяем именно его:
-    // движение внутри «элементного» режима не должно обрывать запись,
-    // а возврат на 100 % переключает на «одни часы» без двойного звука.
     bt.toggleDrawer(true);
-    // В приложении ползунок двигают во время игры; здесь игра запускается
-    // вручную, поэтому флаг ставим сами — иначе ветка перезапуска не сработает.
-    w.eval('playbackState.isPlaying = true');
-    const setSpeed = (value) => {
-      const slider = w.document.getElementById('btSpeed');
-      assert(slider, 'ползунок скорости должен быть в панели');
-      slider.value = String(value);
-      slider.oninput();
-      return slider;
-    };
-    const playsBefore = el.playCalls;
-    const sourcesBefore = w.__sources.length;
-    setSpeed(90);
-    check('движение ползунка внутри элемента не перезапускает запись', () => {
-      assert.strictEqual(bt.getPathInfo().path, 'element');
-      assert.strictEqual(el.playCalls, playsBefore, 'элемент не должен перезапускаться на каждом шаге');
-      assert(Math.abs(el._rate - 0.9) < 1e-6, `скорость ${el._rate} вместо 0.9`);
+    check('0.925: в меню нет btSpeed/btVolume, микшер из 3 строк внутри меню', () => {
+      assert.strictEqual(w.document.getElementById('btSpeed'), null);
+      assert.strictEqual(w.document.getElementById('btVolume'), null);
+      assert(w.document.querySelector('#btDrawer [data-mix-vol="playback"]'), 'громкость записи — ползунок микшера');
+      assert(w.document.querySelector('#btDrawer [data-mix-vol="instrument"]'), 'ползунок инструмента в микшере');
+      assert(w.document.querySelector('#btDrawer [data-mix-vol="metronome"]'), 'ползунок метронома в микшере');
+      assert.strictEqual(w.document.querySelectorAll('#btDrawer [data-mix-row]').length, 3);
     });
-    setSpeed(100);
-    check('возврат на 100 % включает «одни часы» и глушит элемент', () => {
-      assert.strictEqual(bt.getPathInfo().path, 'buffer');
-      assert.strictEqual(el.paused, true, 'элемент обязан замолчать, иначе запись звучит дважды');
-      assert.strictEqual(w.__sources.length, sourcesBefore + 1, 'запись должна продолжиться одним источником');
-    });
-    const sourcesAtHundred = w.__sources.length;
-    setSpeed(100);
-    check('повторное 100 % не плодит источники', () => {
-      assert.strictEqual(w.__sources.length, sourcesAtHundred);
-    });
-    setSpeed(80);
-    check('уход с 100 % возвращает элемент', () => {
-      assert.strictEqual(bt.getPathInfo().path, 'element');
-      assert(el.playCalls > playsBefore);
-    });
+
     w.eval('playbackState.isPlaying = false');
     bt.stopAudio();
     check('остановка глушит запись и снимает путь', () => {
