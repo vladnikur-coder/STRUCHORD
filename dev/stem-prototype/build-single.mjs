@@ -27,28 +27,28 @@ let processor = stripExports(read('vendor/demucs-web/processor.js'));
 processor = removeLine(processor, "import { CONSTANTS } from './constants.js';", 'processor import constants');
 processor = removeLine(processor, "import { stft, istft, reflectPad } from './fft.js';", 'processor import fft');
 const six = stripExports(read('six.js'));
-let glue = read('worker.js');
-glue = removeLine(glue, "import { DemucsProcessor } from './vendor/demucs-web/processor.js';", 'worker import processor');
-glue = removeLine(glue, "import { separateSix, SIX_TRACKS } from './six.js';", 'worker import six');
+let runner = stripExports(read('runner.js'));
+runner = removeLine(runner, "import { DemucsProcessor } from './vendor/demucs-web/processor.js';", 'runner import processor');
+runner = removeLine(runner, "import { separateSix, SIX_TRACKS } from './six.js';", 'runner import six');
 
-assert(glue.includes("ort.wasm.min.mjs"), 'wasm bundle dynamic import in glue');
-assert(glue.includes("ort.all.min.mjs"), 'gpu bundle dynamic import in glue');
+assert(runner.includes("ort.wasm.min.mjs"), 'wasm bundle dynamic import in runner');
+assert(runner.includes("ort.all.min.mjs"), 'gpu bundle dynamic import in runner');
 
 const bundleCore = [
   '// B-134 single-file bundle: vendored demucs-web (MIT) + six.js + worker glue.',
   constants, fft, processor, six,
 ].join('\n');
-const bundleFull = bundleCore + '\n' + glue;
-assert(!bundleFull.includes('</script>'), 'bundle must not contain </script>');
+assert(!bundleCore.includes('</script>'), 'bundle must not contain </script>');
+assert(!runner.includes('</script>'), 'runner must not contain </script>');
 
 // --- page assembly ---
 let page = read('index.html');
 page = removeLine(page, "import { encodeWav16 } from './wav.js';", 'page import wav');
+page = removeLine(page, "import { runSeparation } from './runner.js';", 'page import runner');
 const wav = stripExports(read('wav.js'));
 const demoB64 = readFileSync(join(DIR, 'sample/test.mp3')).toString('base64');
 const inject = [
   '// --- B-134 single-file build injections ---',
-  `const WORKER_CODE = ${JSON.stringify(bundleFull)};`,
   `const DEMO_MP3_B64 = '${demoB64}';`,
   'function demoMp3Buffer() {',
   '  const bin = atob(DEMO_MP3_B64);',
@@ -57,14 +57,13 @@ const inject = [
   '  return bytes.buffer;',
   '}',
   wav,
+  '// --- vendored demucs-web core (MIT) + six.js ---',
+  bundleCore,
+  '// --- runner (main thread) ---',
+  runner,
 ].join('\n');
 assert.strictEqual(page.split('<script type="module">').length - 1, 1, 'one module script');
 page = page.replace('<script type="module">', '<script type="module">\n' + inject, 1);
-
-const oldWorker = "worker = new Worker('./worker.js', { type: 'module' });";
-assert.strictEqual(page.split(oldWorker).length - 1, 1, 'worker creation line');
-page = page.replace(oldWorker,
-  "worker = new Worker(URL.createObjectURL(new Blob([WORKER_CODE], { type: 'text/javascript' })), { type: 'module' });", 1);
 
 const oldFetch = [
   "    const resp = await fetch('./sample/test.mp3');",
@@ -82,7 +81,7 @@ console.log(`wrote ${out} (${size} bytes)`);
 // --- validation artifacts ---
 // 1) core bundle (no worker glue) + mock-session test code appended by caller
 writeFileSync('/tmp/b134-build-check-core.mjs', bundleCore, 'utf8');
-// 2) full bundle as-is for a pure syntax check (dynamic imports are not executed by --check)
-const glueCheck = bundleFull;
-writeFileSync('/tmp/b134-bundle-glue-check.mjs', glueCheck, 'utf8');
-console.log('wrote build-check-core.mjs and /tmp/b134-bundle-glue-check.mjs');
+// 2) assembled page module script for a pure syntax check
+const pageScript = page.split('<script type="module">')[1].split('</script>')[0];
+writeFileSync('/tmp/b134-page-check.mjs', pageScript, 'utf8');
+console.log('wrote /tmp/b134-build-check-core.mjs and /tmp/b134-page-check.mjs');

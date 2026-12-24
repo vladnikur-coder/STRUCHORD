@@ -47,7 +47,8 @@ node dev/stem-prototype/build-single.mjs
 ```
 
 Собирает `stem-splitter-prototype.html` (~1,1 МБ): весь JS и демо-клип
-внутри, воркер — из Blob URL. Открывается напрямую с диска в Chrome/Safari;
+внутри, вычисление — на главном потоке (как в публичном демо demucs-web;
+blob-воркер на Safari падал при создании сессии). Открывается напрямую с диска в Chrome/Safari;
 рантайм ONNX по-прежнему грузится с jsDelivr, модель — с Hugging Face
 (в браузере владельца). С `file://` нет COOP/COEP: WebGPU работает как
 обычно, WASM без заголовков идёт в один поток.

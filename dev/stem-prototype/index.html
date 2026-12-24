@@ -87,6 +87,7 @@
 
 <script type="module">
 import { encodeWav16 } from './wav.js';
+import { runSeparation } from './runner.js';
 
 const TRACK_LABELS = {
   drums: 'Барабаны', bass: 'Бас', other: 'Остальное', vocals: 'Вокал',
@@ -102,9 +103,12 @@ const results = $('results'), stemGrid = $('stemGrid'), resultsMeta = $('results
 
 log(`Браузер: ${navigator.userAgent.slice(0, 90)}`);
 log(`WebGPU API: ${'gpu' in navigator ? 'есть' : 'нет'} · SharedArrayBuffer: ${self.crossOriginIsolated ? 'есть' : 'нет'} · ядер: ${navigator.hardwareConcurrency || '?'}`);
+if (/Safari/i.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg\//i.test(navigator.userAgent) && !('gpu' in navigator)) {
+  log('Подсказка: в Safari нет WebGPU для ONNX — разделение пойдёт на CPU. На этом же Mac в Chrome всё быстрее и надёжнее.');
+}
 
 let audioData = null; // {left, right, sampleRate, name}
-let worker = null;
+let cancelRequested = false;
 let running = false;
 
 function log(text) {
@@ -176,15 +180,6 @@ fileInput.addEventListener('change', async () => {
   }
 });
 
-function ensureWorker() {
-  if (!worker) {
-    worker = new Worker('./worker.js', { type: 'module' });
-    worker.onmessage = onWorkerMessage;
-    worker.onerror = (e) => { finishRun('Ошибка воркера: ' + (e.message || 'неизвестная'), true); };
-  }
-  return worker;
-}
-
 function finishRun(message, isError) {
   running = false;
   runBtn.disabled = !audioData;
@@ -193,54 +188,48 @@ function finishRun(message, isError) {
   if (message) setStatus(message, isError);
 }
 
-runBtn.addEventListener('click', () => {
+runBtn.addEventListener('click', async () => {
   if (!audioData || running) return;
   const model = document.querySelector('input[name="stemModel"]:checked').value;
   results.style.display = 'none';
   stemGrid.innerHTML = '';
   logEl.textContent = '';
   running = true;
+  cancelRequested = false;
   runBtn.disabled = true;
   cancelBtn.disabled = false;
   setProgress(0);
   setStatus('Запускаю…');
-  const w = ensureWorker();
-  const leftCopy = new Float32Array(audioData.left);
-  const rightCopy = new Float32Array(audioData.right);
-  w.postMessage(
-    { type: 'separate', model, left: leftCopy.buffer, right: rightCopy.buffer },
-    [leftCopy.buffer, rightCopy.buffer],
-  );
+  try {
+    const res = await runSeparation(model, audioData.left, audioData.right, {
+      onStatus: (text) => { log(text); setStatus(text); },
+      onDownload: (ratio, loaded, total) => {
+        setProgress(ratio);
+        setStatus(`Скачиваю модель… ${Math.round(ratio * 100)}% (${fmtMB(loaded)} из ${fmtMB(total)})`);
+      },
+      onInfer: (ratio, current, total) => {
+        setProgress(ratio);
+        setStatus(`Разделяю: сегмент ${current} из ${total}…`);
+      },
+      isCancelled: () => cancelRequested,
+    });
+    showResults(res);
+    finishRun('');
+  } catch (e) {
+    if (e && e.message === 'cancelled') {
+      log('Разделение отменено.');
+      finishRun('Отменено пользователем.');
+    } else {
+      log('Ошибка: ' + (e && e.message ? e.message : String(e)));
+      finishRun('Ошибка: ' + (e && e.message ? e.message : String(e)), true);
+    }
+  }
 });
 
 cancelBtn.addEventListener('click', () => {
-  if (worker) worker.postMessage({ type: 'cancel' });
-  setStatus('Отменяю…');
+  cancelRequested = true;
+  setStatus('Отменяю (применится между сегментами)…');
 });
-
-function onWorkerMessage(ev) {
-  const msg = ev.data || {};
-  if (msg.type === 'status') {
-    log(msg.text);
-    setStatus(msg.text);
-  } else if (msg.type === 'download') {
-    const pct = msg.total ? Math.round(msg.ratio * 100) : 0;
-    setProgress(msg.ratio);
-    setStatus(`Скачиваю модель… ${pct}% (${fmtMB(msg.loaded)} из ${fmtMB(msg.total)})`);
-  } else if (msg.type === 'infer') {
-    setProgress(msg.ratio);
-    setStatus(`Разделяю: сегмент ${msg.current} из ${msg.total}…`);
-  } else if (msg.type === 'cancelled') {
-    finishRun('Отменено пользователем.');
-    log('Разделение отменено.');
-  } else if (msg.type === 'error') {
-    log('Ошибка: ' + msg.message);
-    finishRun('Ошибка: ' + msg.message, true);
-  } else if (msg.type === 'done') {
-    showResults(msg);
-    finishRun('');
-  }
-}
 
 function showResults(msg) {
   const { tracks, stems, meta } = msg;
