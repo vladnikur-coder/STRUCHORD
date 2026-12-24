@@ -1,7 +1,8 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Реальные движения мыши: края, симметрия, клавиши, сессия и горячий путь. */
 const assert=require('assert'),puppeteer=require('puppeteer');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  for(const [width,height,scale] of [[1440,900,125],[1280,720,125],[1920,1080,100]]){
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewport({width,height});
   await page.evaluateOnNewDocument(s=>{localStorage.setItem('struchord-default-instrument','keys');localStorage.setItem('struchord-ui-scale',String(s));},scale);

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.875 · Приёмка окна редактора таб-вставки в реальном браузере.
  *
@@ -153,11 +154,7 @@ function measure(page) {
 }
 
 (async () => {
-  const execPath = process.env.PUPPETEER_EXECUTABLE_PATH || (fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : undefined);
-  const browser = await puppeteer.launch({
-    executablePath: execPath, headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'] }));
   try {
     for (const vp of VIEWPORTS) {
       for (const theme of THEMES) {

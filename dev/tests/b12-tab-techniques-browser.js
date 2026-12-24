@@ -1,11 +1,11 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // GP8 uploads: Symbols / shortcuts; реальный TAB, оба вида лиг и 6 слайдов.
 // Без повторных JSON-дампов; opt-in только шесть кадров.
 const fs = require('fs'),
   path = require('path'),
   assert = require('assert/strict');
-const chromium = require('@sparticuz/chromium').default,
-  puppeteer = require('puppeteer-core');
+const puppeteer = require('puppeteer-core');
 const { readScore, gpifZip } = require('./helpers/export-oracle');
 const codec = require('../gpx-bcfz-runtime');
 const { parseMidi } = require('midi-file');
@@ -30,11 +30,7 @@ const flatten = (score) =>
   );
 (async () => {
   if (out) fs.mkdirSync(out, { recursive: true });
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(),
-    args: chromium.args,
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({}));
   try {
     for (const [width, height, touch] of [
       [1280, 900, false],

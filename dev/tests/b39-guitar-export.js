@@ -1,3 +1,4 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Независимая проверка реальных GP5, GPX и MIDI: две формы и клавиши. */
 const assert=require('assert'),puppeteer=require('puppeteer');
 const {readScore,gpifZip,notes}=require('./helpers/export-oracle'),codec=require('../gpx-bcfz-runtime'),{parseMidi}=require('midi-file');
@@ -6,7 +7,7 @@ const sort=a=>a.slice().sort((x,y)=>x-y);
 const byTrack=score=>score.tracks.map(t=>notes(score,t.name));
 function midiOn(track){let at=0,out=[];for(const n of track){at+=n.deltaTime;if(n.type==='noteOn'&&n.velocity)out.push({at,pitch:n.noteNumber});}return out;}
 const ps=arr=>sort(arr.map(n=>n.pitch));
-(async()=>{let b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{let b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','guitar'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8014/STRUCHORD.html');
  const ids=await p.evaluate(()=>{startNewSongFromHome();addSection('Verse');let T=StruChordTracks,s=sections[0],q=s.squares[0],e=q.events[0];q.events=[e];e.chord='C';e.fingering='x,3,2,0,1,0';let cell=T.cellKey(s,q,0),g=T.addTrack('guitar');T.setTrackChord(g,cell,'Am');T.setGuitarShape(g,cell,'Am',['x',0,2,2,1,0],[],null);let k=T.addTrack('keys');T.setTrackChord(k,cell,'Dm');T.setExactNotes(k,cell,'Dm',[50,62,65,69]);return{g,k,cell}});await wait(150);
  async function out(){let raw=await p.evaluate(()=>{let g=gpExportBytesGP5(),x=gpExportBytes(),m=midiExportBytes();return{g:g.bytes,x:x.bytes,m:m.bytes,rg:g.report,rx:x.report,rm:m.report}}),entry=codec.readContainer(Uint8Array.from(raw.x)).entries.find(x=>x.name==='score.gpif'),xml=new TextDecoder().decode(entry.data||entry.bytes);return{...raw,gp:byTrack(readScore(raw.g)),gpx:byTrack(readScore(gpifZip(xml))),midi:parseMidi(raw.m).tracks.slice(1).map(midiOn)};}

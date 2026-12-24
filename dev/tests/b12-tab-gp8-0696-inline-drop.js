@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.696 Acceptance & Screenshot Test — B-12.12, «таб встаёт между ячейками,
  * а взятая карточка сворачивается».
@@ -139,11 +140,7 @@ async function hold(page, point, ms = 700) {
 }
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'],
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'] }));
   const pageErrors = [];
   try {
     const page = await browser.newPage();

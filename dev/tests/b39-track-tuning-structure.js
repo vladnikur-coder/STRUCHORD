@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Структурные операции и данные нескольких дорожек. */
 const assert=require('assert'),pp=require('puppeteer');
-(async()=>{const b=await pp.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await pp.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','guitar'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8015/STRUCHORD.html');
  const ids=await p.evaluate(()=>{startNewSongFromHome();addSection('Verse');let T=StruChordTracks,s=sections[0],q=s.squares[0];q.events[0].chord='C';q.events[1].chord='Dm';let cell=T.cellKey(s,q,1),g=T.addTrack('guitar');T.setTrackChord(g,cell,'Am');T.setGuitarShape(g,cell,'Am',['x',0,2,2,1,0],[],null);T.setTuning(g,{id:'drop-d',notes:null});T.setGuitarShape(g,cell,'Am',[0,0,2,2,1,0],[],null);T.setTuning(g,{id:'e-std',notes:null});let k=T.addTrack('keys');T.setTrackChord(k,cell,'Dm');T.setExactNotes(k,cell,'Dm',[50,62,65,69]);captureHistorySnapshot();return{g,k,s:s.id,q:q.id}});
  const check=async(index,sid=ids.s,qid=ids.q)=>p.evaluate(({g,k,sid,qid,index})=>{let T=StruChordTracks,cell=sid+':'+qid+':'+index;return{g:T.trackChord(g,cell),shape:T.guitarShape(g,cell,'Am')?.shape,k:T.trackChord(k,cell),notes:T.exactNotes(k,cell,'Dm')}},{...ids,sid,qid,index});

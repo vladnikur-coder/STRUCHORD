@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.703 · «Обращения»: как панель «Клавиатура» предлагает позиции аккорда.
 // Сценарий владельца: Am F C G / Em C D A. Играем песню, на каждом аккорде
 // прокручиваем ‹ › до возврата на первый вариант и снимаем панель.
@@ -50,11 +51,7 @@ const toMidi = (s) => {
 };
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium',
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'],
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] }));
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e.message)));

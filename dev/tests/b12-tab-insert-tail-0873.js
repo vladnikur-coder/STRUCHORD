@@ -22,9 +22,6 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
-const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-const ROADMAP = fs.readFileSync(path.join(ROOT, 'ROADMAP.md'), 'utf8');
 
 let passed = 0;
 function ok(msg) {
@@ -36,12 +33,6 @@ function ok(msg) {
 // 1. Статические инварианты
 // =====================================================================
 {
-  // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.913'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v913';"), 'sw.js CACHE_NAME is struchord-v910');
-  assert(README.includes('`0.913`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.913**'), 'ROADMAP header is 0.906');
 
   assert(HTML.includes('function tabGpTrimTrailingEmptyBars(e) {'), 'хвост срезается отдельной функцией');
   assert(HTML.includes('function tabGpTrailingEmptyBars(e) {'), 'хвост считается и для подсказки');

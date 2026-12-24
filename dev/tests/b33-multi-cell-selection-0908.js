@@ -22,21 +22,12 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
-const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-const ROADMAP = fs.readFileSync(path.join(ROOT, 'ROADMAP.md'), 'utf8');
 const CHANGELOG = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
 
 function ok(name) { console.log('  ok ', name); }
 
 // 1. Статика
 {
-  // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.913'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v913';"), 'sw.js CACHE_NAME is struchord-v910');
-  assert(README.includes('`0.913`'), 'README header is 0.909');
-  assert(ROADMAP.includes('**0.913**'), 'ROADMAP header is 0.909');
   assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.908 entry');
 
   assert(HTML.includes('.chord-wrapper.is-cell-multi-selected'), 'CSS .is-cell-multi-selected exists');

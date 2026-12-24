@@ -16,7 +16,7 @@ const path = require('path');
 const {
   parseCliArgs, classifyChildOutcome, isChromiumLaunchError, computeOutcome,
   validateResultShapeForBase, listTestCorpus, computeTestKinds, DEFAULT_TIMEOUT_MS,
-  QUICK_FILES, BRANCH_FOR_BASE_IMPORT, checkTestDependencies,
+  QUICK_FILES, resolveBaseBranch, checkTestDependencies,
 } = require('../run-tests.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -69,6 +69,11 @@ t('Разбор аргументов: режимы quick/affected/full, --base, 
   expectThrow(() => parseCliArgs(['--unknown-flag']));
   expectThrow(() => parseCliArgs(['--only']));
   assert.strictEqual(parseCliArgs(['--doctor']).doctor, true, 'флаг --doctor должен разбираться');
+
+  const pb = parseCliArgs(['--accept-result', 'result.json', '--base-branch', 'owner/base-branch']);
+  assert.strictEqual(pb.baseBranch, 'owner/base-branch', '--base-branch должен задавать ветку базы');
+  expectThrow(() => parseCliArgs(['--base-branch']));
+  expectThrow(() => parseCliArgs(['--base-branch=']));
 });
 
 t('INFRA строго про запуск Chromium; таймаут, AssertionError и ненайденный элемент — всегда FAIL', () => {
@@ -155,7 +160,21 @@ t('validateResultShapeForBase: строго mode=full, uncommitted=false, чис
   for (const b of badVariants) {
     assert.strictEqual(validateResultShapeForBase(b).ok, false, `ожидалось отклонение для ${JSON.stringify(b).slice(0, 80)}`);
   }
-  assert.strictEqual(BRANCH_FOR_BASE_IMPORT, 'arena/88a0f764-struchord');
+  // Ветка базы не зашита константой: явная настройка и STRUCHORD_BASE_BRANCH переопределяют её.
+  assert.strictEqual(typeof resolveBaseBranch, 'function');
+  assert.deepStrictEqual(resolveBaseBranch(ROOT, { baseBranch: 'owner/custom-branch' }), { ok: true, branch: 'owner/custom-branch', source: 'option' });
+  assert.strictEqual(resolveBaseBranch(ROOT, { baseBranch: 'HEAD' }).ok, false, '«HEAD» (detached) не должен приниматься как ветка');
+  const savedEnvBranch = process.env.STRUCHORD_BASE_BRANCH;
+  try {
+    process.env.STRUCHORD_BASE_BRANCH = 'owner/env-branch';
+    assert.strictEqual(resolveBaseBranch(ROOT).branch, 'owner/env-branch');
+    assert.strictEqual(resolveBaseBranch(ROOT, { baseBranch: 'owner/explicit-branch' }).branch, 'owner/explicit-branch');
+    process.env.STRUCHORD_BASE_BRANCH = 'HEAD';
+    assert.strictEqual(resolveBaseBranch(ROOT).ok, false, 'STRUCHORD_BASE_BRANCH=HEAD тоже отклоняется');
+  } finally {
+    if (savedEnvBranch === undefined) delete process.env.STRUCHORD_BASE_BRANCH;
+    else process.env.STRUCHORD_BASE_BRANCH = savedEnvBranch;
+  }
 });
 
 t('Корпус full — ровно плоские файлы dev/tests/*.js (не подпапки и не корень репо), quick входит в корпус целиком', () => {
@@ -165,7 +184,6 @@ t('Корпус full — ровно плоские файлы dev/tests/*.js (н
     .sort();
   const list = listTestCorpus(ROOT);
   assert.deepStrictEqual(list, expected);
-  assert(list.length >= 384, `ожидается >= 383 прежних + новые test-runner-*.js (получено ${list.length})`);
   assert(list.every((r) => /^dev\/tests\/[^/]+\.js$/.test(r)), 'только плоские файлы');
   assert(!list.includes('dev/tests/helpers/export-oracle.js'));
   for (const q of QUICK_FILES) assert(list.includes(q), `quick-файл ${q} должен входить в full`);

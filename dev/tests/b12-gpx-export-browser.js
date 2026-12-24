@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Браузерная приёмка B-12.9.8: экспорт в Guitar Pro 6 из настоящей страницы.
  *
  * Нужен локальный сервер: python3 -m http.server 8000 в корне репозитория
@@ -12,7 +13,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const sparticuz = require('@sparticuz/chromium').default;
 const puppeteer = require('puppeteer-core');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -24,17 +24,7 @@ const ok = (name, cond, extra = '') => {
 
 (async () => {
   const song = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'gp-export-roundtrip-song.json'), 'utf8'));
-  const browser = await puppeteer.launch({
-    args: [...sparticuz.args, '--no-sandbox'],
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await sparticuz.executablePath(),
-    headless: 'shell',
-    defaultViewport: { width: 1440, height: 1000 },
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: ['/tmp/al2023/lib', '/tmp/libs/al2023/lib', '/tmp/dist/Release/lib', process.env.LD_LIBRARY_PATH]
-        .filter(Boolean).join(':'),
-    },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'], defaultViewport: { width: 1440, height: 1000 } }));
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(String(error)));

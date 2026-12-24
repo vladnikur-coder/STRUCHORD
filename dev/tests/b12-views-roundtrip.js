@@ -243,7 +243,16 @@ window.__viewsDict = function () {
 
 w.addEventListener('load', () => {
   const uploads = path.join(ROOT, 'uploads');
+  if (!fs.existsSync(uploads) || !fs.statSync(uploads).isDirectory()) {
+    // Не бросаем голый throw внутри JSDOM 'load': он уходит в jsdomError, а процесс выходит с кодом 0.
+    console.error('FAIL: обязательная папка uploads/ из Git не найдена: ' + uploads);
+    process.exit(1);
+  }
   const files = fs.readdirSync(uploads).filter((f) => /\.struchord.*\.json$|\.struchord$/.test(f));
+  if (!files.length) {
+    console.error('FAIL: в uploads/ из Git нет файлов песен .struchord/.json');
+    process.exit(1);
+  }
   w.eval(DRIVER);
   const total = { cells: 0, noShape: 0, gripOk: 0, rhythmOk: 0, nameRaw: 0, nameKeptOrEq: 0, schedCells: 0, schedOk: 0, fingersKeptSame: 0, fingersKeptSameOk: 0, fingersChanged: 0, fingersRecalcOk: 0 };
   const edits = {};

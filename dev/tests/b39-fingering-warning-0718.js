@@ -1,8 +1,9 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* B-39: цифры на клавишах — рассчитанная аппликатура (0.781), а не нумерация.
    До 0.718 здесь стояло предупреждение «цифры условны». Теперь цифры считает
    рука, поэтому проверяем обратное: цифры есть, они из 1–5, и оговорки нет. */
 const assert=require('assert'),puppeteer=require('puppeteer');
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewport({width:390,height:844});await page.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8031/STRUCHORD.html');await page.evaluate(()=>localStorage.setItem('struchord-default-instrument','keys'));await page.reload();
  await page.evaluate(()=>{startNewSongFromHome();addSection('Verse');sections[0].squares[0].events[0].chord='C';document.getElementById('showFingers').checked=true;StruChordKeys.open();});
  const on=await page.evaluate(()=>{const panel=document.querySelector('#b39KeysPanel'),svg=panel.querySelector('svg');const digits=[...svg.querySelectorAll('text.b39-key-finger')].map(t=>t.textContent);const compact=StruChordKeys.renderKeysVoicingSVG('C',1);return {aria:svg.getAttribute('aria-label'),foot:panel.querySelector('.b39-keys-foot').textContent,digits,compact,direct:StruChordKeys.keyboardSVG(48,72,[60,64,67],{showFingers:true}).svg};});

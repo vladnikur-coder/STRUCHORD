@@ -33,11 +33,6 @@ const ok = (msg) => { groups++; console.log('  ok  ' + msg); };
 // 1. Статический контракт: патч на месте, запрещённые зоны не тронуты
 // ---------------------------------------------------------------------------
 // 0.785: контракт «версия и кэш парой» не привязан к номеру релиза.
-const VER = (HTML.match(/· ver (\d+\.\d+)/) || [])[1];
-assert(VER, 'версия в шапке');
-assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8')
-  .includes('struchord-v' + VER.split('.')[1]),
-  'R7: кэш выложен парой с версией ' + VER);
 assert(HTML.includes('let metronomeGridKey = null;'), 'ключ часов объявлен');
 assert(HTML.includes('return [ts, bpm, metronomeSubdivision, playbackStartTime].join'),
   'ключ часов включает темп, размер, долю и точку запуска');

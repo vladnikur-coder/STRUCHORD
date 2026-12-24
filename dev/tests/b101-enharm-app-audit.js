@@ -1,18 +1,15 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // B-101: энгармоническая коррекция в реальном приложении.
 // Проверяет настоящие сценарии: смена тональности, транспозиция, модуляция
 // секции, читаемые имена, свои аппликатуры, undo, сохранение и звук.
 const assert = require('assert');
 const puppeteer = require('puppeteer');
-const chromium = require('@sparticuz/chromium').default;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const getStyleIsFlat = (key) => /^(F|Bb|Eb|Ab|Db|Gb|Cm|Fm|Bbm|Ebm|Dm|Gm)$/.test(key);
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || (await chromium.executablePath()),
-    args: ['--no-sandbox'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     const errors = [];

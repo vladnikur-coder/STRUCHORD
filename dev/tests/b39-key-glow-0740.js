@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Подсветка во всех темах: рамка и свечение только на нотах аккорда. */
 const assert=require('assert'),puppeteer=require('puppeteer');
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>{localStorage.setItem('struchord-theme','light');localStorage.removeItem('struchord-scheme');localStorage.setItem('struchord-default-instrument','keys');});await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');
  await p.evaluate(()=>{startNewSongFromHome();addSection('Verse');sections[0].squares[0].events[0].chord='C#';document.getElementById('showFingers').checked=true;StruChordKeys.open();});await new Promise(r=>setTimeout(r,200));
  const song=await p.evaluate(()=>JSON.stringify(StruChordTracks.exportForSave()));

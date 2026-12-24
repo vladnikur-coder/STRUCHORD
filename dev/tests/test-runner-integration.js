@@ -19,7 +19,7 @@
  *  - движение базы: только чистый full/affected без --base и без --only при uncommitted:false и exit 0;
  *    нет базы -> HEAD~1 с явной строкой в начале вывода; --base берёт другую базу, но файл базы не перезаписывает;
  *  - --accept-result: принятие result.json владельца (uncommitted:false, mode=full) с git-проверками:
- *    отклонение uncommitted:true, mode!=full, коммита не из ветки arena/88a0f764-struchord и более старого/чужого коммита;
+ *    отклонение uncommitted:true, mode!=full, коммита не из ветки базы (текущей ветки репозитория или заданной явно) и более старого/чужого коммита;
  *  - SIGINT (как Ctrl+C): процесс раннера быстро выходит с кодом != 0, база на месте, сервер закрыт.
  */
 const assert = require('assert');
@@ -32,10 +32,17 @@ const { spawn, execFileSync } = require('child_process');
 const runnerMod = require('../run-tests.js');
 const {
   runSuite, startStaticServer, acceptResultFromFile, readBaseFile, baseFilePath, BASE_FILE_NAME, runDoctor,
+  resolveBaseBranch,
 } = runnerMod;
 
 const RUNNER_SCRIPT = path.resolve(__dirname, '..', 'run-tests.js');
-const GOOD_BRANCH = 'arena/88a0f764-struchord';
+const GOOD_BRANCH = 'selftest-current-branch';
+
+function cleanBranchEnv() {
+  const env = { ...process.env };
+  delete env.STRUCHORD_BASE_BRANCH;
+  return env;
+}
 const createdDirs = [];
 
 let passed = 0;
@@ -53,7 +60,7 @@ function gitSync(cwd, args) {
   ], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-function makeRepo(label, files) {
+function makeRepo(label, files, branchName = GOOD_BRANCH) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `b97-self-${label}-`));
   createdDirs.push(dir);
   fs.mkdirSync(path.join(dir, 'dev', 'tests'), { recursive: true });
@@ -63,7 +70,7 @@ function makeRepo(label, files) {
     fs.writeFileSync(path.join(dir, 'dev', 'tests', name), content);
   }
   gitSync(dir, ['init', '-q']);
-  gitSync(dir, ['checkout', '-q', '-b', GOOD_BRANCH]);
+  gitSync(dir, ['checkout', '-q', '-b', branchName]);
   gitSync(dir, ['add', '.']);
   gitSync(dir, ['commit', '-q', '-m', 'init']);
   return { dir, commit: gitSync(dir, ['rev-parse', 'HEAD']) };
@@ -360,7 +367,7 @@ async function main() {
     assert.strictEqual(readBaseFile(repo.dir).commit, c2, 'после явного принятия непокрытых правок владельцем и чистого affected база сдвигается');
   });
 
-  await scenario('acceptResultFromFile и CLI --accept-result: принимают только full, uncommitted:false, в ветке arena/88a0f764-struchord и новее текущей базы', async () => {
+  await scenario('acceptResultFromFile и CLI --accept-result: принимают только full, uncommitted:false, в ветке базы репозитория и новее текущей базы', async () => {
     const repo = makeRepo('acc', { 'zz-b97-a.js': 'process.exit(0);\n' });
     // В репо есть базовый коммит (init, репо.commit). Сделаем C1 и C2 дальше по ветке:
     fs.writeFileSync(path.join(repo.dir, 'f1.txt'), '1\n');
@@ -368,7 +375,7 @@ async function main() {
     fs.writeFileSync(path.join(repo.dir, 'f2.txt'), '2\n');
     const c2 = commitAll(repo, 'c2');
 
-    // Коммит Cside на ДРУГОЙ ветке (не предок ветки arena/88a0f764-struchord), делаем через commit-tree без переключения ветки:
+    // Коммит Cside на ДРУГОЙ ветке (не предок ветки базы GOOD_BRANCH), делаем через commit-tree без переключения ветки:
     const blobTree = gitSync(repo.dir, ['rev-parse', `${c1}^{tree}`]);
     const sideCommit = execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=B97', '-c', 'user.email=b97@x', 'commit-tree', blobTree, '-p', c1, '-m', 'side branch commit'], {
       cwd: repo.dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'B97', GIT_AUTHOR_EMAIL: 'b97@x', GIT_COMMITTER_NAME: 'B97', GIT_COMMITTER_EMAIL: 'b97@x' },
@@ -410,14 +417,14 @@ async function main() {
     fs.writeFileSync(path.join(repo.dir, 'f3.txt'), '3\n');
     const c3 = commitAll(repo, 'c3');
     const fileC3 = writeRes('good3.json', { ...baseOk, commit: c3 });
-    const outCli = execFileSync('node', [RUNNER_SCRIPT, '--root', repo.dir, '--accept-result', fileC3], { encoding: 'utf8' });
+    const outCli = execFileSync('node', [RUNNER_SCRIPT, '--root', repo.dir, '--accept-result', fileC3], { encoding: 'utf8', env: cleanBranchEnv() });
     assert(outCli.includes(c3), outCli);
     assert.strictEqual(readBaseFile(repo.dir).commit, c3);
 
     const fileOld = writeRes('old.json', { ...baseOk, commit: c1 });
     let codeOld = 0, errOld = '';
     try {
-      execFileSync('node', [RUNNER_SCRIPT, '--root', repo.dir, '--accept-result', fileOld], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      execFileSync('node', [RUNNER_SCRIPT, '--root', repo.dir, '--accept-result', fileOld], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: cleanBranchEnv() });
     } catch (e) {
       codeOld = e.status || 1;
       errOld = String(e.stderr || '');
@@ -429,6 +436,85 @@ async function main() {
     // Файл базы лежит внутри .git (не попадает в git status рабочего дерева):
     assert(baseFilePath(repo.dir).includes(`${path.sep}.git${path.sep}`));
     assert.strictEqual(BASE_FILE_NAME, 'struchord-test-base.json');
+  });
+
+  await scenario('Ветка базы определяется текущей веткой rootDir, настройкой baseBranch / --base-branch или STRUCHORD_BASE_BRANCH; detached HEAD — отказ', async () => {
+    const savedEnv = process.env.STRUCHORD_BASE_BRANCH;
+    try {
+      delete process.env.STRUCHORD_BASE_BRANCH;
+      const repo = makeRepo('dyn-branch', { 'zz-b97-dyn.js': 'process.exit(0);\n' }, 'feature-alpha');
+      const c0 = repo.commit;
+      runnerMod.writeBaseFile(repo.dir, { commit: c0, source: 'fixture' });
+
+      // 1) Имя текущей ветки (произвольное, не зашитое) берётся из git rootDir:
+      assert.deepStrictEqual(resolveBaseBranch(repo.dir), { ok: true, branch: 'feature-alpha', source: 'current-branch' });
+      fs.writeFileSync(path.join(repo.dir, 'a1.txt'), '1\n');
+      const cA1 = commitAll(repo, 'alpha-1');
+      const pA1 = path.join(repo.dir, 'r-a1.json');
+      fs.writeFileSync(pA1, JSON.stringify({ mode: 'full', uncommitted: false, exitCode: 0, ok: true, clean: true, counts: { failed: 0, flaky: 0, infra: 0 }, failed: [], flaky: [], infra: [], commit: cA1 }));
+      const rA1 = acceptResultFromFile({ rootDir: repo.dir, filePath: pA1 });
+      assert.strictEqual(rA1.ok, true, 'коммит текущей ветки feature-alpha должен приниматься без хардкода имени: ' + rA1.reason);
+      assert.strictEqual(readBaseFile(repo.dir).commit, cA1);
+
+      // 2) Переключение текущей ветки меняет ветку базы (коммит с боковой ветки вне истории выбранной ветки базы не принимается):
+      gitSync(repo.dir, ['checkout', '-q', '-b', 'feature-beta']);
+      fs.writeFileSync(path.join(repo.dir, 'b1.txt'), '1\n');
+      const cB1 = commitAll(repo, 'beta-1');
+      assert.strictEqual(resolveBaseBranch(repo.dir).branch, 'feature-beta');
+      const pB1 = path.join(repo.dir, 'r-b1.json');
+      fs.writeFileSync(pB1, JSON.stringify({ mode: 'full', uncommitted: false, exitCode: 0, ok: true, clean: true, counts: { failed: 0, flaky: 0, infra: 0 }, failed: [], flaky: [], infra: [], commit: cB1 }));
+      const rWrongOpt = acceptResultFromFile({ rootDir: repo.dir, filePath: pB1, baseBranch: 'feature-alpha' });
+      assert.strictEqual(rWrongOpt.ok, false);
+      assert(rWrongOpt.reason.includes('feature-alpha'), 'в причине отказа должна быть названа указанная ветка базы feature-alpha: ' + rWrongOpt.reason);
+      assert.strictEqual(acceptResultFromFile({ rootDir: repo.dir, filePath: pB1 }).ok, true, 'коммит текущей ветки feature-beta принимается');
+
+      // Коммит на отдельной ветке opts-branch (потомок cB1, но не в истории feature-beta):
+      gitSync(repo.dir, ['checkout', '-q', '-b', 'opts-branch']);
+      fs.writeFileSync(path.join(repo.dir, 'opt.txt'), 'opt\n');
+      const cOpt = commitAll(repo, 'opt-1');
+      gitSync(repo.dir, ['checkout', '-q', 'feature-beta']);
+      const pOpt = path.join(repo.dir, 'r-opt.json');
+      fs.writeFileSync(pOpt, JSON.stringify({ mode: 'full', uncommitted: false, exitCode: 0, ok: true, clean: true, counts: { failed: 0, flaky: 0, infra: 0 }, failed: [], flaky: [], infra: [], commit: cOpt }));
+      assert.strictEqual(acceptResultFromFile({ rootDir: repo.dir, filePath: pOpt }).ok, false, 'без настройки чужая opts-branch не принимается');
+
+      // Настройка через опцию baseBranch:
+      assert.strictEqual(resolveBaseBranch(repo.dir, { baseBranch: 'opts-branch' }).branch, 'opts-branch');
+      assert.strictEqual(acceptResultFromFile({ rootDir: repo.dir, filePath: pOpt, baseBranch: 'opts-branch' }).ok, true, 'baseBranch в опциях переопределяет ветку базы');
+      // Следующий коммит той же ветки — через CLI с --base-branch:
+      const baseNow = readBaseFile(repo.dir).commit;
+      gitSync(repo.dir, ['checkout', '-q', 'opts-branch']);
+      fs.writeFileSync(path.join(repo.dir, 'opt2.txt'), 'opt2\n');
+      const cOpt2 = commitAll(repo, 'opt-2');
+      gitSync(repo.dir, ['checkout', '-q', 'feature-beta']);
+      const pOpt2 = path.join(repo.dir, 'r-opt2.json');
+      fs.writeFileSync(pOpt2, JSON.stringify({ mode: 'full', uncommitted: false, exitCode: 0, ok: true, clean: true, counts: { failed: 0, flaky: 0, infra: 0 }, failed: [], flaky: [], infra: [], commit: cOpt2 }));
+      const outOpt2 = execFileSync('node', [RUNNER_SCRIPT, '--root', repo.dir, '--base-branch', 'opts-branch', '--accept-result', pOpt2], { encoding: 'utf8', env: cleanBranchEnv() });
+      assert(outOpt2.includes('opts-branch'), outOpt2);
+      assert.strictEqual(readBaseFile(repo.dir).commit, cOpt2);
+      assert.strictEqual(baseNow, cOpt, 'после принятия с baseBranch=opts-branch базой стал коммит cOpt ветки opts-branch');
+
+      // 3) Настройка через STRUCHORD_BASE_BRANCH:
+      process.env.STRUCHORD_BASE_BRANCH = 'feature-alpha';
+      const rbEnv = resolveBaseBranch(repo.dir);
+      assert.strictEqual(rbEnv.branch, 'feature-alpha');
+      assert.strictEqual(rbEnv.source, 'env:STRUCHORD_BASE_BRANCH');
+      delete process.env.STRUCHORD_BASE_BRANCH;
+
+      // 4) Detached HEAD без явной настройки — структурированный отказ, база не двигается:
+      const baseBefore = readBaseFile(repo.dir).commit;
+      gitSync(repo.dir, ['checkout', '-q', '--detach', 'HEAD']);
+      const rbDet = resolveBaseBranch(repo.dir);
+      assert.strictEqual(rbDet.ok, false);
+      assert(rbDet.reason.includes('detached HEAD'), rbDet.reason);
+      const rDet = acceptResultFromFile({ rootDir: repo.dir, filePath: pOpt2 });
+      assert.strictEqual(rDet.ok, false);
+      assert(rDet.reason.includes('ветк') || rDet.reason.includes('detached'), rDet.reason);
+      assert.strictEqual(readBaseFile(repo.dir).commit, baseBefore);
+      gitSync(repo.dir, ['checkout', '-q', 'feature-beta']);
+    } finally {
+      if (savedEnv === undefined) delete process.env.STRUCHORD_BASE_BRANCH;
+      else process.env.STRUCHORD_BASE_BRANCH = savedEnv;
+    }
   });
 
   await scenario('Первые строки вывода quick/full и перезапись .test-results/result.json от прошлого прогона (очистка/перезапись)', async () => {

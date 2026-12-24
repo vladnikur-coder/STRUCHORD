@@ -1,9 +1,8 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // B-99: Chromium proof that exact modal-profile colours reach real layout,
 // while the selected wheel sector remains the existing accent state.
 const path = require('path');
 const { pathToFileURL } = require('url');
-process.env.AWS_EXECUTION_ENV ||= 'AWS_Lambda_nodejs22.x';
-const sparticuz = require('@sparticuz/chromium').default;
 const puppeteer = require('puppeteer-core');
 const { PNG } = require('pngjs');
 
@@ -14,17 +13,7 @@ function ok(name, condition, detail = '') {
 }
 
 (async () => {
-  const browser = await puppeteer.launch({
-    args: [...sparticuz.args, '--no-sandbox'],
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await sparticuz.executablePath(),
-    headless: 'shell',
-    defaultViewport: { width: 1440, height: 1000 },
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: ['/tmp/al2023/lib', '/tmp/libs/al2023/lib', '/tmp/dist/Release/lib', process.env.LD_LIBRARY_PATH]
-        .filter(Boolean).join(':'),
-    },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'], defaultViewport: { width: 1440, height: 1000 } }));
   const page = await browser.newPage();
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));

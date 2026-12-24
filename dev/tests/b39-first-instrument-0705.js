@@ -1,9 +1,10 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* B-39: выбор инструмента, новая и старая песни, настройки и сброс. */
 const assert = require('assert');
 const puppeteer = require('puppeteer');
 const url = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
 (async () => {
-  const browser = await puppeteer.launch({executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium', args: ['--no-sandbox']});
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     const errors = [];

@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // Isolated injection only: real application audio/export APIs read the same
 // manually edited per-note draft. This is not integrated into the application.
 const fs=require('fs'),path=require('path'),assert=require('assert'),puppeteer=require('puppeteer');
@@ -11,7 +12,7 @@ const bridge=(()=>{let module={exports:{}},require=()=>sec;${source('keyboard-ru
 const draft=(()=>{let module={exports:{}};${source('keyboard-note-draft.js')};return module.exports})();
 const renderer=(()=>{let module={exports:{}},require=()=>draft;${source('keyboard-note-render.js')};return module.exports})();
 window.__noteDraft={bridge,draft,renderer};})();`;
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');await p.addScriptTag({content:bundle});
  const r=await p.evaluate(async()=>{startNewSongFromHome();addSection('Verse');const T=StruChordTracks,id=T.state().activeTrackId,s=sections[0],sq=s.squares[0];['C','Am','F','G'].forEach((chord,i)=>sq.events[i].chord=chord);
   const {bridge,draft,renderer}=window.__noteDraft;

@@ -1,9 +1,9 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // B-131: плашка «—» (#playbackPos) убрана из шапки транспорта, правое место кнопки «Лента» сохранено.
 // Открывает реальный STRUCHORD.html по file:// в Chromium (без сервера, правило R6).
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const chromium = require('@sparticuz/chromium').default;
 const puppeteer = require('puppeteer-core');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -22,7 +22,6 @@ const check = (label, ok, detail = '') => {
 };
 
 (async () => {
-  process.env.AWS_EXECUTION_ENV ||= 'AWS_Lambda_nodejs22.x';
   const html = fs.readFileSync(htmlPath, 'utf8');
 
   // 1. Чистота кода: мёртвой плашки и её функции обновления нигде не осталось.
@@ -34,17 +33,7 @@ const check = (label, ok, detail = '') => {
     html.includes('.transport-bar > #btnModeToggle {\n  margin-left: auto;\n}') &&
     html.includes('.transport-bar > #btnModeToggle {\n    margin-left: 0;\n  }'));
 
-  const browser = await puppeteer.launch({
-    args: [...chromium.args, '--no-sandbox', '--disable-dev-shm-usage'],
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(),
-    headless: 'shell',
-    defaultViewport: { width: 1280, height: 900 },
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: ['/tmp/al2023/lib', '/tmp/libs/al2023/lib', process.env.LD_LIBRARY_PATH]
-        .filter(Boolean).join(':'),
-    },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-dev-shm-usage'], defaultViewport: { width: 1280, height: 900 } }));
   try {
     const page = await browser.newPage();
     const pageErrors = [];

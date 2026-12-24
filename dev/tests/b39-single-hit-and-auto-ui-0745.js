@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Удар на каждую ячейку по умолчанию и авто из настроек клавиатуры. */
 const assert=require('assert'),puppeteer=require('puppeteer'),{parseMidi}=require('midi-file');const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  for(const [width,height,scale] of [[1440,900,125],[1280,720,150]]){
   const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width,height});await p.evaluateOnNewDocument(s=>{localStorage.setItem('struchord-default-instrument','keys');localStorage.setItem('struchord-ui-scale',String(s));},scale);await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');
   await p.evaluate(()=>{startNewSongFromHome();addSection('Verse');addSection('Chorus');sections.forEach(s=>s.squares[0].events[0].chord='C');StruChordTracks.setTrackKeyboardSize(1,25);StruChordKeys.open();});await wait(200);

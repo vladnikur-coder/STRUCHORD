@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.905 · B-12.31 · Живая проверка в реальном Chromium с alphaTab:
  *   1. Загрузка «Звери - Дожди-Пистолеты.struchord.json» через importSong.
@@ -22,7 +23,6 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const OUT_DIR = path.join((process.env.STRUCHORD_BENCH_OUT || path.join(ROOT, 'dev', 'bench', 'results')), 'tab-editor-0.905');
 const DOZHDI_PATH = path.join(ROOT, 'uploads', 'Звери - Дожди-Пистолеты.struchord.json');
 const BASE_URL = process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html';
-const CHROMIUM_BIN = process.env.CHROMIUM_BIN || '/tmp/chromium';
 
 function loadPuppeteer() {
   for (const mod of ['puppeteer-core', 'puppeteer']) {
@@ -43,11 +43,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const puppeteer = loadPuppeteer();
-  const browser = await puppeteer.launch({
-    executablePath: CHROMIUM_BIN,
-    headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
   const errors = [];
   try {
     const page = await browser.newPage();

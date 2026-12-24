@@ -42,7 +42,6 @@ const QUICK_BUDGET_MS = 60000;           // 60 с — мягкий бюджет 
 const TOO_MANY_TERM_TESTS = 25;          // порог «одно имя тянет слишком много тестов»
 const MAX_BROWSERS_PARALLEL = 3;         // одновременно запущенных браузерных тестов (и их Chromium)
 const BASE_FILE_NAME = 'struchord-test-base.json';
-const BRANCH_FOR_BASE_IMPORT = 'arena/88a0f764-struchord';
 const LOG_CAP_CHARS = 4 * 1024 * 1024;    // максимум хвоста вывода в памяти на один запуск
 
 /**
@@ -1321,6 +1320,7 @@ function parseCliArgs(argv) {
     timeoutMs: null,
     acceptUncovered: false,
     acceptResultPath: null,
+    baseBranch: null,
     rootDir: null,
     help: false,
     doctor: false,
@@ -1343,6 +1343,10 @@ function parseCliArgs(argv) {
       out.doctor = true;
     } else if (a === '--accept-uncovered') {
       out.acceptUncovered = true;
+    } else if (a === '--base-branch' || a.startsWith('--base-branch=')) {
+      out.baseBranch = a.includes('=') ? a.slice('--base-branch='.length) : readVal(i++, a);
+      out.baseBranch = out.baseBranch.trim();
+      if (!out.baseBranch) throw new Error('Пустое значение --base-branch');
     } else if (a === '--base' || a.startsWith('--base=')) {
       out.baseRef = a.includes('=') ? a.slice('--base='.length) : readVal(i++, a);
       if (!out.baseRef) throw new Error('Пустое значение --base');
@@ -1406,7 +1410,8 @@ function helpText() {
     '  --timeout <сек>          таймаут одного теста (по умолчанию 120); таймаут — это FAIL, не INFRA',
     '  --accept-uncovered       принять непокрытые правки affected — выполняется ТОЛЬКО с явного согласия владельца',
     '  --accept-result <файл>   записать базу из result.json владельца (без прогона тестов): нужен чистый full, uncommitted:false,',
-    `                           коммит в ветке ${BRANCH_FOR_BASE_IMPORT} и новее текущей базы`,
+    '                           коммит в ветке базы (текущей ветке репозитория либо заданной через --base-branch / STRUCHORD_BASE_BRANCH) и новее текущей базы',
+    '  --base-branch <ветка>    ветка базы для --accept-result (по умолчанию — текущая ветка репозитория rootDir; также STRUCHORD_BASE_BRANCH)',
     '  --root <путь>            явно указать корень репозитория (используется изолированными самотестами раннера)',
     '',
     'Окружение тестов в раннере: локальный HTTP-сервер на 127.0.0.1 (передаётся в STRUCHORD_URL и BASE_URL),', 
@@ -1557,8 +1562,42 @@ function validateResultShapeForBase(data) {
   return { ok: true, commit: data.commit };
 }
 
-function getBranchRefs(rootDir) {
-  const candidates = [`refs/heads/${BRANCH_FOR_BASE_IMPORT}`, `refs/remotes/origin/${BRANCH_FOR_BASE_IMPORT}`];
+/**
+ * Ветка базы для --accept-result. Приоритет:
+ *   1) явная настройка opts.baseBranch (её же передаёт CLI-флаг --base-branch);
+ *   2) переменная окружения STRUCHORD_BASE_BRANCH;
+ *   3) текущая ветка репозитория rootDir (git rev-parse --abbrev-ref HEAD).
+ * Возвращает { ok: true, branch, source } либо { ok: false, reason }.
+ * Имя «HEAD» (detached HEAD) веткой не считается — отказ с объяснением.
+ */
+function resolveBaseBranch(rootDir = ROOT_DEFAULT, opts = {}) {
+  const clean = (v) => (typeof v === 'string' ? v.trim() : '');
+  const fromOpt = clean(opts && opts.baseBranch);
+  if (fromOpt) {
+    if (fromOpt === 'HEAD') return { ok: false, branch: null, reason: 'В качестве ветки базы нельзя указать «HEAD» (состояние detached HEAD, а не ветка)' };
+    return { ok: true, branch: fromOpt, source: 'option' };
+  }
+  const fromEnv = clean(process.env.STRUCHORD_BASE_BRANCH);
+  if (fromEnv) {
+    if (fromEnv === 'HEAD') return { ok: false, branch: null, reason: 'STRUCHORD_BASE_BRANCH не должен быть равен «HEAD» (состояние detached HEAD, а не ветка)' };
+    return { ok: true, branch: fromEnv, source: 'env:STRUCHORD_BASE_BRANCH' };
+  }
+  const dir = rootDir || ROOT_DEFAULT;
+  const cur = runGit(dir, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true });
+  const name = clean(cur);
+  if (!name) {
+    return { ok: false, branch: null, reason: `Не удалось определить текущую ветку git в ${dir} (укажите --base-branch или STRUCHORD_BASE_BRANCH)` };
+  }
+  if (name === 'HEAD') {
+    return { ok: false, branch: null, reason: 'Репозиторий находится в состоянии detached HEAD — укажите ветку базы явно (--base-branch или STRUCHORD_BASE_BRANCH)' };
+  }
+  return { ok: true, branch: name, source: 'current-branch' };
+}
+
+function getBranchRefs(rootDir, branchName) {
+  const name = String(branchName || '').trim();
+  if (!name || name === 'HEAD') return [];
+  const candidates = [`refs/heads/${name}`, `refs/remotes/origin/${name}`];
   const found = [];
   for (const ref of candidates) {
     const sha = runGit(rootDir, ['rev-parse', '--verify', '--quiet', ref], { allowFail: true });
@@ -1567,8 +1606,8 @@ function getBranchRefs(rootDir) {
   return found;
 }
 
-function resolveBranchRef(rootDir) {
-  const refs = getBranchRefs(rootDir);
+function resolveBranchRef(rootDir, branchName) {
+  const refs = getBranchRefs(rootDir, branchName);
   return refs.length ? refs[0] : null;
 }
 
@@ -1589,7 +1628,7 @@ function isAncestor(rootDir, olderCommit, newerCommit) {
  * Записать базу из файла владельца. Никаких тестов не запускает.
  * Синхронный git безопасен: HTTP-сервер в этой команде вообще не поднимается.
  */
-function acceptResultFromFile({ rootDir = ROOT_DEFAULT, filePath }) {
+function acceptResultFromFile({ rootDir = ROOT_DEFAULT, filePath, baseBranch }) {
   const absPath = path.resolve(rootDir, filePath);
   if (!fs.existsSync(absPath)) {
     return { ok: false, reason: `Файл итога не найден: ${absPath}` };
@@ -1606,16 +1645,21 @@ function acceptResultFromFile({ rootDir = ROOT_DEFAULT, filePath }) {
     return { ok: false, reason: `Коммит C=${shape.commit} из результата отсутствует в этом локальном репозитории (сначала git fetch)` };
   }
 
-  const branchRefs = getBranchRefs(rootDir);
-  if (!branchRefs.length) {
-    return { ok: false, reason: `Локально не найдена ветка ${BRANCH_FOR_BASE_IMPORT} (сделайте git fetch origin ${BRANCH_FOR_BASE_IMPORT})` };
+  const baseBr = resolveBaseBranch(rootDir, { baseBranch });
+  if (!baseBr.ok) {
+    return { ok: false, reason: `Ветка базы не определена: ${baseBr.reason}` };
   }
-  // Коммит C должен входить в ветку arena/88a0f764-struchord — в локальную ветку или в её синхронизированную
-  // origin-ссылку (не в main и не в стороннюю ветку). Достаточно любой из существующих ссылок этой ветки.
+  const branchName = baseBr.branch;
+  const branchRefs = getBranchRefs(rootDir, branchName);
+  if (!branchRefs.length) {
+    return { ok: false, reason: `Локально не найдена ветка базы ${branchName} (текущая ветка репозитория определяется автоматически; сделайте git fetch origin ${branchName} или задайте --base-branch / STRUCHORD_BASE_BRANCH)` };
+  }
+  // Коммит C должен входить в определённую выше ветку базы — в локальную ветку или в её синхронизированную
+  // origin-ссылку (не в чужую main, не в стороннюю ветку). Достаточно любой из существующих ссылок этой ветки.
   const inBranch = branchRefs.some((br) => isAncestor(rootDir, commitC, br.sha));
   if (!inBranch) {
     const refsList = branchRefs.map((b) => `${b.ref} (${b.sha})`).join(', ');
-    return { ok: false, reason: `Коммит ${commitC} не входит в историю ветки ${BRANCH_FOR_BASE_IMPORT} (${refsList})` };
+    return { ok: false, reason: `Коммит ${commitC} не входит в историю ветки базы ${branchName} (${refsList})` };
   }
 
   const stored = readBaseFile(rootDir);
@@ -1636,7 +1680,7 @@ function acceptResultFromFile({ rootDir = ROOT_DEFAULT, filePath }) {
     ok: true,
     commit: commitC,
     path: baseFilePath(rootDir),
-    reason: `База принята из прогона владельца: ${commitC} (ветка ${BRANCH_FOR_BASE_IMPORT}, uncommitted: false) → .git/${BASE_FILE_NAME}`,
+    reason: `База принята из прогона владельца: ${commitC} (ветка базы ${branchName}, uncommitted: false) → .git/${BASE_FILE_NAME}`,
   };
 }
 
@@ -3087,7 +3131,7 @@ async function main(argv = process.argv.slice(2)) {
   // Команда принятия базы из присланного владельцем result.json (без прогона тестов).
   if (parsed.acceptResultPath) {
     // Первая строка всё равно информирует о действии, тесты здесь не идут — это служебная команда базы.
-    const res = acceptResultFromFile({ rootDir, filePath: parsed.acceptResultPath });
+    const res = acceptResultFromFile({ rootDir, filePath: parsed.acceptResultPath, baseBranch: parsed.baseBranch });
     if (res.ok) {
       console.log(res.reason);
       console.log(`Хеш базы: ${res.commit}; непокрытые/незакоммиченные проверены (uncommitted: false).`);
@@ -3127,7 +3171,7 @@ module.exports = {
   TOO_MANY_TERM_TESTS,
   MAX_BROWSERS_PARALLEL,
   BASE_FILE_NAME,
-  BRANCH_FOR_BASE_IMPORT,
+  resolveBaseBranch,
   STOP_WORDS,
   listTestCorpus,
   isBrowserSourceText,

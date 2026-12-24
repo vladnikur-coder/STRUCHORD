@@ -1,9 +1,10 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.772: динамика доходит до настоящего звука и экспорта, а не только до данных.
-const assert=require('assert'),puppeteer=require('puppeteer'),chromium=require('@sparticuz/chromium').default;
+const assert=require('assert'), puppeteer=require('puppeteer');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||await chromium.executablePath(),args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.setViewport({width:1440,height:900});
  await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));

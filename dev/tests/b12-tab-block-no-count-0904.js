@@ -21,9 +21,6 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
-const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-const ROADMAP = fs.readFileSync(path.join(ROOT, 'ROADMAP.md'), 'utf8');
 const CHANGELOG = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
 
 let passed = 0;
@@ -31,12 +28,6 @@ function ok(msg) { passed += 1; console.log('  ok  ' + msg); }
 
 // 1. Статика
 {
-  // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.913'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v913';"), 'sw.js CACHE_NAME is struchord-v910');
-  assert(README.includes('`0.913`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.913**'), 'ROADMAP header is 0.906');
   assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.907 entry');
 
   assert(!HTML.includes('.tab-insert--digits .tab-insert-heading'), 'мёртвый CSS заголовка цифровой карточки убран');

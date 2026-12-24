@@ -168,8 +168,9 @@ const EXPECTED_OVERRIDE = {
   'Police - Every breath you take.struchord-2.json': 'A',
 };
 const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
-if (fs.existsSync(uploadsDir)) {
+if (fs.existsSync(uploadsDir) && fs.statSync(uploadsDir).isDirectory()) {
   const songFiles = fs.readdirSync(uploadsDir).filter(f => f.endsWith('.json'));
+  check('Папка uploads/ из Git не пуста (есть *.json песни)', songFiles.length > 0, `найдено ${songFiles.length} в ${uploadsDir}`);
   for (const f of songFiles) {
     const data = JSON.parse(fs.readFileSync(path.join(uploadsDir, f), 'utf8'));
     const detected = w.eval(`
@@ -181,6 +182,8 @@ if (fs.existsSync(uploadsDir)) {
     const note = EXPECTED_OVERRIDE[f] ? ' (осознанное исключение: сохранённый F#m был артефактом весов K-K на корнях)' : '';
     check(`Песня ${f} -> ${detected} (ожидалось ${expected})${note}`, detected === expected, `got ${detected}, expected ${expected}`);
   }
+} else {
+  check('Папка uploads/ из Git существует', false, `не найдена ${uploadsDir}`);
 }
 
 console.log(`\nИТОГО: пройдено ${pass}, провалено ${fail}`);

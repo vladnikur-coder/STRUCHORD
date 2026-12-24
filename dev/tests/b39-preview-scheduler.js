@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Предпрослушивание: плотная фраза не расходует лимит на будущие ноты. */
 const assert=require('assert'),puppeteer=require('puppeteer');const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8015/STRUCHORD.html');
  await p.evaluate(async()=>{startNewSongFromHome();addSection('Chorus');let s=sections[0],q=s.squares[0],e=q.events[0];e.chord='C';let cell=StruChordTracks.cellKey(s,q,0);StruChordTracks.setExactNotes(1,cell,'C',[48,60,64,67]);let ctx=getAudioContext();await ctx.resume();window.__preview={ctx,s,cell,cfg:{type:'keys-block',subdivision:2,steps:Array(16).fill('H')}};});
  const start=()=>p.evaluate(()=>{let x=window.__preview;window.__stop=StruChordAudio.previewPattern('C',x.ctx,1,'C',x.cfg,{scope:'section',span:8,bpm:300,ts:'4/4',sec:x.s,cell:x.cell});return StruChordAudio.stats()});

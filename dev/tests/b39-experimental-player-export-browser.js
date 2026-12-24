@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // Experimental monkey patch in an isolated page ONLY; no change to application.
 // Tests the shape of the proposed adapter against real scheduling and export.
 const fs=require('fs'),path=require('path'),assert=require('assert'),puppeteer=require('puppeteer');
@@ -10,7 +11,7 @@ const bundle=`(()=>{
  const bridge=(()=>{let module={exports:{}},require=()=>section;${source('keyboard-runtime-bridge.js')};return module.exports;})();
  window.__experimentalBridge=bridge;
 })();`;
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewport({width:1440,height:900});
  await page.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));
  await page.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8024/STRUCHORD.html');await page.addScriptTag({content:bundle});

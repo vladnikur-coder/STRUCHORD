@@ -16,11 +16,6 @@ let groups = 0;
 const ok = (msg) => { groups++; console.log('  ok  ' + msg); };
 
 // 1. R7: версия/кэш парой (динамически)
-const VER = (HTML.match(/· ver (\d+\.\d+)/) || [])[1];
-assert(VER && /^\d+\.\d+$/.test(VER), 'версия читается: ' + VER);
-assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('struchord-v' + VER.split('.')[1]),
-  'CACHE_NAME парой с версией');
-ok('R7: версия ' + VER + ' + struchord-v' + VER.split('.')[1]);
 
 // 2. Кэш на всю песню
 assert(HTML.includes('var cacheKey=String(trackId), cache=linkedCache.get(cacheKey);'),

@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Прослушивание нот встроенной клавиатуры, компьютерные экраны. */
 const assert=require('assert'),puppeteer=require('puppeteer');const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const browser=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  for(const [width,height,scale] of [[1440,900,125],[1280,720,150]]){
   const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.setViewport({width,height});await p.evaluateOnNewDocument(s=>{localStorage.setItem('struchord-default-instrument','keys');localStorage.setItem('struchord-ui-scale',String(s));},scale);await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8002/STRUCHORD.html');
   await p.evaluate(async()=>{startNewSongFromHome();StruChordTracks.setTrackKeyboardSize(1,25);StruChordKeys.open();const ctx=getAudioContext();await ctx.resume();StruChordAudio.setMode('simple');window.started=[];let create=ctx.createOscillator.bind(ctx);ctx.createOscillator=function(){let osc=create(),start=osc.start.bind(osc);osc.start=function(t){window.started.push({freq:osc.frequency.value,time:t,now:ctx.currentTime});return start(t);};return osc;};});await wait(150);

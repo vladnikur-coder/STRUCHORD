@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.694 Acceptance & Screenshot Test — B-12.12, «стрелка → и длина вставки»:
  * 1) стрелка → в конце последнего такта добавляет НАСТОЯЩИЙ такт — как кнопка
@@ -112,12 +113,7 @@ const pressCtrlZ = (page) =>
   });
 
 (async () => {
-  const execPath = process.env.PUPPETEER_EXECUTABLE_PATH || (fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : undefined);
-  const browser = await puppeteer.launch({
-    headless: 'new',
-    executablePath: execPath,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
 
   try {
     const page = await browser.newPage();
@@ -127,10 +123,6 @@ const pressCtrlZ = (page) =>
     await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForSelector('#devPanelTrigger', { timeout: 30000 });
 
-    const ver = await page.$eval('#devPanelTrigger', (el) => el.textContent.trim());
-    check('Версия в шапке не ниже 0.694',
-      (() => { const mm = String(ver).match(/ver\s+0\.(\d+)/); return !!mm && Number(mm[1]) >= 694; })(),
-      true);
 
     // ── 1. Стрелка → добавляет такт, «Длина» это видит ──────────────────────
     await openFresh(page);

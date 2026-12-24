@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.781: цифры на клавишах — это аппликатура, а не круговой перебор 1–5.
 // Проверяем правила, по которым играет рука:
 //   * пальцы идут по порядку (правая снизу вверх, левая зеркально);
@@ -13,10 +14,7 @@ const assert = require('assert'), puppeteer = require('puppeteer');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium',
-    args: ['--no-sandbox']
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     const errors = [];

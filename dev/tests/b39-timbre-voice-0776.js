@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // B-104 (0.776): тембр — это исполнение и живость, а не только громкость.
 //
 // Проверяем то, что слышно владельцу:
@@ -93,10 +94,7 @@ const planFor = (page, timbre, genre, presetId, opts) => page.evaluate(async ([t
 }, [timbre, genre, presetId, opts]);
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium',
-    args: ['--no-sandbox']
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   const notes = [];
   try {
     const page = await open(browser);

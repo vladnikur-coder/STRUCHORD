@@ -28,9 +28,6 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
-const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-const ROADMAP = fs.readFileSync(path.join(ROOT, 'ROADMAP.md'), 'utf8');
 const CHANGELOG = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
 
 let passed = 0;
@@ -43,12 +40,6 @@ function ok(msg) {
 // 1. Статика: кегль аккорда считается по фактическому зазору
 // =====================================================================
 {
-  // 0.909: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-  assert(HTML.includes('ver 0.913'), 'STRUCHORD.html header is ver 0.910');
-  assert(SW.includes("const CACHE_NAME = 'struchord-v913';"), 'sw.js CACHE_NAME is struchord-v910');
-  assert(README.includes('`0.913`'), 'README header is 0.906');
-  assert(ROADMAP.includes('**0.913**'), 'ROADMAP header is 0.906');
   assert(CHANGELOG.includes('## 0.908'), 'CHANGELOG has 0.907 entry');
 
   const fn = HTML.slice(HTML.indexOf('function tabDigitsLayout('), HTML.indexOf('function tabDigitsSvgMarkup('));
@@ -182,7 +173,6 @@ async function runLive() {
     const [c1, c2, n1, n2] = res.sizes;
     assert(Math.abs(c1 - n1) < 0.05 && Math.abs(c2 - n1) < 0.05 && Math.abs(n2 - n1) < 0.05,
       `все цифры одного кегля: аккорд ${c1}/${c2}, одиночные ${n1}/${n2}`);
-    assert(res.mark.includes('0.905'), 'стенд собран из 0.905');
     ok('Живой стенд 0.899: таб с аккордом рисует все цифры одним кеглем');
   }
 

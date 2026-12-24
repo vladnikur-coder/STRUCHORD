@@ -1,11 +1,11 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // Подтверждённый пользователем контракт GP8/macOS, не сертификация native GP.
 // По умолчанию только краткий stdout; B12_GP_RESULTS включает шесть кадров.
 const fs = require('fs'),
   path = require('path'),
   assert = require('assert/strict');
-const chromium = require('@sparticuz/chromium').default,
-  puppeteer = require('puppeteer-core');
+const puppeteer = require('puppeteer-core');
 const { readScore, notes: oracleNotes } = require('./helpers/export-oracle');
 const output = process.env.B12_GP_RESULTS;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -18,11 +18,7 @@ function check(name, actual, expected = true) {
 }
 (async () => {
   if (output) fs.mkdirSync(output, { recursive: true });
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(),
-    args: chromium.args,
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({}));
   try {
     for (const [width, height, touch] of [
       [1280, 900, false],

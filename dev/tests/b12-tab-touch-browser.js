@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.675: чистая новая песня, касания без системной клавиатуры, настоящий
 // alphaTab / история / FileReader / Web Audio. Артефакты только по opt-in.
 const {isDeepStrictEqual} = require('util');
 const fs = require('fs'), path = require('path'), assert = require('assert/strict'), crypto = require('crypto');
-const chromium = require('@sparticuz/chromium').default, puppeteer = require('puppeteer-core');
+const puppeteer = require('puppeteer-core');
 const root = path.resolve(__dirname, '../..');
 const output = process.env.B12_TOUCH_RESULTS ? path.resolve(process.env.B12_TOUCH_RESULTS) : null;
 const checks = [], errors = [], gestures = []; let counting = true;
@@ -12,8 +13,7 @@ const check = (name, ok, detail) => { checks.push({ name, ok: !!ok, detail }); c
 const notes = page => page.evaluate(() => JSON.parse(JSON.stringify(tabInsertEditorState.draft.notes)));
 (async () => {
   if (output) fs.mkdirSync(output, { recursive: true });
-  const browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(), args: chromium.args, headless: 'shell',
-    env: { ...process.env, LD_LIBRARY_PATH: ['/tmp/al2023/lib', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') } });
+  const browser = await puppeteer.launch(await chromeOptions({}));
   try {
     const page = await browser.newPage();
     const client = await page.createCDPSession();

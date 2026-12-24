@@ -1,13 +1,14 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.678: реальный alphaTab, независимые SVG-линии и noteHeadBounds.
 const fs=require('fs'),path=require('path'),assert=require('assert/strict'),crypto=require('crypto');
-const chromium=require('@sparticuz/chromium').default,puppeteer=require('puppeteer-core');
+const puppeteer=require('puppeteer-core');
 const root=path.resolve(__dirname,'../..'),output=process.env.B12_CURSOR_RESULTS?path.resolve(process.env.B12_CURSOR_RESULTS):null;
 const checks=[],errors=[];const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function check(name,ok,detail){checks.push({name,ok:!!ok,detail});console.log((ok?'ok   ':'FAIL ')+name+(ok?'':' '+JSON.stringify(detail)));assert.ok(ok,name)}
 (async()=>{
  if(output)fs.mkdirSync(output,{recursive:true});
- const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||await chromium.executablePath(),args:chromium.args,headless:'shell',env:{...process.env,LD_LIBRARY_PATH:'/tmp/al2023/lib'}});
+ const browser=await puppeteer.launch(await chromeOptions({}));
  try{
   for(const [width,height,mobile] of [[1280,900,false],[390,844,true],[1024,768,true]]){
    const page=await browser.newPage();page.on('pageerror',e=>errors.push(e.message));

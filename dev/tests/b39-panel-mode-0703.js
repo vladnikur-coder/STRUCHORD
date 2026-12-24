@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // B-39 «Чистота режима»: ожидания обновлены для редактора аккомпанемента 0.708.
 //
 // Проверяем ровно то, что владелец назвал проблемой:
@@ -26,10 +27,7 @@ const check = (name, got, want) => {
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
   const errors = [];
   const page = await browser.newPage();
   page.on('pageerror', e => errors.push(String(e.message)));

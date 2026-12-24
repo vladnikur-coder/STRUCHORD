@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // ver 0.681 — комплексная браузерная проверка палитры Guitar Pro 8,
 // встроенных мини-табов внутри квадрата («Going to the Run»),
 // полнотабовых секций, кастомных списков, зума стана и мобильной шапки/плеера.
@@ -11,7 +12,6 @@ const { readScore } = require('./helpers/export-oracle');
 const { parseMidi } = require('midi-file');
 
 const BASE_URL = (process.env.STRUCHORD_URL || process.env.STRUCHORD_ORIGIN || 'http://127.0.0.1:8000').replace(/\/STRUCHORD\.html(?:[?#].*)?$/i, '').replace(/\/+$/, '');
-const CHROMIUM = process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium';
 const OUT_DIR = path.resolve(process.env.STRUCHORD_BENCH_OUT || path.resolve(__dirname, '../bench/results'), 'tab-gp8-0.681');
 
 let passed = 0;
@@ -34,16 +34,7 @@ function check(name, actual, expected) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
   // ==================== 1. НАСТОЛЬНЫЙ РЕЖИМ 1440×900 (LIGHT & DARK) ====================
-  const desktopBrowser = await puppeteer.launch({
-    executablePath: CHROMIUM,
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-    args: [
-      '--no-sandbox',
-      '--disable-dev-shm-usage',
-      '--font-render-hinting=none',
-      '--blink-settings=primaryPointerType=4,primaryHoverType=2',
-    ],
-  });
+  const desktopBrowser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none', '--blink-settings=primaryPointerType=4,primaryHoverType=2'] }));
 
   try {
     const page = await desktopBrowser.newPage();
@@ -342,11 +333,7 @@ function check(name, actual, expected) {
   }
 
   // ==================== 2. ПЛАНШЕТ 1024×768 И ТЕЛЕФОН 390×844 ====================
-  const touchBrowser = await puppeteer.launch({
-    executablePath: CHROMIUM,
-    env: { ...process.env, LD_LIBRARY_PATH: '/tmp/al2023/lib' },
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'],
-  });
+  const touchBrowser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'] }));
 
   try {
     // --- Планшет 1024×768 ---

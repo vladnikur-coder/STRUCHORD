@@ -1,7 +1,7 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // E4: настоящий Chromium, клик MIDI → Blob → независимый SMF parser.
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
-const chromium = require('@sparticuz/chromium').default;
 const puppeteer = require('puppeteer-core');
 const { parseMidi } = require('midi-file');
 const root = path.resolve(__dirname, '../..');
@@ -9,8 +9,7 @@ const output = process.env.B12_E4_RESULTS ? path.resolve(process.env.B12_E4_RESU
 const checks = [], errors = [];
 function check(name, ok, detail) { checks.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); assert.ok(ok, detail || name); }
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await chromium.executablePath(), args: [...chromium.args, '--no-sandbox'], headless: 'shell',
-    env: { ...process.env, LD_LIBRARY_PATH: ['/tmp/al2023/lib', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') } });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage(); page.on('pageerror', e => errors.push(e.message));
     await page.goto(process.env.STRUCHORD_URL || 'http://127.0.0.1:8000/STRUCHORD.html?view=editor', { waitUntil: 'load' });

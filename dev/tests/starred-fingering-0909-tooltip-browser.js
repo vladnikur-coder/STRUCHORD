@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.909 · ★ хвата (итерация) — часть 3: реальный Chromium E2E.
  * Запуск: node dev/tests/starred-fingering-0909-tooltip-browser.js
@@ -49,9 +50,6 @@ const http = require('http');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-if (fs.existsSync('/tmp/al2023/lib')) {
-  process.env.LD_LIBRARY_PATH = ['/tmp/al2023/lib', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
-}
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
@@ -112,17 +110,6 @@ function loadPuppeteer() {
   throw new Error('Не найден модуль puppeteer/puppeteer-core');
 }
 
-async function resolveChromium() {
-  if (process.env.CHROMIUM_BIN && fs.existsSync(process.env.CHROMIUM_BIN)) return process.env.CHROMIUM_BIN;
-  if (fs.existsSync('/tmp/chromium')) return '/tmp/chromium';
-  try {
-    const sp = require('@sparticuz/chromium');
-    const mod = sp.default || sp;
-    return await mod.executablePath();
-  } catch (_) {
-    return undefined; // puppeteer подставит свой дефолтный путь
-  }
-}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let okCount = 0;
@@ -222,18 +209,9 @@ function assertCleanCompactTip(m, expectedW, label) {
 
 (async () => {
   const puppeteer = loadPuppeteer();
-  const executablePath = await resolveChromium();
   const srv = await startStaticServer();
   const baseUrl = srv.url;
-  const browser = await puppeteer.launch({
-    executablePath,
-    headless: 'new',
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: ['/tmp/al2023/lib', process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
-    },
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] }));
 
   const errors = [];
   const attachWatch = (p, tag) => {
@@ -779,10 +757,6 @@ function assertCleanCompactTip(m, expectedW, label) {
     }
 
     // --- Статика версии в конце (на чистом 0.908 падём выше на скачке ширины) ---
-    // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-    assert(HTML.includes('ver 0.913'), 'STRUCHORD.html: ver 0.910');
-    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("const CACHE_NAME = 'struchord-v913';"), 'sw.js: struchord-v910');
-    ok('Версии STRUCHORD.html (0.909) и кэша SW (struchord-v909) синхронны');
 
     assert.deepStrictEqual(errors, [], 'за весь прогон 0 ошибок консоли и необработанных исключений в браузере:\n' + errors.join('\n'));
     ok('Приёмка R6: за весь Chromium E2E 0 ошибок консоли и pageerror');

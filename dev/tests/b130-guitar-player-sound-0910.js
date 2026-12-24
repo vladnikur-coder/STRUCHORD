@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 
 /*
  * b130-guitar-player-sound-0910.js — 0.910 (B-130), звук плеера гитары:
@@ -32,16 +33,7 @@ const TARGET_URL =
   'file://' + path.join(__dirname, '..', '..', 'STRUCHORD.html');
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || process.env.CHROMIUM_BIN || undefined,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--autoplay-policy=no-user-gesture-required',
-      '--allow-file-access-from-files',
-    ],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required', '--allow-file-access-from-files'] }));
   let page;
   try {
     page = await browser.newPage();

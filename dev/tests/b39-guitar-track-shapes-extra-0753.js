@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Миграция старых файлов, изоляция звука и кнопок ленты. */
 const assert=require('assert'),puppeteer=require('puppeteer'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','guitar'));await p.setViewport({width:1440,height:900});await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8010/STRUCHORD.html');
  let x=await p.evaluate(async()=>{startNewSongFromHome();addSection('Verse');let s=sections[0],q=s.squares[0],ev=q.events[0],T=StruChordTracks;ev.chord='C';ev.fingering='x,3,2,0,1,0';requestRender();let id=T.addTrack('guitar'),cell=T.cellKey(s,q,0);T.setTrackChord(id,cell,'Am');T.setTrackChord(id,cell,'C');T.setVolume(id,50);let file=await exportStruchordFile();file.tracks.forEach(t=>{delete t.guitarShapesVersion;delete t.guitarShapes;t.voicings={}});localStorage.setItem('struchord_songs',JSON.stringify([file]));loadSong(0);return{id,cell,sec:s.id,sq:q.id}});await wait(180);
  let own=await p.evaluate(({id,cell})=>StruChordTracks.guitarShape(id,cell,'C'),x);assert.deepStrictEqual(own.shape,['x',3,2,0,1,0],'старая форма переходит к каждой гитаре');

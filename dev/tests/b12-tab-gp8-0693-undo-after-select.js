@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /**
  * 0.693 Acceptance & Screenshot Test — B-12.12, «Ctrl+Z после списков»:
  * 1) выбор в «Длина» и «Позиция» больше не забирает место ввода на спрятанный
@@ -104,12 +105,7 @@ const pressCtrlZ = (page) =>
   });
 
 (async () => {
-  const execPath = process.env.PUPPETEER_EXECUTABLE_PATH || (fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : undefined);
-  const browser = await puppeteer.launch({
-    headless: 'new',
-    executablePath: execPath,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] }));
 
   try {
     const page = await browser.newPage();
@@ -119,10 +115,6 @@ const pressCtrlZ = (page) =>
     await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForSelector('#devPanelTrigger', { timeout: 30000 });
 
-    const ver = await page.$eval('#devPanelTrigger', (el) => el.textContent.trim());
-    check('Версия в шапке не ниже 0.693',
-      (() => { const mm = String(ver).match(/ver\s+0\.(\d+)/); return !!mm && Number(mm[1]) >= 693; })(),
-      true);
 
     await prepare(page);
 

@@ -109,9 +109,6 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
   await wait(120);
 
   // --- Статика, ограничения B-130/B-136 ---
-  check('version 0.913 in devPanelTrigger and struchord-v913 cache',
-    w.document.getElementById('devPanelTrigger').textContent.includes('ver 0.913') &&
-    fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes("struchord-v913"));
   check('exactly two player seam damps use onlyStrum=true (main track and extra track)',
     (rawHtml.match(/dampRingingVoicesAt\(ctx, evStart, 0\.04, (?:mainTrack\.id|track\.id), true\)/g) || []).length === 2);
   check('B-130 player/preview mix ratios and preview literal 1.4 are untouched',

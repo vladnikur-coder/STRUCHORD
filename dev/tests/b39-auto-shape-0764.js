@@ -1,8 +1,9 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.795: чекбокс «Держаться выбранной формы аккорда» убран из UI (№22) — режим
 // followShape остаётся в движке и проверяется программно через setAutoAccomp.
 const assert=require('assert'),puppeteer=require('puppeteer');const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','keys'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8000/STRUCHORD.html');
  const x=await p.evaluate(()=>{startNewSongFromHome();addSection('Verse');StruChordTracks.setLinkedVoicings(1,false);let s=sections[0],q=s.squares[0];q.events.forEach(e=>e.chord='C');const cell=StruChordTracks.cellKey(s,q,0);StruChordTracks.setExactNotes(1,cell,'C',[48,60,64,67]);StruChordKeys.open();return {sec:s.id,sq:q.id,cell};});
  await p.click('#b39KeysSettingsToggle');await p.click('#b39AutoOpen');assert.equal(await p.$('#b39AutoFollowShape'),null,'0.795: чекбокса #b39AutoFollowShape в диалоге нет');assert.notEqual(await p.$('#b39AutoSaturation'),null,'ползунок насыщенности на месте');await p.click('#b39AutoApply');
  // followShape включается программно (движок прежний).

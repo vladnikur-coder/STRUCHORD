@@ -1,4 +1,5 @@
 'use strict';
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // 0.778: три вещи, которых не хватало даже живому тембру.
 //  1. Аккорд берётся не строго одновременно: клавиши встают вразнобой до
 //     9 мс (у органа контакты — до 2 мс, у pad подложка ровная).
@@ -11,10 +12,7 @@
 const assert = require('assert'), puppeteer = require('puppeteer');
 
 (async () => {
-  const browser = await puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/tmp/chromium',
-    args: ['--no-sandbox']
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));
   try {
     const page = await browser.newPage();
     page.on('pageerror', e => { throw Error(e.message); });

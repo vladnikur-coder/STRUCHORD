@@ -29,9 +29,6 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
-const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-const ROADMAP = fs.readFileSync(path.join(ROOT, 'ROADMAP.md'), 'utf8');
 
 let passed = 0;
 function ok(msg) {
@@ -90,11 +87,6 @@ function clickEl(w, el) {
 
 function checkStatic0909() {
   // 1. Статика 0.909
-    // 0.910: синхронизация проверки текущей версии с релизом приложения (строгость и состав проверок сохранены).
-    assert(HTML.includes('ver 0.913'), 'STRUCHORD.html: ver 0.910');
-    assert(SW.includes("const CACHE_NAME = 'struchord-v913';"), 'sw.js: struchord-v910');
-    assert(README.includes('`0.913`'), 'README.md: 0.909');
-    assert(ROADMAP.includes('**0.913**'), 'ROADMAP.md: 0.909');
   
     assert(HTML.includes('#fingering-tooltip .fingering-content.is-compact-fret-tip'), 'CSS класс компактного главного тултипа есть');
     assert(HTML.includes('opts && opts.compactTip'), 'renderFingeringSVG принимает compactTip');

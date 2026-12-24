@@ -1,6 +1,7 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Отдельный контракт сохранения старой таб-вставки при строе дорожки. */
 const assert=require('assert'),fs=require('fs'),path=require('path'),puppeteer=require('puppeteer'),{parseMidi}=require('midi-file');
-(async()=>{const b=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
+(async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  let p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8015/STRUCHORD.html');let fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'../fixtures/b12-tab-insert.struchord'),'utf8'));await p.evaluate(x=>{localStorage.setItem('struchord_songs',JSON.stringify([x]));loadSong(0)},fixture);
  async function output(){let bytes=await p.evaluate(()=>midiExportBytes().bytes);return parseMidi(bytes).tracks.slice(1).map(t=>{let at=0;return t.flatMap(n=>{at+=n.deltaTime;return n.type==='noteOn'&&n.velocity?[`${at}:${n.noteNumber}`]:[]})});}
  let baseline=await output();assert.deepStrictEqual(baseline[0].slice(0,4),['0:40','960:43','1920:45','2880:48']);

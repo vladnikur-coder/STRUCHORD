@@ -1,3 +1,4 @@
+const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 // B-40: real Chromium regression for the quality-button face itself.
 // Selecting a quality must commit old/new active paint atomically: its polar
 // host remains fixed, its face gets no CSS paint/transform animation during
@@ -6,8 +7,6 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 // The bundled Chromium is an Amazon Linux binary. Ask its loader to unpack
 // the matching NSS runtime before it is imported, even on local Linux CI.
-process.env.AWS_EXECUTION_ENV ||= 'AWS_Lambda_nodejs22.x';
-const sparticuz = require('@sparticuz/chromium').default;
 const puppeteer = require('puppeteer-core');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -18,17 +17,7 @@ function ok(name, condition, detail = '') {
 }
 
 (async () => {
-  const browser = await puppeteer.launch({
-    args: [...sparticuz.args, '--no-sandbox'],
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || await sparticuz.executablePath(),
-    headless: 'shell',
-    defaultViewport: { width: 1440, height: 1000 },
-    env: {
-      ...process.env,
-      LD_LIBRARY_PATH: ['/tmp/al2023/lib', '/tmp/libs/al2023/lib', '/tmp/dist/Release/lib', process.env.LD_LIBRARY_PATH]
-        .filter(Boolean).join(':'),
-    },
-  });
+  const browser = await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'], defaultViewport: { width: 1440, height: 1000 } }));
   const page = await browser.newPage();
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));

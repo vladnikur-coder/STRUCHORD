@@ -89,6 +89,8 @@ setTimeout(() => {
       const oasisHits = doc.querySelectorAll('#timelineRhythm .tl-hit').length;
       assert.strictEqual(oasisCounts, oasisHits, 'Oasis: каждому из 1536 шагов соответствует своя метка счёта без пропусков на синкопах');
       console.log(`ok   Oasis - Don't Look Back in Anger: ${oasisCounts}/${oasisHits} меток счёта без потерь на синкопах`);
+    } else {
+      throw new Error('Обязательный файл из Git uploads/ не найден: ' + oasisPath);
     }
 
     process.exit(0);
