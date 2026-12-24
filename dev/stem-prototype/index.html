@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>STRUCHORD · B-134 прототип стем-сплиттера</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 auto; max-width: 880px; padding: 20px 16px 60px; line-height: 1.45; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  .sub { opacity: .75; margin: 0 0 18px; font-size: .92rem; }
+  fieldset { border: 1px solid rgba(127,127,127,.4); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  .model-card { display: block; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
+  .model-card:hover { background: rgba(127,127,127,.12); }
+  .model-card small { display: block; opacity: .75; }
+  button { font: inherit; padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(127,127,127,.5); background: transparent; cursor: pointer; }
+  button.primary { background: #2f6fed; border-color: #2f6fed; color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+  #fileName { font-size: .9rem; opacity: .85; }
+  .progress-wrap { height: 10px; border-radius: 999px; background: rgba(127,127,127,.25); overflow: hidden; margin: 12px 0 6px; display: none; }
+  #progressFill { height: 100%; width: 0%; background: #2f6fed; transition: width .15s; }
+  #statusText { font-size: .92rem; min-height: 1.3em; }
+  #log { max-height: 160px; overflow: auto; font-size: .82rem; opacity: .8; border: 1px solid rgba(127,127,127,.3); border-radius: 10px; padding: 8px 10px; margin-top: 10px; display: none; white-space: pre-wrap; }
+  #results { display: none; margin-top: 18px; }
+  .stem-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .stem-card { border: 1px solid rgba(127,127,127,.4); border-radius: 12px; padding: 10px 12px; }
+  .stem-card h3 { margin: 0 0 8px; font-size: 1rem; }
+  .stem-card audio { width: 100%; }
+  .stem-card a { font-size: .88rem; }
+  .meta { font-size: .9rem; opacity: .85; margin: 8px 0 12px; }
+  .hint { font-size: .88rem; opacity: .7; }
+  .err { color: #d33; }
+</style>
+</head>
+<body>
+  <h1>Стем-сплиттер — прототип B-134</h1>
+  <p class="sub">Исследовательская страница: разделить загруженное аудио на стемы прямо в браузере
+  (модель HTDemucs, ONNX). Это <b>не часть приложения STRUCHORD</b> — прототип для прослушивания и решения,
+  стоит ли встраивать в «Плейбек».</p>
+
+  <fieldset>
+    <legend>Модель</legend>
+    <label class="model-card">
+      <input type="radio" name="stemModel" value="ht4" checked />
+      HTDemucs — 4 стема (барабаны, бас, остальное, вокал), облегчённая · 92 МБ
+      <small>Скачивается один раз в ваш браузер и кэшируется. Если устройство не поддержит облегчённую версию — автоматически возьмётся полная (172 МБ).</small>
+    </label>
+    <label class="model-card">
+      <input type="radio" name="stemModel" value="ht6" />
+      HTDemucs — 6 стемов (плюс гитара и пианино отдельно), облегчённая · 136 МБ
+      <small>Та же оговорка про запасную полную версию (258 МБ). Гитарный стем — это «минус гитара» и отдельно выученная партия.</small>
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Аудио</legend>
+    <div class="row">
+      <button id="demoBtn" type="button">Демо-клип (20 сек)</button>
+      <label style="cursor:pointer">Свой файл <input id="fileInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac" hidden /></label>
+      <span id="fileName">ничего не выбрано</span>
+    </div>
+    <p class="hint">Прототип ограничен длиной 3 минуты (память вкладки). Для сравнения моделей достаточно 20–60 секунд знакомой музыки.</p>
+  </fieldset>
+
+  <div class="row">
+    <button id="runBtn" class="primary" type="button" disabled>Разделить на стемы</button>
+    <button id="cancelBtn" type="button" disabled>Отменить</button>
+  </div>
+  <div class="progress-wrap" id="progressWrap"><div id="progressFill"></div></div>
+  <div id="statusText"></div>
+  <div id="log"></div>
+
+  <section id="results">
+    <div class="meta" id="resultsMeta"></div>
+    <div class="stem-grid" id="stemGrid"></div>
+    <p class="meta" id="sumCheck"></p>
+    <p class="hint">Что послушать: вокал — чисто ли отделяется от инструментов; барабаны — нет ли «водяного» хвоста;
+    бас — не плавает ли; в 6-стемной модели — гитару отдельно и «минус гитару» (остальное + бас + барабаны без гитарного стема).
+    Сравните обе модели на одном клипе и скажите вердикт — по нему решим про встраивание в «Плейбек».</p>
+  </section>
+
+<script type="module">
+import { encodeWav16 } from './wav.js';
+
+const TRACK_LABELS = {
+  drums: 'Барабаны', bass: 'Бас', other: 'Остальное', vocals: 'Вокал',
+  guitar: 'Гитара', piano: 'Пианино',
+};
+const MAX_SECONDS = 180;
+
+const $ = (id) => document.getElementById(id);
+const runBtn = $('runBtn'), cancelBtn = $('cancelBtn'), demoBtn = $('demoBtn'), fileInput = $('fileInput');
+const fileNameEl = $('fileName'), statusText = $('statusText'), logEl = $('log');
+const progressWrap = $('progressWrap'), progressFill = $('progressFill');
+const results = $('results'), stemGrid = $('stemGrid'), resultsMeta = $('resultsMeta'), sumCheck = $('sumCheck');
+
+let audioData = null; // {left, right, sampleRate, name}
+let worker = null;
+let running = false;
+
+function log(text) {
+  logEl.style.display = 'block';
+  logEl.textContent += text + '\n';
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function setStatus(text, isError) {
+  statusText.textContent = text;
+  statusText.className = isError ? 'err' : '';
+}
+function setProgress(ratio) {
+  progressWrap.style.display = 'block';
+  progressFill.style.width = Math.max(0, Math.min(100, ratio * 100)) + '%';
+}
+function fmtMB(bytes) { return (bytes / 1048576).toFixed(1) + ' МБ'; }
+
+async function decodeTo44100(arrayBuffer) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
+  const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+  try { await ctx.close(); } catch (_) {}
+  if (decoded.sampleRate !== 44100) {
+    const offline = new OfflineAudioContext(2, Math.ceil(decoded.duration * 44100), 44100);
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offline.destination);
+    src.start();
+    return await offline.startRendering();
+  }
+  return decoded;
+}
+
+function acceptBuffer(buffer, name) {
+  if (buffer.duration > MAX_SECONDS) {
+    setStatus(`Файл слишком длинный для прототипа (${Math.round(buffer.duration)} сек > ${MAX_SECONDS}). Возьмите фрагмент покороче.`, true);
+    return;
+  }
+  const left = new Float32Array(buffer.getChannelData(0));
+  const right = buffer.numberOfChannels > 1 ? new Float32Array(buffer.getChannelData(1)) : new Float32Array(left);
+  audioData = { left, right, sampleRate: 44100, name };
+  fileNameEl.textContent = `${name} · ${buffer.duration.toFixed(1)} сек`;
+  setStatus('Аудио готово: ' + name);
+  runBtn.disabled = false;
+}
+
+demoBtn.addEventListener('click', async () => {
+  setStatus('Загружаю демо-клип…');
+  try {
+    const resp = await fetch('./sample/test.mp3');
+    if (!resp.ok) throw new Error('демо-клип не найден (' + resp.status + ')');
+    const buf = await decodeTo44100(await resp.arrayBuffer());
+    results.style.display = 'none';
+    acceptBuffer(buf, 'test.mp3 (Meta Demucs, демо)');
+  } catch (e) {
+    setStatus('Не смог загрузить демо-клип: ' + e.message, true);
+  }
+});
+
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) return;
+  setStatus('Декодирую файл…');
+  try {
+    const buf = await decodeTo44100(await file.arrayBuffer());
+    results.style.display = 'none';
+    acceptBuffer(buf, file.name);
+  } catch (e) {
+    setStatus('Не смог прочитать файл: ' + e.message, true);
+  }
+});
+
+function ensureWorker() {
+  if (!worker) {
+    worker = new Worker('./worker.js', { type: 'module' });
+    worker.onmessage = onWorkerMessage;
+    worker.onerror = (e) => { finishRun('Ошибка воркера: ' + (e.message || 'неизвестная'), true); };
+  }
+  return worker;
+}
+
+function finishRun(message, isError) {
+  running = false;
+  runBtn.disabled = !audioData;
+  cancelBtn.disabled = true;
+  progressWrap.style.display = 'none';
+  if (message) setStatus(message, isError);
+}
+
+runBtn.addEventListener('click', () => {
+  if (!audioData || running) return;
+  const model = document.querySelector('input[name="stemModel"]:checked').value;
+  results.style.display = 'none';
+  stemGrid.innerHTML = '';
+  logEl.textContent = '';
+  running = true;
+  runBtn.disabled = true;
+  cancelBtn.disabled = false;
+  setProgress(0);
+  setStatus('Запускаю…');
+  const w = ensureWorker();
+  const leftCopy = new Float32Array(audioData.left);
+  const rightCopy = new Float32Array(audioData.right);
+  w.postMessage(
+    { type: 'separate', model, left: leftCopy.buffer, right: rightCopy.buffer },
+    [leftCopy.buffer, rightCopy.buffer],
+  );
+});
+
+cancelBtn.addEventListener('click', () => {
+  if (worker) worker.postMessage({ type: 'cancel' });
+  setStatus('Отменяю…');
+});
+
+function onWorkerMessage(ev) {
+  const msg = ev.data || {};
+  if (msg.type === 'status') {
+    log(msg.text);
+    setStatus(msg.text);
+  } else if (msg.type === 'download') {
+    const pct = msg.total ? Math.round(msg.ratio * 100) : 0;
+    setProgress(msg.ratio);
+    setStatus(`Скачиваю модель… ${pct}% (${fmtMB(msg.loaded)} из ${fmtMB(msg.total)})`);
+  } else if (msg.type === 'infer') {
+    setProgress(msg.ratio);
+    setStatus(`Разделяю: сегмент ${msg.current} из ${msg.total}…`);
+  } else if (msg.type === 'cancelled') {
+    finishRun('Отменено пользователем.');
+    log('Разделение отменено.');
+  } else if (msg.type === 'error') {
+    log('Ошибка: ' + msg.message);
+    finishRun('Ошибка: ' + msg.message, true);
+  } else if (msg.type === 'done') {
+    showResults(msg);
+    finishRun('');
+  }
+}
+
+function showResults(msg) {
+  const { tracks, stems, meta } = msg;
+  resultsMeta.textContent =
+    `${meta.variantLabel} · движок: ${meta.providerLabel} · время: ${meta.seconds.toFixed(1)} сек`;
+  stemGrid.innerHTML = '';
+  let sumL = null, sumR = null;
+  for (const name of tracks) {
+    const st = stems[name];
+    if (!st) continue;
+    const blob = encodeWav16(st.left, st.right, 44100);
+    const url = URL.createObjectURL(blob);
+    const card = document.createElement('div');
+    card.className = 'stem-card';
+    const h = document.createElement('h3');
+    h.textContent = TRACK_LABELS[name] || name;
+    const audio = document.createElement('audio');
+    audio.controls = true;
+    audio.src = url;
+    const dl = document.createElement('a');
+    dl.href = url;
+    dl.download = name + '.wav';
+    dl.textContent = 'Скачать WAV';
+    card.append(h, audio, dl);
+    stemGrid.appendChild(card);
+    if (!sumL) { sumL = new Float32Array(st.left); sumR = new Float32Array(st.right); }
+    else { for (let i = 0; i < sumL.length; i++) { sumL[i] += st.left[i]; sumR[i] += st.right[i]; } }
+  }
+  if (sumL && audioData) {
+    let err = 0, ref = 0;
+    const n = Math.min(sumL.length, audioData.left.length);
+    for (let i = 0; i < n; i++) {
+      const dl = sumL[i] - audioData.left[i];
+      const dr = sumR[i] - audioData.right[i];
+      err += dl * dl + dr * dr;
+      ref += audioData.left[i] * audioData.left[i] + audioData.right[i] * audioData.right[i];
+    }
+    const pct = ref > 0 ? (100 * Math.sqrt(err / ref)).toFixed(1) : '?';
+    sumCheck.textContent = `Контроль суммы: сумма всех стемов против оригинала — расхождение ${pct}% (меньше — плотнее; у хороших моделей единицы процентов).`;
+  }
+  results.style.display = 'block';
+  setStatus('Готово — слушайте стемы выше.');
+  log(`Готово за ${meta.seconds.toFixed(1)} сек (${meta.variantLabel}, ${meta.providerLabel}).`);
+}
+</script>
+</body>
+</html>
