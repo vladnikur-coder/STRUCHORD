@@ -220,12 +220,45 @@ w.addEventListener('load', async () => {
     ok('top=140', prev.style.top === '140px', prev.style.top);
     main.getBoundingClientRect = origMainRect(main);
 
-    // (4) Планировщик передает ячейку-якорь (статическая проверка вызовов).
-    const appSrc = fs.readFileSync(__dirname + '/../../STRUCHORD.html', 'utf8');
-    const calls = (appSrc.match(/positionPreviewTooltip\(mainTooltip, previewEl, previewWrapper\)/g) || []).length;
-    ok('планировщик: 3 вызова с previewWrapper', calls === 3, String(calls));
-    const wcalls = (appSrc.match(/positionPreviewTooltip\(mainTooltip, tooltipEl, wrapper\)/g) || []).length;
-    ok('showFingeringTooltip: 4 вызова с wrapper', wcalls === 4, String(wcalls));
+    // (4) Живая передача ячейки-якоря при показе превью (#preview-tooltip).
+    // Раньше здесь считалась дословная строка «positionPreviewTooltip(mainTooltip,
+    // previewEl, previewWrapper)» (3 раза) из старого планировщика превью. Сейчас
+    // превью рисует ветка isPreview внутри showFingeringTooltip, и positionPreviewTooltip
+    // вызывается с (mainTooltip, tooltipEl, wrapper) — где wrapper это и есть ячейка-якорь.
+    // По правилу | 41 | проверяем живое поведение: вызываем настоящий показ превью и
+    // смотрим, какие аргументы реально переданы в positionPreviewTooltip.
+    const prevProbe = w.eval(`(function () {
+      const wrap = document.querySelector('.chord-wrapper .chord-input') ? document.querySelector('.chord-wrapper') : null;
+      if (!wrap) return { hasWrap: false, log: [], disp: '' };
+      const input = wrap.querySelector('.chord-input');
+      const name = (input && input.value.trim()) || 'Am';
+      const prevTipEl = document.getElementById('preview-tooltip');
+      prevTipEl.style.display = 'none';
+      prevTipEl.style.opacity = '';
+      const orig = positionPreviewTooltip;
+      const log = [];
+      positionPreviewTooltip = function (m, p, anchor) {
+        log.push({
+          mainOk: !!(m && m.id === 'fingering-tooltip'),
+          prevOk: !!(p && p.id === 'preview-tooltip'),
+          anchorOk: !!(anchor && anchor === wrap && anchor.isConnected)
+        });
+        return orig.apply(this, arguments);
+      };
+      try {
+        showFingeringTooltip(name, wrap, true);
+      } finally {
+        positionPreviewTooltip = orig;
+      }
+      return { hasWrap: true, log: log, disp: prevTipEl.style.display };
+    })()`);
+    ok('ячейка для живого показа превью найдена', prevProbe.hasWrap, '');
+    ok('живой показ превью вызывает positionPreviewTooltip', prevProbe.log.length > 0, String(prevProbe.log.length));
+    ok('positionPreviewTooltip при показе превью получает главный тултип, превью и ячейку-якорь',
+       prevProbe.log.length > 0 && prevProbe.log.every((c) => c.mainOk && c.prevOk && c.anchorOk),
+       JSON.stringify(prevProbe.log));
+    ok('превью с ячейкой-якорем остаётся показанным, а не гаснет от нулевого ректа',
+       prevProbe.disp === 'block', prevProbe.disp);
 
     de.getBoundingClientRect = origRect;
   }

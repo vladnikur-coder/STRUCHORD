@@ -8,7 +8,7 @@ const { chromeOptions } = require('./helpers/chrome-options'); // учитыва
  *
  * Проверяет в реальной раскладке браузера (по реальным прямоугольникам и чернилам Range):
  *  1. Главный тултип гитары (STD) на масштабах интерфейса 100 / 125 / 150:
- *     - ширина карточки НЕ скачет и равна 10rem (160 / 200 / 240 px) независимо от
+ *     - ширина карточки НЕ скачет и равна 9rem (144 / 180 / 216 px) независимо от
  *       наличия подписи Nfr (в т.ч. 11fr) и от числа ★ (0, несколько и 15 ★);
  *     - подписи Nfr (включая 11fr), ✕ и ○ лежат внутри карточки, не обрезаны сверху
  *       viewBox (у компактного тултипа viewBox начинается с 0 5 ...) и не наезжают
@@ -18,8 +18,8 @@ const { chromeOptions } = require('./helpers/chrome-options'); // учитыва
  *       аккорда (ни боксом, ни реальными чернилами текста Range): C#m7b5, F#m7(b9),
  *       слэши (C/G, C/E, C#m7b5/G#).
  *  2. Укулеле во ВСЕХ ЧЕТЫРЁХ строях (high-g, low-g, baritone, canadian) на 100/125/150:
- *     - ★ присутствует, тултип компактный (viewBox 0 5 116 175), ширина карточки
- *       всегда 8.5rem (136 / 170 / 204 px) и при открытом хвате без Nfr, и при хвате
+ *     - ★ присутствует, тултип компактный (viewBox 0 5 108 175), ширина карточки
+ *       всегда 8rem (128 / 160 / 192 px) и при открытом хвате без Nfr, и при хвате
  *       с Nfr; ★ не перекрывает длинные имена и слэши;
  *     - реальный клик по ★ ставит в starredFingerings 4-струнный хват с ключом
  *       этого строя (подпись @uke:<строй>).
@@ -309,7 +309,7 @@ function assertCleanCompactTip(m, expectedW, label) {
       await initGuitarStdSong();
       const remPx = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
       assert(Math.abs(remPx - (pct / 100) * 16) < 0.25, `масштаб ${pct}%: 1rem = ${remPx}px (ожидалось ${16 * pct / 100}px)`);
-      const expW = 10 * remPx;
+      const expW = 9 * remPx;
 
       const measured = [];
       for (const c of GUITAR_CASES) {
@@ -325,7 +325,7 @@ function assertCleanCompactTip(m, expectedW, label) {
       }
       const wNoFr = measured[0].m.tipW;
       const w11fr = measured.find((x) => x.c.expect11fr).m.tipW;
-      assert.strictEqual(w11fr, wNoFr, `гитара ${pct}%: ширина при «11fr» (${w11fr}) идентична ширине без Nfr (${wNoFr}) — никакого скачка 180↔200`);
+      assert.strictEqual(w11fr, wNoFr, `гитара ${pct}%: ширина при «11fr» (${w11fr}) идентична ширине без Nfr (${wNoFr}) — никакого скачка ширины от Nfr`);
 
       // Число ★ не влияет на ширину: 0 ★ (проверено выше) против 15 ★:
       await showTip('Am', 'x,0,2,2,1,0', 15);
@@ -343,14 +343,14 @@ function assertCleanCompactTip(m, expectedW, label) {
     const mAmVariants = await measureTip(page, 'fingering-tooltip');
     assert(mAmVariants.ctrlBtns.includes('tooltip-nav-left') && mAmVariants.ctrlBtns.includes('tooltip-nav-right') && mAmVariants.ctrlBtns.includes('tooltip-edit-btn'),
       'на библиотечном Am в тултипе присутствуют все три кнопки управления ‹ (nav-left), › (nav-right) и ✎ (edit)');
-    assert.strictEqual(mAmVariants.tipW, 200, 'библиотечный Am тоже имеет ширину 200px при масштабе 125%');
+    assert.strictEqual(mAmVariants.tipW, 180, 'библиотечный Am тоже имеет ширину 180px при масштабе 125%');
     ok('Тултип содержит рабочий ряд ‹ › ✎ (.tooltip-nav-left, .tooltip-nav-right, .tooltip-edit-btn), проверен на Am');
 
     // --- 2. Укулеле — 4 строя (high-g, low-g, baritone, canadian) на 100 / 125 / 150 ---
     for (const pct of [100, 125, 150]) {
       await page.evaluate((p) => setUiScale(p), pct);
       const remPx = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-      const expW = 8.5 * remPx;
+      const expW = 8 * remPx;
       const ukeTrackId = await page.evaluate(() => {
         startNewSongFromHome();
         const T = window.StruChordTracks, tid = T.state().mainTrackId;
@@ -392,10 +392,10 @@ function assertCleanCompactTip(m, expectedW, label) {
         assert.strictEqual(m3.nameText, 'F#m7(b9)', `[uke ${ut}] в тултипе нарисовано название F#m7(b9)`);
         assert(m3.xsCount >= 1, `[uke ${ut}] на хвате 'x,5,7,5' нарисован ✕ на первой струне`);
 
-        // Самый жёсткий по ширине вариант имени — длинный слэш C#m7b5/G# на карточке шириной 8.5rem:
+        // Самый жёсткий по ширине вариант имени — длинный слэш C#m7b5/G# на карточке шириной 8rem:
         await showTip('C#m7b5/G#', 'x,4,6,5', 0);
         const m4 = await measureTip(page, 'fingering-tooltip');
-        assertCleanCompactTip(m4, expW, `[uke ${ut} ${pct}%] длинный слэш C#m7b5/G# на ширине 8.5rem`);
+        assertCleanCompactTip(m4, expW, `[uke ${ut} ${pct}%] длинный слэш C#m7b5/G# на ширине 8rem`);
         assert.strictEqual(m4.nameText, 'C#m7b5/G#', `[uke ${ut}] нарисовано полное длинное слэш-имя C#m7b5/G#`);
 
         // Реальный клик по ★ ставит 4-струнный хват укулеле с ключом этого строя и применяется при вводе:
@@ -479,7 +479,7 @@ function assertCleanCompactTip(m, expectedW, label) {
       await page.evaluate(() => { hideFingeringTooltip(true, true); });
       await showTip('Am', 'x,0,2,2,1,0', 0);
       const pinnedOpenW = await measureTip(page, 'fingering-tooltip');
-      assert(pinnedOpenW.viewBox === '0 5 140 175', 'перед закрепом главный тултип показывает компактный гриф');
+      assert(pinnedOpenW.viewBox === '0 5 124 175', 'перед закрепом главный тултип показывает компактный гриф');
 
       const pinRes = await page.evaluate(async () => {
         const r = pinFingeringFromTooltip();
@@ -703,7 +703,7 @@ function assertCleanCompactTip(m, expectedW, label) {
         };
       });
       assert(m390.docScrollW <= 390 && m390.bodyScrollW <= 390, `на ширине 390px нет горизонтальной прокрутки документа (scrollWidth doc=${m390.docScrollW}, body=${m390.bodyScrollW})`);
-      assert(m390.tipW === 200 && m390.star, 'на мобильных 390px главный тултип с ★ открыт со стандартной компактной шириной 200px');
+      assert(m390.tipW === 180 && m390.star, 'на мобильных 390px главный тултип с ★ открыт со стандартной компактной шириной 180px');
       assert(m390.tipL >= 0 && m390.tipR <= m390.innerW + 0.5, `на 390px тултип с длинным именем F#m7(b9) целиком внутри экрана (${m390.tipL}..${m390.tipR} из ${m390.innerW})`);
       await p390.close();
       ok('Ширина 390px: нет горизонтальной прокрутки (scrollWidth ≤ 390), тултип F#m7(b9) с 11fr и ★ целиком внутри экрана');
@@ -749,7 +749,7 @@ function assertCleanCompactTip(m, expectedW, label) {
         };
       });
       assert.strictEqual(mf.protocol, 'file:', 'тест открытия прошёл именно на схеме file://');
-      assert(mf.hasStar && mf.compact && mf.tipW === 200, `на file:// главный тултип с ★ компактный (ширина ${mf.tipW}px)`);
+      assert(mf.hasStar && mf.compact && mf.tipW === 180, `на file:// главный тултип с ★ компактный (ширина ${mf.tipW}px)`);
       assert.strictEqual(mf.starSize, 1, 'на file:// клик по ★ сохранил ★ в модель');
       assert(mf.lsOk, 'на file:// клик по ★ записал localStorage["starredFingerings"]');
       await pf.close();

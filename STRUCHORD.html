@@ -11372,6 +11372,10 @@ html[data-theme='dark'] .tuner-string-btn {
    сквозь себя; его собственные кнопки остаются доступными. */
 body.is-playing #fingering-tooltip { pointer-events: none; }
 body.is-playing #fingering-tooltip button { pointer-events: auto; }
+/* B-137 п.2 (0.920): во время воспроизведения звёздочка хвата в главном
+   тултипе скрыта — решение владельца. Кнопка в абсолютном слое вне потока,
+   поэтому сетка и ширина карточки от её скрытия не сдвигаются. */
+body.is-playing #fingering-tooltip .tooltip-star-btn { display: none; }
 /* will-change у тултипов снят: они висят в DOM всегда, а показываются
    изредка. Постоянная подсказка браузеру держать под них слой в Safari
    стоит памяти GPU и лишней работы композитора при каждом кадре ленты.
@@ -17032,7 +17036,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.919</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.920</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -39358,12 +39362,26 @@ function renderFingeringSVG(fingers, bottomPad, opts) {
   // от первого лада, подписи не будет вообще (indicatorFret === null) —
   // тогда не резервируем под неё пустое поле, а придвигаем сам гриф
   // ближе к левому краю.
-  // 0.909 (★ хвата): в главном тултипе (compactTip) колонка под Nfr слева
-  // резервируется всегда (padLeft = 30), чтобы ширина окна не зависела от наличия
-  // подписи Nfr, а ширина самой сетки (fretWidth) оставалась штатной и не сжималась.
+  // 0.909 (★ хвата), пересмотрено в B-137 п.1 (0.920): в главном тултипе
+  // (compactTip) ширина окна по-прежнему НЕ зависит от наличия Nfr и от ★, но
+  // сама стала уже и отцентрированной — решение владельца.
+  // Боковые поля карточки — padding 0.625rem с каждой стороны (0.625*16 = 10
+  // единиц ширины SVG на поле, суммарно 20 единиц), поэтому width рисунка Wu
+  // подобран так, чтобы полная ширина карточки (Wu + 20)/16 rem была ровно:
+  //   гитара (fretWidth = 5*18 = 90): Wu = 124 → карточка 144/16 = 9rem,
+  //     padLeft = (124 − 90)/2 = 17 (струны x=17…107, правое поле 124−107=17,
+  //     центр сетки 62 = Wu/2 — строго по центру карточки и названия);
+  //   укулеле (fretWidth = 3*22 = 66): Wu = 108 → карточка 128/16 = 8rem,
+  //     padLeft = (108 − 66)/2 = 21 (струны x=21…87, правое поле 108−87=21,
+  //     центр сетки 54 = Wu/2).
+  // Остальные грифы (превью, закреп, лента, клавиши и прямой вызов без
+  // compactTip) сохраняют прежние padLeft/width буквально.
   const compactTip = !!(opts && opts.compactTip);
-  const padLeft = compactTip || indicatorFret !== null ? 30 : 14;
-  const width = padLeft + fretWidth + padRight;
+  const compactW = strings === 4 ? 108 : 124;
+  const padLeft = compactTip
+    ? (compactW - fretWidth) / 2
+    : (indicatorFret !== null ? 30 : 14);
+  const width = compactTip ? compactW : (padLeft + fretWidth + padRight);
 
   // B-42 v5 (0.160): opts — { scale }. scale умножает width/height
   // АТРИБУТАМИ (viewBox прежний) — «чуть крупнее» честной раскладкой,
@@ -39387,7 +39405,11 @@ function renderFingeringSVG(fingers, bottomPad, opts) {
   const viewHeight = height - topTrim;
   const displayWidthRem = ((width * scale) / 16).toFixed(4);
   const displayHeightRem = ((viewHeight * scale) / 16).toFixed(4);
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${(width * scale).toFixed(4)}" height="${(viewHeight * scale).toFixed(4)}" style="width:${displayWidthRem}rem;height:${displayHeightRem}rem" viewBox="0 ${topTrim} ${width} ${viewHeight}">`;
+  // B-137 п.1: подпись «11fr» на compact стоит ближе к сетке, и её левый край
+  // заходит на боковое поле карточки (padding 0.625rem) влево от viewBox x=0 —
+  // поэтому у compact <svg> разрешён overflow:visible (фона у <svg> нет, поле
+  // закрашивает сама карточка .fingering-tooltip). Вне compact строка прежняя.
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${(width * scale).toFixed(4)}" height="${(viewHeight * scale).toFixed(4)}" style="width:${displayWidthRem}rem;height:${displayHeightRem}rem${compactTip ? ';overflow:visible' : ''}" viewBox="0 ${topTrim} ${width} ${viewHeight}">`;
 
   for (let f = 0; f <= frets; f++) {
     const actualFret = gridStartFret + f;
@@ -39409,7 +39431,12 @@ function renderFingeringSVG(fingers, bottomPad, opts) {
 
   if (indicatorFret !== null) {
     const indicatorY = padTop + (indicatorFret - gridStartFret + 0.5) * fretSpacing + 4;
-    svg += `<text x="${padLeft - 8}" y="${indicatorY}" text-anchor="end" font-size="11" fill="var(--fingering-fret-number)">${indicatorFret}fr</text>`;
+    // B-137 п.1: на узкой compact-карточке подпись Nfr (в т.ч. «11fr»)
+    // чуть компактнее и ближе к левой струне — вся внутри карточки и с
+    // зазором от линии грифа. Вне compact — прежние отступ 8 и размер 11.
+    const frGap = compactTip ? 3 : 8;
+    const frFont = compactTip ? 10 : 11;
+    svg += `<text x="${padLeft - frGap}" y="${indicatorY}" text-anchor="end" font-size="${frFont}" fill="var(--fingering-fret-number)">${indicatorFret}fr</text>`;
   }
 
   // Рисуем именно то баррэ, которое выбрала модель хвата, а не просто
@@ -39494,7 +39521,12 @@ function renderFingeringSVG(fingers, bottomPad, opts) {
 // высота не меняется вовсе.
 function setTooltipStrumWidth(tooltipEl, active) {
   if (!tooltipEl) return;
-  if (!active) {
+  // B-137 п.1 (0.920): главный compact-тултип держит постоянную узкую ширину
+  // (гитара 9rem / укулеле 8rem) и при живом ритме во время игры — карточка
+  // не раздвигается по min-width. Вне compact (превью, клавиши) — как было.
+  const compactMainTip = tooltipEl.id === 'fingering-tooltip' &&
+    !!tooltipEl.querySelector('.fingering-content.is-compact-fret-tip');
+  if (!active || compactMainTip) {
     tooltipEl.style.removeProperty('min-width');
     return;
   }
@@ -40757,7 +40789,8 @@ function showFingeringTooltip(chordName, wrapper, isPreview = false, isCurrentLa
     // Звёздочка показанного хвата для будущих вхождений. Ключ — имя + строй дорожки,
     // БЕЗ тональности песни/секции (поэтому смена тональности звёздочку не теряет).
     let starBtnHtml = '';
-    const starBtnAllowed = !isPreview && !isKeysMode && activeGuitar &&
+    // B-137 п.2 (0.920): во время воспроизведения ★ в тултипе не показываем.
+    const starBtnAllowed = !isPreview && !isKeysMode && !playbackState.isPlaying && activeGuitar &&
       (activeGuitar.instrument === 'guitar' || activeGuitar.instrument === 'ukulele');
     const starChordForTip = starBtnAllowed
       ? (ownTooltip
@@ -42098,6 +42131,37 @@ function attachFingeringEvents() {
 
     if (wrapper) {
       if (tooltipTimeout) clearTimeout(tooltipTimeout);
+
+      // B-137 п.3 (0.920): пустая ячейка (поле ввода аккорда пустое, даже если
+      // в ячейке свой рисунок боя или записанные ноты) сразу прячет тултип вне
+      // воспроизведения (в игре сюда не доходим — выше return по isPlaying).
+      // force=true обходит только защиту треугольника safeTri; защиты жеста
+      // перетаскивания закрепа (pinDragState) и полёта тултипа в док
+      // (tooltipFlyingToDock) внутри hideFingeringTooltip остаются и берегут
+      // эти жесты. Закреп #pinnedFingering и лента п.3 не трогает.
+      const cellInputForTip = wrapper.querySelector('.chord-input');
+      if (cellInputForTip && !cellInputForTip.value.trim()) {
+        if (tooltipTimeout) {
+          clearTimeout(tooltipTimeout);
+          tooltipTimeout = null;
+        }
+        // Тихо сохраняем хват прежней непустой ячейки при уходе с неё — тот же
+        // пассивный блок, что при переходе на другую непустую ячейку (без
+        // отдельного шага истории). Запомненные хваты пользователя не теряются.
+        if (currentTooltipWrapper && currentTooltipWrapper !== wrapper && currentTooltipWrapper.isConnected) {
+          const oldCacheKey = tooltip.dataset.cacheKey;
+          const oldCurrentShape = tooltip.dataset.currentShape;
+          if (oldCacheKey && oldCurrentShape && !tooltip.dataset.b39OwnGuitar) {
+            window.__passiveFingeringAt = Date.now();
+            setPreferredFingering(oldCacheKey, oldCurrentShape);
+          }
+        }
+        currentTooltipWrapper = null;
+        hideFingeringTooltip(false, true);
+        // lastTooltipWrapper НЕ перезаписываем — на нём держится карандаш
+        // и закреп последнего настоящего хвата.
+        return;
+      }
 
       // ------------------ НОВАЯ ПРОВЕРКА ------------------
       const showFingering = document.getElementById('showFingering')?.checked;
@@ -54318,53 +54382,11 @@ function capoDegreeChord(chord) {
     return chord;                 // ступень — подсказка, аккорд важнее
   }
 }
-function capoRespell(chord, key) {
-  try {
-    if (key && typeof chordNameForEnharmonicCorrection === 'function' && typeof getKeyStyle === 'function')
-      return chordNameForEnharmonicCorrection(chord, getKeyStyle(key), key) || chord;
-  } catch (e) { /* написание — украшение */ }
-  return chord;
-}
-// Переписать запись песни (главной дорожки) на delta полутонов.
-function transposeSongNotation(delta) {
-  if (!delta) return;
-  const nextGlobal = globalKey ? getKeyByShift(globalKey, delta) : globalKey;
-  sections.forEach((s) => {
-    const secKey = s.key ? getKeyByShift(s.key, delta) : nextGlobal;
-    (s.squares || []).forEach((sq) => {
-      (sq.events || []).forEach((ev, ei) => {
-        const name = String((ev && ev.chord) || '').trim();
-        if (!name) return;
-        ev.chord = capoRespell(transposeChord(name, delta), secKey);
-        // Аппликатура принадлежит ИМЕНИ аккорда, а не звуку: капо двигает
-        // не пальцы, а порожек. Старая форма под новым именем сыграла бы
-        // другой аккорд, поэтому сбрасываем её — форма подберётся заново
-        // под новое имя (и зазвучит ровно как прежняя, уже с капо).
-        delete ev.fingering;
-        delete ev.barreOff;
-        delete ev.fingers;
-        // Записанные ноты — это ЛАДЫ, поэтому вместе с записью сдвигаются
-        // и они: звук остаётся прежним. Нот, которым не хватило грифа,
-        // не выдумываем — они уходят (как «Adjust fingering» в GP).
-        if (Array.isArray(ev.notes) && ev.notes.length) {
-          const moved = ev.notes
-            .map((n) => (n.dead ? n : { ...n, fret: Number(n.fret) + delta }))
-            .filter((n) => n.dead || (Number(n.fret) >= 0 && Number(n.fret) <= 30));
-          if (moved.length) ev.notes = moved;
-          else delete ev.notes;
-        }
-        if (typeof dropPreferredFingeringsAt === 'function') dropPreferredFingeringsAt(s.id, sq.id, ei);
-      });
-    });
-    if (s.key) {
-      s.key = getKeyByShift(s.key, delta);
-      s.shift = nextGlobal ? getRawSemitonesBetween(nextGlobal, s.key) : s.shift;
-    }
-  });
-  if (globalKey) globalKey = nextGlobal;
-  if (keyMode === 'auto' && autoDetectedKey) autoDetectedKey = getKeyByShift(autoDetectedKey, delta);
-  if (typeof fingeringCache !== 'undefined' && fingeringCache && fingeringCache.clear) fingeringCache.clear();
-}
+// B-137 п.4 (0.920): функция transposeSongNotation (переписывала имена
+// аккордов песни, сбрасывала хваты/пальцы/баррэ и preferred, сдвигала и
+// удаляла ноты ev.notes, переписывала globalKey/sec.key) удалена вместе с
+// её помощником capoRespell — капо песни/главной дорожки больше не
+// переписывает запись, а поднимает звук через строй струн (0.920).
 // Плашка «Капо» показывает значение активной дорожки.
 function renderCapoPill() {
   const nameEl = document.getElementById('capoPillName');
@@ -54377,8 +54399,10 @@ function renderCapoPill() {
   // больше нет — кнопка и есть подпись.
   nameEl.textContent = value ? `каподастр на ${value} ладу` : 'без каподастра';
   btn.classList.toggle('is-on', value > 0);
+  // B-137 п.4 (0.920): подсказка честно описывает новую модель — запись и
+  // хваты прежние, звук поднят капо.
   btn.title = value
-    ? `Каподастр на ${value} ладу: аккорды записаны так, как играются с капо — звук прежний. Нажмите, чтобы сменить лад или снять`
+    ? `Каподастр на ${value} ладу: хваты и запись аккордов прежние, звук поднят на ${value} лад. Нажмите, чтобы сменить лад или снять`
     : 'Каподастра нет. Нажмите, чтобы выбрать лад';
 }
 window.renderCapoPill = renderCapoPill;
@@ -54448,9 +54472,10 @@ document.addEventListener('click', (e) => {
   toggleCapoPicker(false);
 });
 
-// Смена каподастра: переписать запись и поднять строй. Общий хвост для
-// главной дорожки (её значение — капо песни) и для остальных.
-function afterCapoChange(want) {
+// Смена каподастра: общий хвост синхронизации экрана. Для главной дорожки
+// (songOnly = true, 0.920) запись и globalKey НЕ переписаны — капо поднял
+// только звук и звучащую подпись пилюли; для неглавной ветки прежний тост.
+function afterCapoChange(want, songOnly) {
   // Тональность в шапке — тоже запись: селекторы держим в согласии с
   // моделью, иначе лента показала бы прежнюю тональность.
   if (DOM.rootKey) DOM.rootKey.value = keyMode === 'auto' ? 'auto' : (globalKey || DOM.rootKey.value);
@@ -54468,35 +54493,38 @@ function afterCapoChange(want) {
     drawWheel();
   }
   if (typeof scheduleWarmSongFingeringCache === 'function') scheduleWarmSongFingeringCache();
+  if (songOnly) {
+    showToast(want ? `Песня играет с каподастром ${want}` : 'Каподастр песни снят');
+    return;
+  }
   const tail = want === 1 ? '' : want < 5 ? 'а' : 'ов';
   showToast(want
     ? `Каподастр ${want}: запись опущена на ${want} полутон${tail}, звук прежний`
     : 'Каподастр снят: запись вернулась как была');
 }
 
-// Капо главной дорожки — это капо песни. Одна правка: переписать запись
-// песни на delta, поставить значение и обновить экран.
+// Капо главной дорожки — это капо песни. 0.920 (B-137 п.4, решение владельца):
+// после изменения капо аккорды в ячейках НЕ меняются — меняется только
+// звучащая тональность и звук (капо поднимает строй струн activeCapoFactor).
+// Ручные хваты, пальцы, баррэ, ★, лады записанных нот, globalKey и sec.key
+// остаются прежними. Одна атомарная запись истории — один шаг Ctrl+Z
+// возвращает и капо, и прежний звук.
 function applySongCapoChange(want) {
-  const T = window.StruChordTracks;
   const cur = capoNumber(songCapo);
   if (want === cur) {
     renderCapoPill();
+    if (typeof syncMetaPills === 'function') syncMetaPills();
     return;
   }
-  const delta = cur - want;               // на сколько опускается запись
-  const mainId = capoMainTrackId();
   songStore.dispatch('capo/set', () => {
     songCapo = want;
-    transposeSongNotation(delta);
-    if (T && typeof T.setCapo === 'function' && mainId != null) T.setCapo(mainId, want);
   }, { quiet: true, history: 'atomic' });
-  afterCapoChange(want);
+  afterCapoChange(want, true);
 }
 window.applySongCapoChange = applySongCapoChange;
 
-// Из интерфейса каподастр всегда значит одно: переписать запись.
-// Программный setSongCapo() остаётся прежним (0.631, «поднять звук») —
-// им пользуются сценарии экспорта и партий, где запись не переписывается.
+// Из интерфейса каподастр главной дорожки поднимает звук, не переписывая запись
+// (0.920, B-137 п.4). Программный setSongCapo() остаётся прежним API (0.631).
 function setSongCapoFromUi(value) {
   const want = capoNumber(value);
   if (want === capoNumber(songCapo)) {
@@ -54506,8 +54534,8 @@ function setSongCapoFromUi(value) {
   }
   const T = window.StruChordTracks;
   const main = T && typeof T.mainTrack === 'function' ? T.mainTrack() : null;
-  // Переписывать запись имеет смысл только у струнной главной дорожки: у
-  // клавиш каподастра нет, там остаётся прежнее «поднять звук» (0.631).
+  // На главной дорожке — песенный капо (0.920: без переписи записи);
+  // у клавиш каподастра нет — прежнее «поднять звук» (0.631).
   if (!main || !capoIsStringInstrument(main.instrument)) {
     setSongCapo(want);
     return;
@@ -54516,7 +54544,8 @@ function setSongCapoFromUi(value) {
 }
 window.setSongCapoFromUi = setSongCapoFromUi;
 
-// Смена каподастра активной дорожки: переписать запись и поднять строй.
+// Смена каподастра активной дорожки: на главной — только капо песни и звук
+// (0.920), у неглавной струнной дорожки — прежняя модель 0.886.
 function setActiveTrackCapo(next) {
   const tr = capoActiveTrack();
   if (!tr) return;
@@ -54665,17 +54694,53 @@ window.syncModulationCount = syncModulationCount;
 // Гонит подписи пилюль из значений скрытых select. Дёшево (только текст),
 // зовётся из render() — поэтому транспонирование, авто-ключ, загрузка и
 // сброс отражаются без правок в их коде.
+//
+// B-137 п.4 (0.920): при включённом капо песни пилюля тональности в шапке и
+// на ленте называет ЗВУЧАЩИЙ ключ (записанный ключ + songCapo полутонов, просто
+// «E» — без добавок «капо N»). Внутренний globalKey, #rootKey.value и пункты
+// списка остаются записанными (при открытом списке подсвечен записанный C).
+// Букву подбираем строго из <option> самого селекта с тем же классом высоты
+// и тем же мажор/минор ладом — так буква гарантированно есть в списке
+// тональностей и подпись никогда не пустеет. При songCapo = 0 — прежняя
+// подпись metaKeyLabel (включая пункт «Автоматически»).
+function soundingKeyPillLabel(sel) {
+  if (!sel) return '';
+  const n = typeof capoNumber === 'function' ? capoNumber(songCapo) : 0;
+  if (!n) return metaKeyLabel(sel, sel.value);
+  const pcs = {
+    C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, Fb: 4, F: 5,
+    'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11, Cb: 11,
+  };
+  const base = String(keyMode === 'auto' ? (autoDetectedKey || globalKey) : globalKey).trim();
+  const isMinor = /m$/i.test(base);
+  const root = base.replace(/m$/i, '');
+  if (Object.prototype.hasOwnProperty.call(pcs, root)) {
+    const wantPc = (pcs[root] + n) % 12;
+    const srcOptions = sel.options && sel.options.length
+      ? sel.options
+      : (document.getElementById('rootKey') ? document.getElementById('rootKey').options : sel.options);
+    for (let i = 0; i < srcOptions.length; i++) {
+      const v = srcOptions[i].value;
+      if (!v || v === 'auto') continue;
+      if ((/m$/i.test(v)) !== isMinor) continue;
+      const vRoot = v.replace(/m$/i, '');
+      if (Object.prototype.hasOwnProperty.call(pcs, vRoot) && pcs[vRoot] === wantPc) return v;
+    }
+  }
+  return metaKeyLabel(sel, sel.value);
+}
+
 function syncMetaPills() {
   const keySel = document.getElementById('rootKey');
   const keyName = document.getElementById('keyPillName');
-  if (keySel && keyName) keyName.textContent = metaKeyLabel(keySel, keySel.value);
+  if (keySel && keyName) keyName.textContent = soundingKeyPillLabel(keySel);
   const tsSel = document.getElementById('globalTimeSig');
   const tsName = document.getElementById('timeSigPillName');
   if (tsSel && tsName) tsName.textContent = tsSel.value;
   // 0.262: лента. Значение в tlRootKey гонит syncTimelineSongBar.
   const tlKeySel = document.getElementById('tlRootKey');
   const tlKeyName = document.getElementById('tlKeyPillName');
-  if (tlKeySel && tlKeyName) tlKeyName.textContent = metaKeyLabel(tlKeySel, tlKeySel.value);
+  if (tlKeySel && tlKeyName) tlKeyName.textContent = soundingKeyPillLabel(tlKeySel);
   // Если открыт список тональности — обновим и подпись пункта «auto»
   // (его текст меняется на лету: «C (авто)»).
   const keyList = document.getElementById('keyPickerList');
