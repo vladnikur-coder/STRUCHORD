@@ -17042,7 +17042,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.923</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.924</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -25629,6 +25629,7 @@ function tabTechSoundOptions(event, unit, freqs, start, sound, domain) {
     brightness: v.bright,
     pan: pick.pan,
     instrument: domain && domain.instrument ? domain.instrument : undefined,
+    stringKey: (domain && domain.instrument ? domain.instrument : 'guitar') + ':' + n.string,
     sound,
     vibratoDepth: v.vibratoDepth || 0,
     bendPoints: points,
@@ -30096,6 +30097,7 @@ function tabPlayNoteAtEditor(editor, stringIdx, fret) {
     duration: pick.duration,
     brightness: pick.brightness,
     pan: pick.pan,
+    stringKey: ((domain && domain.instrument) || 'guitar') + ':' + stringIdx,
     ...(sound ? { sound } : {}),
     ...(domain && domain.instrument ? { instrument: domain.instrument } : {}),
   });
@@ -56512,6 +56514,11 @@ function pluckString(ctx, opts) {
   activeOscillators.add(src);
   src.onended = () => activeOscillators.delete(src);
 
+  // 0.924 (B-137 п.8): новый голос по той же струне той же дорожки гасит
+  // прежний голос этой струны за 40 мс — на настоящей гитаре повторный удар
+  // по струне не добавляет второй голос поверх, поэтому хвосты больше не
+  // складываются в подъём громкости к концу ячейки.
+  if (opts.stringKey) dampRingingVoicesAt(ctx, startTime, 0.04, b39GuitarTrackId, false, opts.stringKey);
   // Регистрируем голос в реестре звенящих струн — по нему потом сможем
   // резко приглушить звук, если встретится X (глушение ладонью).
   ringingVoices.push({
@@ -56519,6 +56526,7 @@ function pluckString(ctx, opts) {
     src,
     startTime,
     trackId: b39GuitarTrackId,
+    stringKey: opts.stringKey || null,
     isStrum: !!opts.isStrum,
     attackEnd,
     peakGain: gain,
@@ -56599,7 +56607,7 @@ function playTabNote(stringIdx, fret) {
   const freq = base * Math.pow(2, fret / 12);
   // 0.921: одиночный щелчок ноты — тот же щипок перебора, что и игра таба.
   const pick = tabPickStringTimbre(stringIdx, noteDomain);
-  pluckString(ctx, { freq, startTime: ctx.currentTime + 0.01, gain: pick.gain, duration: pick.duration, brightness: pick.brightness, pan: pick.pan, instrument: noteDomain.instrument });
+  pluckString(ctx, { freq, startTime: ctx.currentTime + 0.01, gain: pick.gain, duration: pick.duration, brightness: pick.brightness, pan: pick.pan, instrument: noteDomain.instrument, stringKey: (noteDomain.instrument || 'guitar') + ':' + stringIdx });
 }
 
 // Проигрывает все ноты таб-квадрата в момент времени evStart, позиционируя
@@ -56701,10 +56709,15 @@ function computeEnvValueAt(voice, t) {
 // сайдчейн-компрессии в клубном треке). Плюс небольшой случайный разброс
 // по времени и длительности среди задетых голосов — на настоящей гитаре
 // ладонь касается разных струн не идеально одновременно.
-function dampRingingVoicesAt(ctx, t, fadeTime = 0.035, trackId, onlyStrum) {
+function dampRingingVoicesAt(ctx, t, fadeTime = 0.035, trackId, onlyStrum, stringKey) {
   ringingVoices.forEach((voice) => {
+    // 0.924 (B-137 п.8): режим замены струны — только та же струна И та же
+    // дорожка (trackId сравниваем строго, включая null превью: чужая
+    // дорожка — другой инструмент, её струны не глушим).
+    if (stringKey != null) {
+      if (voice.stringKey !== stringKey || voice.trackId !== trackId) return;
+    } else if (trackId != null && voice.trackId !== trackId) return;
     // trackId null/undefined — глушим все дорожки (так работает X); иначе только указанную дорожку.
-    if (trackId != null && voice.trackId !== trackId) return;
     // B-136: на стыке ячеек плеера (onlyStrum=true) гасим только бои своей дорожки;
     // щипки перебора, партии и таб-ноты (без isStrum) продолжают звенеть.
     if (onlyStrum === true && !voice.isStrum) return;
@@ -56714,8 +56727,11 @@ function dampRingingVoicesAt(ctx, t, fadeTime = 0.035, trackId, onlyStrum) {
     // не нужно, иначе именно принудительный "подъём" таких тихих хвостов
     // перед обрывом и создавал слышимый синхронный провал громкости.
     if (val < voice.peakGain * 0.03) return;
-    const jitter = Math.random() * 0.02;
-    const localFade = fadeTime * (0.85 + Math.random() * 0.3);
+    // 0.924: замена голоса — точно в момент нового щипка и ровно fadeTime,
+    // без джиттера граничного глушения (иначе до 20 мс старый голос звучал
+    // бы в полную силу поверх нового).
+    const jitter = stringKey != null ? 0 : Math.random() * 0.02;
+    const localFade = stringKey != null ? fadeTime : fadeTime * (0.85 + Math.random() * 0.3);
     const startAt = t + jitter;
     try {
       voice.env.gain.cancelScheduledValues(startAt);
@@ -56792,6 +56808,7 @@ function strumChord(ctx, shape, chordName, key, startTime, duration, baseGain) {
       brightness,
       isStrum: true,
       instrument: isUke ? 'ukulele' : 'guitar',
+      stringKey: (isUke ? 'ukulele' : 'guitar') + ':' + stringIndex,
     });
   });
 }
@@ -58779,6 +58796,7 @@ function strumChordDirectional(ctx, shape, chordName, key, startTime, duration, 
       brightness,
       isStrum: true,
       instrument: isUke ? 'ukulele' : 'guitar',
+      stringKey: (isUke ? 'ukulele' : 'guitar') + ':' + stringIndex,
     });
   });
 }
@@ -58846,7 +58864,7 @@ function pluckSingleGuitarString(ctx, shape, chordName, key, stringNumber, start
   const norm = stringIndex / Math.max(1, nStr - 1);
   const brightness = (isUke ? 0.62 : 0.45) + norm * (isUke ? 0.34 : 0.5);
   const pan = (isUke ? -0.2 : -0.28) + norm * (isUke ? 0.4 : 0.56);
-  pluckString(ctx, { freq, startTime, duration, gain: baseGain, pan, brightness, instrument: isUke ? 'ukulele' : 'guitar' });
+  pluckString(ctx, { freq, startTime, duration, gain: baseGain, pan, brightness, instrument: isUke ? 'ukulele' : 'guitar', stringKey: (isUke ? 'ukulele' : 'guitar') + ':' + stringIndex });
 }
 
 // Разыгрывает один шаг паттерна за другим внутри длительности текущего

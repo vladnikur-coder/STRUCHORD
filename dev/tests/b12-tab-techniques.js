@@ -647,6 +647,40 @@ function gpNotes(bytes, format) {
       check('highlight cleared by clearActiveHighlight',
         run(`!document.querySelector('.tab-digits-digit.is-sounding')`, null), true);
     }
+    // 0.924 (B-137 п.8): новый голос той же струны гасит прежний голос той
+    // же струны и дорожки; чужие дорожки/струны и отзвучавшие хвосты не тронуты.
+    {
+      const htmlSrcP8 = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
+      check('p8 strum/pick/tab tag stringKey',
+        htmlSrcP8.split("stringKey: (isUke ? 'ukulele' : 'guitar') + ':' + stringIndex").length === 4
+        && htmlSrcP8.includes("stringKey: (domain && domain.instrument ? domain.instrument : 'guitar') + ':' + n.string"), true);
+      const res = run(`(() => {
+        const mk = (o) => Object.assign({
+          env: { gain: { calls: [], cancelScheduledValues(t) { this.calls.push(['cancel', t]); }, setValueAtTime(vv, t) { this.calls.push(['set', vv, t]); }, exponentialRampToValueAtTime(vv, t) { this.calls.push(['ramp', vv, t]); } } },
+          src: { stops: [], stop(t) { this.stops.push(t); } },
+          startTime: 0, attackEnd: 0.006, peakGain: 0.22, floorGain: 0.0006, decayEnd: 10,
+          trackId: 't1', stringKey: 'guitar:2', isStrum: true,
+        }, o || {});
+        const saved = ringingVoices.slice();
+        const a = mk({});
+        const b = mk({ trackId: 't2' });
+        const c = mk({ stringKey: 'guitar:5' });
+        const d = mk({ decayEnd: 0.5 });
+        const e = mk({ decayEnd: 1.0, attackEnd: 0 });
+        ringingVoices.length = 0;
+        ringingVoices.push(a, b, c, d, e);
+        dampRingingVoicesAt({}, 1, 0.04, 't1', false, 'guitar:2');
+        const out = [a, b, c, d, e].map((v) => ({ calls: v.env.gain.calls.length, stops: v.src.stops.length, decayEnd: v.decayEnd }));
+        ringingVoices.length = 0;
+        saved.forEach((v) => ringingVoices.push(v));
+        return out;
+      })()`, null);
+      check('p8 replace damps only same string+track voice',
+        res[0].calls === 3 && res[0].stops === 1 && Math.abs(res[0].decayEnd - 1.04) < 1e-9, true);
+      check('p8 other track untouched', res[1].calls === 0 && res[1].stops === 0, true);
+      check('p8 other string untouched', res[2].calls === 0 && res[2].stops === 0, true);
+      check('p8 decayed voices untouched', res[3].calls === 0 && res[4].calls === 0, true);
+    }
     console.log(`${checks} PASS / 0 FAIL`);
   } finally {
     dom.window.close();

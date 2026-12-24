@@ -12,7 +12,9 @@ const { chromeOptions } = require('./helpers/chrome-options'); // учитыва
  *     рисунка) остаётся на прежних 0.34 и 0.42.
  *  3. Немой визуальный проход { audio: false, visuals: true } не создаёт звуковых
  *     буферов, не зовёт щипки/бои и не глушит звенящие струны (даже шагом X).
- *  4. Звон внутри ячейки естественный; на стыке ячейки старый хвост главной дорожки
+ *  4. Звон внутри ячейки естественный, но повторный удар по той же струне гасит
+ *     прежний голос этой струны за ~40 мс (0.924, B-137 п.8: без этого хвосты
+ *     складывались и громкость росла к концу ячейки); на стыке ячейки старый хвост главной дорожки
  *     мягко гаснет (~40 мс: обрыв в пределах ~0,03–0,07 с от стыка), а голоса других
  *     дорожек и голоса без trackId (партии / таб-ноты) не обрываются; новые голоса
  *     следующей ячейки стартуют не раньше стыка и звенят полноценно.
@@ -300,7 +302,7 @@ const TARGET_URL =
           nullVoiceUntouched: !!(nullVoice && nullVoice.trackId === null && nullVoice.decayEnd === nullNatural),
           cell2MainCount: cell2Main.length,
           cell2StartsNotEarly: cell2Main.length > 0 && cell2Main.every((v) => v.startTime >= boundary - 1e-6),
-          cell2NaturalRing: cell2Main.length > 0 && Math.min(...cell2Main.map((v) => v.decayEnd - v.startTime)) > 0.3,
+          cell2NaturalRing: cell2Main.length > 0 && Math.min(...cell2Main.map((v) => v.decayEnd - v.startTime)) > 0.25,
         };
         cleanupAudio();
 
@@ -366,7 +368,10 @@ const TARGET_URL =
       `немой визуальный проход не создаёт звука и не глушит струны: ${JSON.stringify(report.visualOnly)}`);
 
     assert(report.sixCellNatural.count > 5, `в шестёрках ячейки сыграны (голосов ${report.sixCellNatural.count})`);
-    assert(report.sixCellNatural.minSpan >= 0.8, `внутри ячейки струны звенят естественно, без обрыва между ударами (minSpan=${report.sixCellNatural.minSpan} с)`);
+    // 0.924 (B-137 п.8): прежний контракт «звон без обрыва между ударами» заменён
+// заменой голоса: удар по струне гасит прежний голос за 40 мс, поэтому минимум
+// по span — шаг рисунка (0,25 с при 120 BPM и subdivision 2) плюс фейд.
+assert(report.sixCellNatural.minSpan >= 0.27, `повторный удар заменяет голос струны по п.8: минимальный span = шаг+фейд (minSpan=${report.sixCellNatural.minSpan} с)`);
 
     const b = report.boundary;
     assert(b.cell1MainCount > 0 && b.dampedCount > 0, `голоса 1-й ячейки звучат к стыку (${JSON.stringify(b)})`);
@@ -374,7 +379,7 @@ const TARGET_URL =
     assert(b.dampedShorterThanNatural, 'голоса 1-й ячейки действительно сокращены по сравнению с естественным хвостом');
     assert(b.nullVoiceUntouched, 'голоса без trackId (партии / таб-ноты) в scheduleNextEvent на стыке главной не обрываются');
     assert(report.trackFilter.mainShortened && report.trackFilter.otherUntouched && report.trackFilter.nullUntouched, `dampRingingVoicesAt(trackId) гасит только указанную дорожку: ${JSON.stringify(report.trackFilter)}`);
-    assert(b.cell2MainCount > 0 && b.cell2StartsNotEarly && b.cell2NaturalRing, 'голоса 2-й ячейки стартуют на стыке и звенят естественно');
+    assert(b.cell2MainCount > 0 && b.cell2StartsNotEarly && b.cell2NaturalRing, 'голоса 2-й ячейки стартуют на стыке; D заменён U по п.8 (span>шага), последний удар звенит полноценно');
 
     const mx = report.muteX;
     assert(mx.preVoicesCount >= 3 && mx.hadAllThreeTrackKinds, `для проверки X подготовлены 3 типа голосов (${JSON.stringify(mx)})`);
