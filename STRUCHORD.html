@@ -17032,7 +17032,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.918</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.919</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -38641,22 +38641,20 @@ html:not([data-theme='dark']):not([data-scheme]) .b39-keys-svg rect[fill="var(--
         finishResize();
       });
     }
-    makeHandle('left', 'Изменить ширину клавиатуры слева', 'Потяните за край или используйте стрелки влево и вправо');
-    makeHandle('right', 'Изменить ширину клавиатуры справа', 'Потяните за край или используйте стрелки влево и вправо');
-    makeHandle('bottom', 'Изменить высоту клавиатуры', 'Потяните за край или используйте стрелки вверх и вниз');
-    makeHandle('bottom-left', 'Изменить размер клавиатуры за левый нижний угол', 'Потяните за угол или используйте стрелки');
-    makeHandle('bottom-right', 'Изменить размер клавиатуры за правый нижний угол', 'Потяните за угол или используйте стрелки');
+    makeHandle('left', 'Изменить ширину панели клавиатуры слева', 'Меняет ширину окна панели, клавиши не сжимаются и не растягиваются (плотность — щипком по клавишам)');
+    makeHandle('right', 'Изменить ширину панели клавиатуры справа', 'Меняет ширину окна панели, клавиши не сжимаются и не растягиваются (плотность — щипком по клавишам)');
+    makeHandle('bottom', 'Изменить высоту клавиатуры', 'Меняет высоту клавиш (ширина клавиш не меняется); стрелки вверх и вниз');
+    makeHandle('bottom-left', 'Изменить ширину панели и высоту клавиш за левый нижний угол', 'В стороны — ширина окна панели (плотность клавиш прежняя), вверх и вниз — высота клавиш');
+    makeHandle('bottom-right', 'Изменить ширину панели и высоту клавиш за правый нижний угол', 'В стороны — ширина окна панели (плотность клавиш прежняя), вверх и вниз — высота клавиш');
   }
   function beginResize(axis) {
     var svg = body && body.querySelector('svg'); if (!svg || !panel || panel.hidden) return null;
-    var rect = panel.getBoundingClientRect(), svgRect = svg.getBoundingClientRect();
+    var rect = panel.getBoundingClientRect();
     var rem = parseFloat(HOST.getComputedStyle(doc.documentElement).fontSize) || 16;
     var center = (rect.left + rect.right) / 2;
     var maxWidth = Math.max(1, Math.min(HOST.innerWidth - rem, 2 * Math.min(center, HOST.innerWidth - center) - rem));
-    return {axis:axis, svg:svg, rem:rem, startWidth:rect.width, svgWidth:svgRect.width, svgHeight:svgRect.height,
-      startKeyWidth:resizedWhiteWidth === null ? 28 : resizedWhiteWidth,
+    return {axis:axis, svg:svg, rem:rem, startWidth:rect.width,
       startKeyHeight:keyboardWhiteHeight, minWidth:Math.min(14 * rem, maxWidth), maxWidth:maxWidth,
-      newKeyWidth:resizedWhiteWidth === null ? 28 : resizedWhiteWidth,
       newKeyHeight:keyboardWhiteHeight, changed:false};
   }
   function moveResize(state, dx, dy) {
@@ -38667,36 +38665,39 @@ html:not([data-theme='dark']):not([data-scheme]) .b39-keys-svg rect[fill="var(--
     if (vertical && state.movedY) {
       var h = Math.round(clamp(state.startKeyHeight + dy * 16 / state.rem, 48, 260) * 10) / 10;
       state.newKeyHeight = h; state.changed = state.changed || h !== state.startKeyHeight;
-      // SVG масштабируется только во время жеста; после него текст и окружности
-      // снова рисуются без искажений в новой геометрии клавиш.
+      // Во время вертикального жеста меняется только высота стоящего <svg> (ширина клавиш не трогается);
+      // после жеста текст и окружности перерисуются в новой высоте без искажений.
       state.svg.setAttribute('preserveAspectRatio', 'none');
       state.svg.style.height = ((h + 16) / 16) + 'rem';
     }
     if (horizontal && state.movedX) {
+      // 0.919: боковые края и углы по горизонтали меняют только ширину окна панели (симметрично центру).
+      // Плотность клавиш (`resizedWhiteWidth`/`whiteW`) и размеры самого <svg> не трогаем: клавиши держат
+      // прежнюю ширину, а лишняя часть клавиатуры при сужении рамки прокручивается в `.b39-keys-body`.
       var edge = state.axis === 'right' || state.axis === 'bottom-right' ? dx : -dx;
       var targetWidth = clamp(state.startWidth + edge * 2, state.minWidth, state.maxWidth);
-      var w = Math.round(clamp(state.startKeyWidth * (1 + (targetWidth - state.startWidth) / state.svgWidth), 14, 90) * 10) / 10;
-      targetWidth = clamp(state.startWidth + (w / state.startKeyWidth - 1) * state.svgWidth, state.minWidth, state.maxWidth);
-      state.newKeyWidth = w; state.changed = state.changed || w !== state.startKeyWidth || Math.abs(targetWidth - state.startWidth) > .5;
       panel.classList.add('is-user-sized');
       panel.style.setProperty('--b39-resize-width', (targetWidth / state.rem) + 'rem');
-      state.svg.setAttribute('preserveAspectRatio', 'none');
-      if (!vertical || !state.movedY) state.svg.style.height = (state.svgHeight / state.rem) + 'rem';
-      state.svg.style.width = (state.svgWidth * w / state.startKeyWidth / state.rem) + 'rem';
+      state.changed = state.changed || Math.abs(targetWidth - state.startWidth) > .5;
     }
   }
   function finishResize() {
     var state = resizeDrag; if (!state) return;
     resizeDrag = null;
-    if (state.changed) {
-      if ((state.axis === 'bottom' || state.axis.indexOf('bottom-') === 0) && state.movedY) { resizedWhiteHeight = state.newKeyHeight; keyboardWhiteHeight = state.newKeyHeight; }
-      if (state.axis !== 'bottom' && state.movedX) resizedWhiteWidth = state.newKeyWidth;
+    if (state.changed && (state.axis === 'bottom' || state.axis.indexOf('bottom-') === 0) && state.movedY) {
+      resizedWhiteHeight = state.newKeyHeight; keyboardWhiteHeight = state.newKeyHeight;
     }
+    // Боковой ресайз окна не пишет `resizedWhiteWidth` — плотность клавиш меняется только щипком (0.918).
     renderPanel();
+    if (state.movedY && state.axis !== 'left' && state.axis !== 'right') {
+      // Если после возврата высоты <svg> остался тем же узлом, снимаем с него временный style высоты жеста.
+      var curSvg = body && body.querySelector('svg.b39-keys-svg');
+      if (curSvg && curSvg.style.height) { curSvg.style.height = ''; curSvg.removeAttribute('preserveAspectRatio'); }
+    }
   }
 
   // ---------- 0.918 (B-138): щипок по клавиатуре — плотность клавиш по горизонтали как на ячейках ----------
-  // Единицы, пределы (14..90) и базовое значение (28) — те же, что у боковой ручки ресайза (moveResize).
+  // Пределы плотности щипка — ширина белой клавиши от 14 до 90 в единицах сетки панели (базовая — 28). С 0.919 ручки окна ширину клавиш не меняют.
   // Диапазон 25..88 клавиш, высота клавиш и внешняя рамка панели (`--b39-resize-width`) щипком не меняются.
   function keysPinchBaseWhiteW() { return resizedWhiteWidth === null ? 28 : resizedWhiteWidth; }
   function keysPinchBodyOf(target) {
