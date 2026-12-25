@@ -36,6 +36,22 @@
   .meta { font-size: .9rem; opacity: .85; margin: 8px 0 12px; }
   .hint { font-size: .88rem; opacity: .7; }
   .err { color: #d33; }
+  .player { border: 1px solid rgba(127,127,127,.4); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; }
+  .player-head { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 8px; }
+  .transport { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; }
+  .transport .loop { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  #timeLabel { font-variant-numeric: tabular-nums; opacity: .85; }
+  .seek { width: 100%; margin: 2px 0 10px; }
+  .mixer-row { display: grid; grid-template-columns: minmax(92px, 150px) 1fr 54px 36px 36px; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(127,127,127,.18); }
+  .mixer-row:first-child { border-top: 0; }
+  .mixer-row .stem-name { font-weight: 600; }
+  .mixer-row input[type="range"] { width: 100%; }
+  .mixer-row .vol-val { font-variant-numeric: tabular-nums; opacity: .85; text-align: right; }
+  .mixer-row.is-dim { opacity: .45; }
+  .ms-btn { padding: 5px 0; border-radius: 8px; font-weight: 700; line-height: 1; }
+  .ms-btn.mute.is-on { background: #d33; border-color: #d33; color: #fff; }
+  .ms-btn.solo.is-on { background: #e8a400; border-color: #e8a400; color: #161616; }
+  @media (max-width: 560px) { .mixer-row { grid-template-columns: 82px 1fr 44px 32px 32px; gap: 7px; } }
 </style>
 </head>
 <body>
@@ -54,7 +70,7 @@
     <label class="model-card">
       <input type="radio" name="stemModel" value="ht6" />
       HTDemucs — 6 стемов (плюс гитара и пианино отдельно), облегчённая · 136 МБ
-      <small>Та же оговорка про запасную полную версию (258 МБ). Гитарный стем — это «минус гитара» и отдельно выученная партия.</small>
+      <small>Веса в fp16, вычисления в полной точности — работает и на CPU. Запасная полная версия — 258 МБ. «Минус гитара» — в плеере заглушить стем «Гитара» (M).</small>
     </label>
   </fieldset>
 
@@ -78,11 +94,27 @@
 
   <section id="results">
     <div class="meta" id="resultsMeta"></div>
+    <div class="player" id="playerBlock">
+      <div class="player-head">
+        <strong>Плеер стемов</strong>
+        <span class="hint">все дорожки играют одновременно; M — выключить дорожку, S — слушать только её</span>
+      </div>
+      <div class="transport">
+        <button id="playBtn" type="button">▶ Играть</button>
+        <button id="stopBtn" type="button">■ Стоп</button>
+        <label class="loop"><input id="loopCheck" type="checkbox" /> Цикл</label>
+        <span id="timeLabel">0:00 / 0:00</span>
+      </div>
+      <input id="seekRange" class="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Позиция воспроизведения" />
+      <div id="mixerRows"></div>
+      <p class="hint">Для оценки баса: S у «Бас» — потом S у «Остальное» и сравните, сколько баса осталось в «Остальном».
+      «Минус гитара» в 6-стемной модели — все дорожки вместе, а «Гитара» заглушена (M).</p>
+    </div>
     <div class="stem-grid" id="stemGrid"></div>
     <p class="meta" id="sumCheck"></p>
-    <p class="hint">Что послушать: вокал — чисто ли отделяется от инструментов; барабаны — нет ли «водяного» хвоста;
-    бас — не плавает ли; в 6-стемной модели — гитару отдельно и «минус гитару» (остальное + бас + барабаны без гитарного стема).
-    Сравните обе модели на одном клипе и скажите вердикт — по нему решим про встраивание в «Плейбек».</p>
+    <p class="hint">Как слушать: «Играть» — все стемы вместе; громкость, M и S — у каждой дорожки; перемотка и «Цикл» — для коротких фрагментов.
+    Что проверить: вокал — чисто ли отделяется от инструментов; барабаны — нет ли «водяного» хвоста; бас — S у «Бас» и S у «Остальное» (сколько баса осталось в «Остальном»);
+    в 6-стемной модели — гитару отдельно и «минус гитару» (M у «Гитара»). Сравните обе модели на одном клипе и скажите вердикт — по нему решим про встраивание в «Плейбек».</p>
   </section>
 
 <script type="module">
@@ -1034,6 +1066,8 @@ const runBtn = $('runBtn'), cancelBtn = $('cancelBtn'), demoBtn = $('demoBtn'), 
 const fileNameEl = $('fileName'), statusText = $('statusText'), logEl = $('log');
 const progressWrap = $('progressWrap'), progressFill = $('progressFill');
 const results = $('results'), stemGrid = $('stemGrid'), resultsMeta = $('resultsMeta'), sumCheck = $('sumCheck');
+const playBtn = $('playBtn'), stopBtn = $('stopBtn'), loopCheck = $('loopCheck');
+const seekRange = $('seekRange'), timeLabel = $('timeLabel'), mixerRows = $('mixerRows');
 
 log(`Браузер: ${navigator.userAgent.slice(0, 90)}`);
 log(`WebGPU API: ${'gpu' in navigator ? 'есть' : 'нет'} · SharedArrayBuffer: ${self.crossOriginIsolated ? 'есть' : 'нет'} · ядер: ${navigator.hardwareConcurrency || '?'}`);
@@ -1080,6 +1114,7 @@ function acceptBuffer(buffer, name) {
     setStatus(`Файл слишком длинный для прототипа (${Math.round(buffer.duration)} сек > ${MAX_SECONDS}). Возьмите фрагмент покороче.`, true);
     return;
   }
+  teardownPlayer();
   const left = new Float32Array(buffer.getChannelData(0));
   const right = buffer.numberOfChannels > 1 ? new Float32Array(buffer.getChannelData(1)) : new Float32Array(left);
   audioData = { left, right, sampleRate: 44100, name };
@@ -1120,11 +1155,218 @@ function finishRun(message, isError) {
   if (message) setStatus(message, isError);
 }
 
+
+let playerCtx = null;
+let playerStems = [];
+let playerPlaying = false;
+let playerStartOffset = 0;
+let playerStartedAt = 0;
+let playerDuration = 0;
+let playerRaf = 0;
+let playerSeeking = false;
+
+function fmtTime(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return m + ':' + String(s).padStart(2, '0');
+}
+function ensurePlayerCtx() {
+  if (!playerCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    playerCtx = new AC({ sampleRate: 44100 });
+  }
+  if (playerCtx.state === 'suspended') playerCtx.resume();
+  return playerCtx;
+}
+function stemEffectiveGain(stem) {
+  if (stem.muted) return 0;
+  const anySolo = playerStems.some((s) => s.solo);
+  if (anySolo && !stem.solo) return 0;
+  return stem.volume;
+}
+function applyStemGain(stem) {
+  if (!stem.gain || !playerCtx) return;
+  const target = stemEffectiveGain(stem);
+  stem.gain.gain.setTargetAtTime(target, playerCtx.currentTime, 0.015);
+  if (stem.rowEl) stem.rowEl.classList.toggle('is-dim', target === 0);
+}
+function applyAllStemGains() {
+  for (const stem of playerStems) applyStemGain(stem);
+}
+function playerPosition() {
+  if (!playerDuration) return 0;
+  if (!playerPlaying || !playerCtx) return playerStartOffset;
+  let pos = playerStartOffset + (playerCtx.currentTime - playerStartedAt);
+  if (loopCheck.checked) pos = playerDuration ? pos % playerDuration : 0;
+  return Math.max(0, Math.min(pos, playerDuration));
+}
+function updatePlayerUi() {
+  const pos = playerPosition();
+  playBtn.textContent = playerPlaying ? '❚❚ Пауза' : '▶ Играть';
+  timeLabel.textContent = fmtTime(pos) + ' / ' + fmtTime(playerDuration);
+  if (!playerSeeking) seekRange.value = String(pos);
+}
+function playerTick() {
+  if (!playerPlaying) return;
+  if (!loopCheck.checked && playerDuration && playerPosition() >= playerDuration) {
+    stopPlayer();
+    return;
+  }
+  updatePlayerUi();
+  playerRaf = requestAnimationFrame(playerTick);
+}
+function stopPlayerSources() {
+  for (const stem of playerStems) {
+    if (stem.source) {
+      const src = stem.source;
+      stem.source = null;
+      src.onended = null;
+      try { src.stop(); } catch (_) {}
+      try { src.disconnect(); } catch (_) {}
+    }
+  }
+}
+function startPlayer(offset) {
+  if (!playerStems.length || !playerDuration) return;
+  const ctx = ensurePlayerCtx();
+  stopPlayerSources();
+  cancelAnimationFrame(playerRaf);
+  const off = Math.max(0, Math.min(offset || 0, Math.max(0, playerDuration - 0.05)));
+  playerStartOffset = off;
+  playerStartedAt = ctx.currentTime;
+  playerPlaying = true;
+  for (const stem of playerStems) {
+    const src = ctx.createBufferSource();
+    src.buffer = stem.buffer;
+    src.loop = loopCheck.checked;
+    src.connect(stem.gain);
+    src.onended = () => {
+      if (stem.source === src && playerPlaying && !loopCheck.checked) stopPlayer();
+    };
+    stem.source = src;
+    src.start(0, off);
+  }
+  updatePlayerUi();
+  playerRaf = requestAnimationFrame(playerTick);
+}
+function pausePlayer() {
+  playerStartOffset = playerPosition();
+  playerPlaying = false;
+  stopPlayerSources();
+  cancelAnimationFrame(playerRaf);
+  updatePlayerUi();
+}
+function stopPlayer() {
+  playerPlaying = false;
+  playerStartOffset = 0;
+  stopPlayerSources();
+  cancelAnimationFrame(playerRaf);
+  updatePlayerUi();
+}
+function teardownPlayer() {
+  playerPlaying = false;
+  playerStartOffset = 0;
+  stopPlayerSources();
+  cancelAnimationFrame(playerRaf);
+  for (const stem of playerStems) {
+    if (stem.gain) { try { stem.gain.disconnect(); } catch (_) {} }
+  }
+  playerStems = [];
+  playerDuration = 0;
+  mixerRows.innerHTML = '';
+  seekRange.max = '0';
+  seekRange.value = '0';
+  playBtn.textContent = '▶ Играть';
+  timeLabel.textContent = '0:00 / 0:00';
+}
+function buildPlayer(tracks, stems) {
+  teardownPlayer();
+  const ctx = ensurePlayerCtx();
+  for (const name of tracks) {
+    const st = stems[name];
+    if (!st) continue;
+    const len = Math.min(st.left.length, st.right.length);
+    const buffer = ctx.createBuffer(2, len, 44100);
+    buffer.copyToChannel(st.left, 0);
+    buffer.copyToChannel(st.right, 1);
+    const gain = ctx.createGain();
+    gain.gain.value = 1;
+    gain.connect(ctx.destination);
+    const stem = {
+      name, label: TRACK_LABELS[name] || name, buffer, gain,
+      source: null, volume: 1, muted: false, solo: false, rowEl: null,
+    };
+    const row = document.createElement('div');
+    row.className = 'mixer-row';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'stem-name';
+    nameEl.textContent = stem.label;
+    const range = document.createElement('input');
+    range.type = 'range'; range.min = '0'; range.max = '1.5'; range.step = '0.01'; range.value = '1';
+    range.setAttribute('aria-label', 'Громкость: ' + stem.label);
+    const val = document.createElement('span');
+    val.className = 'vol-val'; val.textContent = '100%';
+    const muteBtn = document.createElement('button');
+    muteBtn.type = 'button'; muteBtn.className = 'ms-btn mute'; muteBtn.textContent = 'M';
+    muteBtn.title = 'Выключить дорожку'; muteBtn.setAttribute('aria-label', 'Mute ' + stem.label);
+    const soloBtn = document.createElement('button');
+    soloBtn.type = 'button'; soloBtn.className = 'ms-btn solo'; soloBtn.textContent = 'S';
+    soloBtn.title = 'Слушать только эту дорожку'; soloBtn.setAttribute('aria-label', 'Solo ' + stem.label);
+    range.addEventListener('input', () => {
+      stem.volume = parseFloat(range.value) || 0;
+      val.textContent = Math.round(stem.volume * 100) + '%';
+      applyStemGain(stem);
+    });
+    muteBtn.addEventListener('click', () => {
+      stem.muted = !stem.muted;
+      muteBtn.classList.toggle('is-on', stem.muted);
+      applyAllStemGains();
+    });
+    soloBtn.addEventListener('click', () => {
+      stem.solo = !stem.solo;
+      soloBtn.classList.toggle('is-on', stem.solo);
+      applyAllStemGains();
+    });
+    row.append(nameEl, range, val, muteBtn, soloBtn);
+    mixerRows.appendChild(row);
+    stem.rowEl = row;
+    playerStems.push(stem);
+    if (!playerDuration && len) playerDuration = len / 44100;
+  }
+  seekRange.max = String(playerDuration || 0);
+  seekRange.value = '0';
+  applyAllStemGains();
+  updatePlayerUi();
+}
+
+playBtn.addEventListener('click', () => {
+  if (playerPlaying) pausePlayer();
+  else {
+    if (playerDuration && playerStartOffset >= playerDuration - 0.05) playerStartOffset = 0;
+    startPlayer(playerStartOffset);
+  }
+});
+stopBtn.addEventListener('click', stopPlayer);
+loopCheck.addEventListener('change', () => {
+  if (playerPlaying) startPlayer(playerPosition());
+});
+seekRange.addEventListener('pointerdown', () => { playerSeeking = true; });
+window.addEventListener('pointerup', () => {
+  if (playerSeeking) { playerSeeking = false; updatePlayerUi(); }
+});
+seekRange.addEventListener('input', () => {
+  const t = parseFloat(seekRange.value) || 0;
+  if (playerPlaying) startPlayer(t);
+  else { playerStartOffset = t; updatePlayerUi(); }
+});
+
 runBtn.addEventListener('click', async () => {
   if (!audioData || running) return;
   const model = document.querySelector('input[name="stemModel"]:checked').value;
   results.style.display = 'none';
   stemGrid.innerHTML = '';
+  teardownPlayer();
   logEl.textContent = '';
   running = true;
   cancelRequested = false;
@@ -1178,14 +1420,14 @@ function showResults(msg) {
     card.className = 'stem-card';
     const h = document.createElement('h3');
     h.textContent = TRACK_LABELS[name] || name;
-    const audio = document.createElement('audio');
-    audio.controls = true;
-    audio.src = url;
     const dl = document.createElement('a');
     dl.href = url;
     dl.download = name + '.wav';
     dl.textContent = 'Скачать WAV';
-    card.append(h, audio, dl);
+    const hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = 'Слушать — в плеере выше (громкость, M и S у каждой дорожки).';
+    card.append(h, dl, hint);
     stemGrid.appendChild(card);
     if (!sumL) { sumL = new Float32Array(st.left); sumR = new Float32Array(st.right); }
     else { for (let i = 0; i < sumL.length; i++) { sumL[i] += st.left[i]; sumR[i] += st.right[i]; } }
@@ -1202,8 +1444,9 @@ function showResults(msg) {
     const pct = ref > 0 ? (100 * Math.sqrt(err / ref)).toFixed(1) : '?';
     sumCheck.textContent = `Контроль суммы: сумма всех стемов против оригинала — расхождение ${pct}% (меньше — плотнее; у хороших моделей единицы процентов).`;
   }
+  buildPlayer(tracks, stems);
   results.style.display = 'block';
-  setStatus('Готово — слушайте стемы выше.');
+  setStatus('Готово — слушайте в плеере выше: все стемы вместе, громкость и M/S у каждой дорожки.');
   log(`Готово за ${meta.seconds.toFixed(1)} сек (${meta.variantLabel}, ${meta.providerLabel}).`);
 }
 </script>
