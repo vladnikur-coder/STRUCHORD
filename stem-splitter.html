@@ -70,7 +70,7 @@
       <input type="radio" name="stemModel" value="bsr6" checked />
       BS-RoFormer-SW — барабаны, бас, остальное, вокал, гитара, пианино; fp16 · 336 МБ
       <small>Качество выше. Скачивается один раз и кэшируется в браузере. Где есть WebGPU — быстрый GPU-путь
-      (при достаточной памяти устройства — две параллельные сессии), иначе попытка на CPU.
+      , иначе попытка на CPU.
       Веса без ясной лицензии — только для прослушивания.</small>
     </label>
     <label class="model-card">
@@ -497,12 +497,6 @@ function errText(e) { return e && e.message ? e.message : String(e); }
 function workerCountByCores() {
   return Math.min(4, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
 }
-function canParallelSession() {
-  // A second session is a second copy of the weights in memory; enable
-  // it only when the browser honestly reports headroom.
-  try { return typeof navigator.deviceMemory === 'number' && navigator.deviceMemory >= 4; }
-  catch (_) { return false; }
-}
 
 async function fetchModelBytesCached(url, label, cacheName, expectedBytes, minSanity, cb) {
   if (cb.onPhase) cb.onPhase('download');
@@ -601,9 +595,9 @@ function loadBsrOrt() {
 function getStftWorkerUrl() {
   return URL.createObjectURL(new Blob([STFT_WORKER_CODE], { type: 'text/javascript' }));
 }
-async function probeBsrWarmup(ort, bytes, opt) {
+async function probeBsrWarmup(ort, bytes, eps, opt) {
   const session = await ort.InferenceSession.create(new Uint8Array(bytes), {
-    executionProviders: ['webgpu', 'wasm'], graphOptimizationLevel: opt,
+    executionProviders: eps, graphOptimizationLevel: opt,
   });
   try {
     const size = 2 * 1025 * 345;
@@ -631,25 +625,34 @@ async function runBsr(left, right, cb) {
   const ort = await loadBsrOrt();
   const gpuApi = typeof navigator !== 'undefined' && !!navigator.gpu;
   cb.onStatus(`Диагностика: WebGPU API ${gpuApi ? 'есть' : 'нет'}, SharedArrayBuffer ${window.crossOriginIsolated ? 'есть' : 'нет'}, deviceMemory: ${navigator.deviceMemory || '?'}, ядер: ${navigator.hardwareConcurrency || '?'}.`);
-  let providerLabel = '', chosenOpt = null, useGpu = false;
+  let providerLabel = '', chosenOpt = null, useGpu = false, chosenEps = null;
   if (gpuApi) {
+    // Probe order matters: a pure-WebGPU run avoids CPU<->GPU transfers
+    // when the graph partitions; fall back to mixed providers, then opt.
     const probes = [];
-    for (const opt of ['basic', 'disabled']) {
+    const tryProbe = async (label, eps, opt) => {
       if (cb.isCancelled()) throw new Error('cancelled');
       try {
-        cb.onStatus(`Пробую граф WebGPU (${opt}): прогрев сегмента…`);
-        const ms = await probeBsrWarmup(ort, bytes, opt);
-        if (ms != null) probes.push({ opt, ms });
-        cb.onStatus(`Проба WebGPU (${opt}): сегмент ${ms != null ? (ms / 1000).toFixed(2) + ' сек' : '—'}`);
+        cb.onStatus(`Проба ${label} (граф ${opt}): прогрев сегмента…`);
+        const ms = await probeBsrWarmup(ort, bytes, eps, opt);
+        if (ms != null) {
+          probes.push({ label, eps, opt, ms });
+          cb.onStatus(`Проба ${label} (граф ${opt}): сегмент ${(ms / 1000).toFixed(2)} сек`);
+        }
       } catch (e) {
-        cb.onStatus(`Проба WebGPU (${opt}) не прошла: ${errText(e)}`);
+        cb.onStatus(`Проба ${label} (граф ${opt}) не прошла: ${errText(e)}`);
       }
-    }
+    };
+    await tryProbe('webgpu-only', ['webgpu'], 'disabled');
+    const gpuOnlyOk = probes.length > 0;
+    await tryProbe('webgpu+wasm', ['webgpu', 'wasm'], 'disabled');
+    if (!gpuOnlyOk) await tryProbe('webgpu+wasm basic', ['webgpu', 'wasm'], 'basic');
     probes.sort((a, b) => a.ms - b.ms);
     if (probes.length) {
       chosenOpt = probes[0].opt;
+      chosenEps = probes[0].eps;
       useGpu = true;
-      providerLabel = `GPU (WebGPU, граф ${chosenOpt})`;
+      providerLabel = `GPU (${probes[0].label}, граф ${chosenOpt})`;
     }
   }
   if (!chosenOpt) {
@@ -661,7 +664,7 @@ async function runBsr(left, right, cb) {
   }
   if (cb.isCancelled()) throw new Error('cancelled');
   const finalOpts = { graphOptimizationLevel: chosenOpt };
-  if (useGpu) finalOpts.executionProviders = ['webgpu', 'wasm'];
+  if (useGpu) finalOpts.executionProviders = chosenEps || ['webgpu', 'wasm'];
   else { finalOpts.executionProviders = ['wasm']; finalOpts.enableCpuMemArena = false; finalOpts.enableMemPattern = false; }
   cb.onStatus(`Создаю сессию (${BSR_MODEL_LABEL}), движок: ${providerLabel}…`);
   const tCreate0 = performance.now();
@@ -681,11 +684,7 @@ async function runBsr(left, right, cb) {
     useGpu = false;
     providerLabel += ' → CPU (WASM)';
   }
-  if (useGpu && canParallelSession()) {
-    try { sessions.push(await ort.InferenceSession.create(new Uint8Array(bytes), finalOpts)); } catch (_) {}
-  }
   const sessionMs = performance.now() - tCreate0;
-  if (sessions.length > 1) providerLabel += ` · ${sessions.length} сессии параллельно`;
   bytes = null; // JS-копия модели больше не нужна: ORT держит свою
   cb.onStatus(`Модель загружена (${BSR_MODEL_LABEL}), движок: ${providerLabel}. Разделяю…`);
   try {
