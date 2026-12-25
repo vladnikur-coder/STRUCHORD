@@ -151,6 +151,10 @@ function extractFn(name) {
     assert(!thumbRegion.includes('font-size') && !thumbRegion.includes('fontSize'),
       'конвейер миниатюры не меняет кегль глифов (только сдвиг)');
   }
+  assert(
+    HTML.includes('tabThumbApi.settings.display.scale = 1.26;'),
+    'миниатюры печатаются масштабом нотации 1.26 — цифры не меньше 12 px (0.943)',
+  );
 
   assert(
     HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap)"),
