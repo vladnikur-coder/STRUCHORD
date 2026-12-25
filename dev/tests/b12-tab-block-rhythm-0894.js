@@ -472,7 +472,9 @@ async function runLive() {
   const spec = JSON.parse(decodeURIComponent(body.dataset.tabThumb));
   assert.strictEqual(spec.n.length, 11, 'в спецификации блока все 11 нот');
   assert(!blockCard.querySelector('svg.tab-digits-svg'), 'цифрового стана в карточке нет (0.934)');
-  assert(blockCard.querySelector('[data-tab-counts]'), 'у блока сетки есть мини-линейка alphaTab');
+  assert.strictEqual(spec.dur, 1, '0.949: спецификация блока сетки — с длительностями alphaTab');
+  assert(!blockCard.querySelector('[data-tab-counts]') && !blockCard.querySelector('[data-tab-ticks]'),
+    '0.949: у блока сетки своей линейки нет — ритм у нот');
   assert.strictEqual(doc.querySelectorAll('#sectionsContainer svg.tab-digits-svg').length, 0,
     'в сетке цифрового стана нет (0.934)');
   w.eval('toggleTimelineMode();');

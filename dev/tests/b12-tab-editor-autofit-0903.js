@@ -419,7 +419,9 @@ async function main() {
       const spec = JSON.parse(decodeURIComponent(body.dataset.tabThumb));
       assert.strictEqual(spec.n.length, 31, 'в спецификации блока все 31 нота');
       assert(!card.querySelector('svg.tab-digits-svg'), 'цифрового стана в карточке нет (0.934)');
-      assert(card.querySelector('[data-tab-counts]'), 'у блока сетки мини-линейка alphaTab есть');
+      assert.strictEqual(spec.dur, 1, '0.949: спецификация блока сетки несёт dur');
+      assert(!card.querySelector('[data-tab-counts]') && !card.querySelector('[data-tab-ticks]'),
+        '0.949: у блока сетки мини-линейки нет — длительности alphaTab');
       // Ячейка ряда с табом.
       const cell = doc.querySelector('.chord-wrapper--tab .tab-insert--cell');
       assert(cell, 'ячейка ряда с табом построена');
@@ -427,6 +429,7 @@ async function main() {
       assert(cellBody && cellBody.hasAttribute('data-tab-thumb'), 'тело ячейки несёт спецификацию alphaTab');
       const cellSpec = JSON.parse(decodeURIComponent(cellBody.dataset.tabThumb));
       assert.strictEqual(cellSpec.n.length, 8, 'в ячейке 8 нот');
+      assert.strictEqual(cellSpec.dur, 1, '0.949: спецификация ячейки сетки несёт dur');
       assert(!cell.querySelector('svg.tab-digits-svg'), 'цифрового стана в ячейке нет (0.934)');
       assert(!ctx.errors.length, 'за стенд ошибок нет: ' + ctx.errors.slice(0, 2).join(' | '));
       ok('Живой DOM (0.934): блок и ячейка ряда — alphaTab-карточки, спецификации полны');

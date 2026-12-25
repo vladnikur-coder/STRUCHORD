@@ -116,11 +116,16 @@ function extractFn(name) {
     HTML.includes('x < serviceRight - 6'),
     'тексты служебной зоны срезаются из SVG левее первой доли (0.936)',
   );
-  // 0.937: длительности в миниатюрах не рисуются (ритм читают по цифрам и счёту).
+  // 0.937/0.949: ритм миниатюр — по spec.dur: сетка с длительностями
+  // alphaTab (ShowWithBeams) и без своей линейки; Лента и превью
+  // редактора прежним путём (Hidden + линейка).
   assert(
-    HTML.includes('tabThumbApi.settings.notation.rhythmMode = alphaTab.TabRhythmMode.Hidden;'),
-    'миниатюры без штилей/лучей/флажков — rhythmMode Hidden (0.937)',
+    HTML.includes('? alphaTab.TabRhythmMode.ShowWithBeams') && HTML.includes(': alphaTab.TabRhythmMode.Hidden;'),
+    'ритм миниатюр гейтится spec.dur: сетка — ShowWithBeams, прочие — Hidden (0.949)',
   );
+  assert(HTML.includes('thumbSpecObj.dur = 1'), 'сетка ставит spec.dur рядом с nat (0.949)');
+  assert(HTML.includes('!thumbSpecObj.dur'), 'в сетке разметки линейки счёта нет (0.949)');
+  assert(HTML.includes('spec.dur ? 1 : 0'), 'nat/dur в ключе кэша миниатюр (0.949)');
 
   // 0.938: тактовые черты — ровно на «1»: якоря несут barX, счёт кусочно-линеен
   // между чертами, Лента получает позиции черт в пейлоаде.

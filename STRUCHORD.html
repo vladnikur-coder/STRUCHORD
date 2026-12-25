@@ -5306,6 +5306,12 @@ body.is-resizing .tab-insert > .chord-ticks-step {
 .chord-wrapper--tab:hover .tab-insert--cell {
   background: color-mix(in srgb, var(--color-accent) 8%, var(--color-background-secondary));
 }
+/* 0.949: сетка без своей линейки счёта — нижний паддинг под неё не нужен;
+   у блоков картинка с длительностями выше стана, тело растёт за ней
+   (до загрузки картинки высота прежняя — заглушка на месте). */
+.tab-insert--noruler { padding-bottom: 0.4375rem; }
+.tab-insert--noruler:not(.tab-insert--cell) .tab-insert-body:has(.tab-thumb) { height: auto; min-height: 0; }
+.tab-insert--noruler:not(.tab-insert--cell) .tab-thumb { position: relative; inset: auto; }
 .tab-insert-heading { display: flex; justify-content: space-between; gap: 0.375rem; align-items: center; pointer-events: none; }
 .tab-insert-count, .tab-insert-empty { font-size: 0.6875rem; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab-insert-body { position: relative; height: 5.5rem; flex: 1 1 auto; min-height: 4.75rem; }
@@ -17120,7 +17126,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.948</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.949</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27398,13 +27404,15 @@ async function tabThumbRenderPayload(spec, width) {
     tabThumbApi.settings.display.systemPaddingTop = 0;
     tabThumbApi.settings.display.systemPaddingBottom = 0;
     tabThumbApi.settings.display.lastSystemPaddingBottom = 0;
-    // 0.937: обозначения длительностей в миниатюрах не рисуем — без
-    // штилей, лучей, флажков, точек и триольных цифр. Ритм читается
-    // расположением цифр по своим моментам и счётом «та и та» под
-    // вставкой (в сетке — мини-линейка, в Ленте — общая). Ставим явно:
-    // «мастерская» alphaTab одна на всех, а окно редактора вставки идёт
-    // отдельным путём (tabAt*) — там ритм остаётся как был.
-    tabThumbApi.settings.notation.rhythmMode = alphaTab.TabRhythmMode.Hidden;
+    // 0.937/0.949: длительности в миниатюрах. Сетке (spec.dur, решение
+    // владельца) ритм рисует сам alphaTab — штили, балки и флажки, как
+    // в окне редактора; Лента и превью редактора пока без ритма, их
+    // счёт читается линейкой. Ставим явно в обе стороны: «мастерская»
+    // одна на всех, а окно редактора вставки идёт отдельным путём
+    // (tabAt*) — там ритм остаётся как был и здесь не тронут.
+    tabThumbApi.settings.notation.rhythmMode = spec && spec.dur
+      ? alphaTab.TabRhythmMode.ShowWithBeams
+      : alphaTab.TabRhythmMode.Hidden;
     // Цвета берём из текущей темы: при её смене картинка перерисовывается.
     try { tabGpTheme(alphaTab, tabThumbApi.settings); } catch (_) {}
     try { tabThumbApi.updateSettings(); } catch (_) {}
@@ -27451,7 +27459,12 @@ async function tabThumbRenderPayload(spec, width) {
   const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
   const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap);
   if (!svg) return null;
-  const ruler = tabThumbRulerHtml(built, spec, svgWidth, offsetLeft);
+  // 0.949: сетке (spec.dur) своя линейка не нужна — ритм читается по
+  // нотам; счёт и засечки остаются превью редактора (Ленте их рисует
+  // общая линейка по точкам bars).
+  const ruler = spec && spec.dur
+    ? { ticks: '', subticks: '', counts: '' }
+    : tabThumbRulerHtml(built, spec, svgWidth, offsetLeft);
   // 0.938/0.945: точки линейки Ленты — «1» и конец каждого такта по общей
   // функции времени (tabThumbBarPoints); без конечной точки счёт Ленты
   // расходился с цифрами внутри такта.
@@ -27796,7 +27809,9 @@ function tabThumbScan(root) {
     delete el.dataset.thumbWait;
     const measured = measuredRaw;
     const width = Math.max(120, Math.round(measured / 8) * 8);
-    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, JSON.stringify(spec.n)].join('|');
+    // 0.949: nat/dur в ключе — сетка и Лента с одними нотами печатаются
+    // по-разному (естественная раскладка, ритм) и не делят запись кэша.
+    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, JSON.stringify(spec.n)].join('|');
     const cached = TAB_THUMB_CACHE.get(key);
     if (cached) {
       tabThumbApply(el, cached);
@@ -29297,7 +29312,7 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // alphaTab без перераспределения (spec.nat); Лента и окно редактора
   // пока идут прежними путями (полоса Ленты — следующий шаг).
   const thumbSpecObj = tabThumbSpecFrom(notes, beats, effTs, domain);
-  if (!inTimeline && !editorEngine) thumbSpecObj.nat = 1;
+  if (!inTimeline && !editorEngine) { thumbSpecObj.nat = 1; thumbSpecObj.dur = 1; }
   const thumbSpec = notes.length ? encodeURIComponent(JSON.stringify(thumbSpecObj)) : '';
   // 0.869: своя линейка счёта — в строке редактора, в ячейке между аккордами
   // и в Ленте. Разметку строим заранее, а координаты чисел приходят вместе с
@@ -29305,9 +29320,10 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // нотами, потому что ключ TAB и размер слева сдвигают стан на 60–70 px,
   // а такты alphaTab растягивает неравномерно.
   // 0.934: в Ленте мини-линейки нет — счёт под вставкой рисует общая
-  // линейка Ленты (renderRhythmTrack). В сетке и в окне редактора линейка
-  // идёт вместе с alphaTab-картинкой по якорям нот (tabThumbRulerHtml).
-  const tabRuler = !inTimeline && thumbSpec
+  // линейка Ленты (renderRhythmTrack). В окне редактора линейка идёт
+  // вместе с alphaTab-картинкой по якорям нот (tabThumbRulerHtml);
+  // в сетке (spec.dur, 0.949) своей линейки нет — ритм у самих нот.
+  const tabRuler = !inTimeline && thumbSpec && !thumbSpecObj.dur
     ? '<div class="chord-ticks" aria-hidden="true" data-tab-ticks></div>' +
       '<div class="chord-ticks-step" aria-hidden="true" data-tab-subticks></div>' +
       '<div class="chord-counts" aria-hidden="true" data-tab-counts></div>'
@@ -29333,6 +29349,7 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // 0.934: класс Ленты сохранён — на нём висят размер и overflow карточки
   // в таймлайне; сеточные карточки — базовые (с паддингом под линейку).
   const cardClass = 'tab-insert' + (isCell ? ' tab-insert--cell' : '') +
+    (thumbSpecObj.dur ? ' tab-insert--noruler' : '') +
     (domain.instrument === 'ukulele' ? ' tab-insert--uke' : '') +
     (foreignInsert ? ' is-foreign' : '') +
     (inTimeline ? ' tab-insert--lenta' : '');

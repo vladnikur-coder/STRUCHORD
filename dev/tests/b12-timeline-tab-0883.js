@@ -590,7 +590,8 @@ async function runLive() {
   assert(!/tab-insert--digits/.test(gridHtml), '0.934: в редакторе карточка — alphaTab, не «только цифры»');
   assert(/tab-insert--lenta/.test(gridHtml) === false, 'класс Ленты в сетку не протекает');
   assert(/data-tab-thumb=/.test(gridHtml), 'карточка сетки несёт спецификацию alphaTab');
-  assert(/data-tab-counts/.test(gridHtml), 'у сеточной карточки мини-линейка alphaTab есть');
+  assert(!/data-tab-counts/.test(gridHtml) && !/data-tab-ticks/.test(gridHtml),
+    '0.949: у сеточной карточки своей линейки нет — длительности alphaTab');
 
   // Окно редактора вставки по-прежнему просит alphaTab (engine).
   const atHtml = w.eval(`
