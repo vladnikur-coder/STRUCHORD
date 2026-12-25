@@ -171,8 +171,21 @@ setTimeout(async () => {
       assert(sw.includes("Cross-Origin-Embedder-Policy', 'credentialless'"), 'COEP credentialless');
       assert(sw.includes("Cross-Origin-Opener-Policy', 'same-origin'"), 'COOP same-origin');
       assert(sw.includes("event.request.mode === 'navigate'"), 'только документы, не все запросы');
-      assert(sw.includes("const CACHE_NAME = 'struchord-v928'"), 'кэш v928 парой с HTML');
+      assert(sw.includes("const CACHE_NAME = 'struchord-v929'"), 'кэш v929 парой с HTML');
       assert.strictEqual((sw.match(/withIsolationHeaders/g) || []).length >= 2, true, 'хелпер определён и вызван');
+    });
+
+    check('0.929: Safari-профиль — одна сессия BSR, потоки WASM=1, ORT-скрипт с crossorigin', () => {
+      assert(html.includes('btStemsIsSafari'), 'детектор Safari есть');
+      assert(html.includes("s.crossOrigin = 'anonymous'"), 'скрипт ORT грузится в CORS-режиме (COEP)');
+      assert(html.includes('if (gpuApi && !isSafari)'), 'пробы графа пропущены в Safari');
+      assert(html.includes("providerLabel = 'GPU (WebGPU, Safari · одна сессия)'"), 'Safari: одна сессия disabled');
+      assert(html.includes('if (useGpu && !isSafari)'), 'второй параллельной сессии в Safari нет');
+      assert(html.includes('numWorkers: isSafari ? 1 : btStemsWorkerCount()'), 'STFT-воркер в Safari один');
+      assert(html.includes('(window.crossOriginIsolated && !btStemsIsSafari())'), 'потоки WASM в Safari принудительно 1');
+      assert(html.includes('WebGPU-сессия не создалась'), 'запасной WASM при падении WebGPU-создания');
+      const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+      assert(sw.includes("const CACHE_NAME = 'struchord-v929'"), 'кэш v929 парой с HTML');
     });
 
     await sleep(50);

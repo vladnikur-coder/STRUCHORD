@@ -17132,7 +17132,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.928</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.929</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -99354,8 +99354,14 @@ function gpExportModal(title, bodyHtml, label) {
   const BT_BSR_URL = 'https://huggingface.co/elicwhite/bs-roformer-sw-6stem-onnx/resolve/main/bs_roformer_sw_6stem_fp16.onnx';
   const BT_ORT_121 = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
   const BT_ORT_BSR = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.0-dev.20251116-b39e144322/dist/';
+  function btStemsIsSafari() {
+    try {
+      const ua = navigator.userAgent || '';
+      return /Safari/.test(ua) && !/Chrome|Chromium|Edg|OPR|CriOS|FxiOS|Android/.test(ua);
+    } catch (_) { return false; }
+  }
   const btStemsState = {
-    model: (typeof navigator !== 'undefined' && navigator.gpu) ? 'bsr' : 'ht6',
+    model: (typeof navigator !== 'undefined' && navigator.gpu && !btStemsIsSafari()) ? 'bsr' : 'ht6', // Safari: по умолчанию лёгкая HTDemucs
     running: false, cancel: false, status: '', phase: '', progress: -1,
     infer: null, timer: 0, startedAt: 0,
   };
@@ -99974,7 +99980,8 @@ async function separateStems({ audio, session, sessions, onProgress, overlapFrac
     const m = await import(url);
     m.env.wasm.wasmPaths = BT_ORT_121;
     try {
-      m.env.wasm.numThreads = window.crossOriginIsolated
+      // Safari: многопоточный WASM в ORT ненадёжен — один поток всегда.
+      m.env.wasm.numThreads = (window.crossOriginIsolated && !btStemsIsSafari())
         ? Math.max(1, Math.min(6, navigator.hardwareConcurrency || 1)) : 1;
     } catch (_) {}
     return m;
@@ -99998,6 +100005,7 @@ async function separateStems({ audio, session, sessions, onProgress, overlapFrac
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = src;
+      s.crossOrigin = 'anonymous'; // CORS-режим: проходит под COEP (credentialless и require-corp)
       s.onload = () => resolve();
       s.onerror = () => reject(new Error('Не удалось загрузить ONNX Runtime: ' + src));
       document.head.appendChild(s);
@@ -100014,7 +100022,7 @@ async function separateStems({ audio, session, sessions, onProgress, overlapFrac
         if (!ort || !ort.InferenceSession) throw new Error('ONNX Runtime не инициализировался');
         ort.env.wasm.wasmPaths = BT_ORT_BSR;
         try {
-          ort.env.wasm.numThreads = window.crossOriginIsolated
+          ort.env.wasm.numThreads = (window.crossOriginIsolated && !btStemsIsSafari())
             ? Math.max(1, Math.min(6, navigator.hardwareConcurrency || 1)) : 1;
         } catch (_) {}
         try { ort.env.logLevel = 'warning'; } catch (_) {}
@@ -100144,7 +100152,8 @@ async function separateStems({ audio, session, sessions, onProgress, overlapFrac
     const gpuApi = typeof navigator !== 'undefined' && !!navigator.gpu;
     btStemsStatus('Диагностика: ' + btStemsDiagnostics());
     let providerLabel = '', chosenOpt = null, useGpu = false;
-    if (gpuApi) {
+    const isSafari = btStemsIsSafari();
+    if (gpuApi && !isSafari) {
       const probes = [];
       for (const opt of ['basic', 'disabled']) {
         if (btStemsState.cancel) throw new Error('cancelled');
@@ -100165,6 +100174,13 @@ async function separateStems({ audio, session, sessions, onProgress, overlapFrac
         providerLabel = 'GPU (WebGPU, граф ' + chosenOpt + ')';
       }
     }
+    if (!chosenOpt && isSafari && gpuApi) {
+      // Safari: проверенный граф 'disabled', одна сессия, без проб —
+      // лишние сессии по 336 МБ в Safari обычно заканчиваются abort по памяти.
+      chosenOpt = 'disabled';
+      useGpu = true;
+      providerLabel = 'GPU (WebGPU, Safari · одна сессия)';
+    }
     if (!chosenOpt) {
       chosenOpt = 'disabled';
       providerLabel = gpuApi
@@ -100178,8 +100194,18 @@ async function separateStems({ audio, session, sessions, onProgress, overlapFrac
     else { finalOpts.executionProviders = ['wasm']; finalOpts.enableCpuMemArena = false; finalOpts.enableMemPattern = false; }
     btStemsStatus('Создаю сессию (' + label + '), движок: ' + providerLabel + '…');
     const tCreate0 = performance.now();
-    const sessions = [await ort.InferenceSession.create(new Uint8Array(bytes), finalOpts)];
-    if (useGpu) {
+    let sessions;
+    try {
+      sessions = [await ort.InferenceSession.create(new Uint8Array(bytes), finalOpts)];
+    } catch (e0) {
+      if (!useGpu) throw e0;
+      btStemsStatus('WebGPU-сессия не создалась (' + btStemsErr(e0) + ') — пробую CPU (WASM, экономно)…');
+      const wasmOpts = { graphOptimizationLevel: 'disabled', executionProviders: ['wasm'], enableCpuMemArena: false, enableMemPattern: false };
+      sessions = [await ort.InferenceSession.create(new Uint8Array(bytes), wasmOpts)];
+      useGpu = false;
+      providerLabel += ' → CPU (WASM)';
+    }
+    if (useGpu && !isSafari) {
       try { sessions.push(await ort.InferenceSession.create(new Uint8Array(bytes), finalOpts)); } catch (_) {}
     }
     btStemsTimings.sessionMs = performance.now() - tCreate0;
@@ -100194,7 +100220,7 @@ async function separateStems({ audio, session, sessions, onProgress, overlapFrac
       const planar = await btBsr.separateStems({
         audio: { left, right },
         sessions,
-        numWorkers: btStemsWorkerCount(),
+        numWorkers: isSafari ? 1 : btStemsWorkerCount(),
         stftWorkerUrl: btStemsGetWorkerUrl(),
         isCancelled: () => btStemsState.cancel,
         onProgress: (p) => { totalSeg = p.totalSegments; btStemsSetInfer(p.segment / p.totalSegments, p.segment, p.totalSegments, p.etaSec); },
