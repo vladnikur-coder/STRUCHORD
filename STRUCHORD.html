@@ -17110,7 +17110,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.935</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.936</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -26957,9 +26957,20 @@ function tabThumbDecorate(clone, outFretList = '') {
   return clone;
 }
 
-function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0) {
+function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0) {
   if (!svgEl) return '';
   const clone = svgEl.cloneNode(true);
+  // 0.936: глифы служебной зоны (ключ TAB и размер) убираем из картинки по
+  // факту, а не только кадрированием: в Ленте владелец видел размер на
+  // стане. Режем тексты левее первой доли (serviceRight = её onNotesX,
+  // минус запас на полуширину цифры): цифры ладов alphaTab центрирует на
+  // своих долях и они правее границы.
+  if (Number.isFinite(serviceRight) && serviceRight > 0) {
+    clone.querySelectorAll('text').forEach((tel) => {
+      const x = parseFloat(tel.getAttribute('x'));
+      if (Number.isFinite(x) && x < serviceRight - 6) tel.remove();
+    });
+  }
   // Служебную подпись alphaTab в клетке не показываем.
   const w = parseFloat(svgEl.getAttribute('width')) || svgEl.getBoundingClientRect().width || 320;
   const h = parseFloat(svgEl.getAttribute('height')) || svgEl.getBoundingClientRect().height || 100;
@@ -27042,7 +27053,13 @@ async function tabThumbRenderPayload(spec, width) {
     if (Number.isFinite(first) && first > 8) offsetLeft = first - 6;
   }
   const svgWidth = parseFloat(svgEl.getAttribute('width')) || width;
-  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft);
+  let serviceRight = Infinity;
+  for (const a of anchors) {
+    const onX = Number.isFinite(a.onX) ? a.onX : a.x0;
+    if (Number.isFinite(onX) && onX < serviceRight) serviceRight = onX;
+  }
+  if (!Number.isFinite(serviceRight)) serviceRight = 0;
+  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight);
   if (!svg) return null;
   const ruler = tabThumbRulerHtml(built, spec, svgWidth, offsetLeft);
   return { svg, ticks: ruler.ticks, subticks: ruler.subticks, counts: ruler.counts };
@@ -27075,6 +27092,9 @@ function tabThumbBeatAnchors(built) {
             dur,
             x0: vb.x,
             x1: vb.x + vb.w,
+            // 0.936: onNotesX — где стоят ноты доли (правее глифов ключа и
+            // размера); по нему режем служебную зону из картинки.
+            onX: Number.isFinite(bb.onNotesX) ? bb.onNotesX : vb.x,
             bar: info.bar,
             placeholder: !!info.placeholder,
           });

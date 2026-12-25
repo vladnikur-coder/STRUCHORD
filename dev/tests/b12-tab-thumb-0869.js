@@ -106,9 +106,24 @@ function extractFn(name) {
     'мастерская получает ширину рендера, а не клетки (0.935)',
   );
 
+  // 0.936: глифы служебной зоны (ключ TAB и размер) срезаются из картинки
+  // по onNotesX первой доли — в Ленте размер был виден на стане.
+  assert(
+    HTML.includes('onX: Number.isFinite(bb.onNotesX) ? bb.onNotesX : vb.x,'),
+    'якоря долей несут onNotesX (0.936)',
+  );
+  assert(
+    HTML.includes('x < serviceRight - 6'),
+    'тексты служебной зоны срезаются из SVG левее первой доли (0.936)',
+  );
+  assert(
+    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight)"),
+    'пейлоад передаёт границу служебной зоны в кадрирование (0.936)',
+  );
+
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
-  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0)'),
-    'картинка кадрируется по offsetLeft');
+  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0)'),
+    'картинка кадрируется по offsetLeft и режет служебную зону (0.936)');
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
   // вставкой теперь приходит из общей линейки (дробление — по самой мелкой

@@ -602,6 +602,23 @@ async function runLive() {
   `);
   assert(/data-tab-counts/.test(atHtml), 'в окне редактора вставки мини-линейка осталась');
   assert(!/tab-digits-svg/.test(atHtml), 'в окне редактора вставки рисует alphaTab, а не свой стан');
+  // 0.936: глифы ключа и размера срезаются из картинки по onNotesX первой
+  // доли; цифры ладов (стоят на долях) целы.
+  const stripRes = w.eval(`(() => {
+    const host = document.createElement('div');
+    host.innerHTML = '<svg width="300" height="100" viewBox="0 0 300 100">'
+      + '<text x="18" y="38">4</text><text x="18" y="68">4</text>'
+      + '<text x="36" y="54">TAB</text>'
+      + '<text x="80" y="54" text-anchor="middle">3</text>'
+      + '<text x="150" y="54" text-anchor="middle">12</text></svg>';
+    const out = tabThumbSvgForCell(host.querySelector('svg'), '', 0, 80);
+    const d = document.createElement('div');
+    d.innerHTML = out;
+    return [...d.querySelectorAll('text')].map((el) => el.textContent);
+  })()`);
+  assert.deepStrictEqual([...stripRes], ['3', '12'],
+    '0.936: ключ и размер срезаны из картинки, цифры ладов на месте');
+
   ok('Живая Лента (0.934): карточка на alphaTab, счёт 0.880 цел, редактор не тронут');
   w.close();
 }
