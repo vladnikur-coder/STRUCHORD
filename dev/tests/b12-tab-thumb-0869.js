@@ -174,8 +174,8 @@ function extractFn(name) {
   );
 
   assert(
-    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end))"),
-    'пейлоад передаёт границу служебной зоны и признак конца песни в кадрирование (0.936/0.957)',
+    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell))"),
+    'пейлоад передаёт границу служебной зоны, признак конца песни и выравнивание ячейки в кадрирование (0.936/0.957/0.961)',
   );
 
   assert(
@@ -183,13 +183,15 @@ function extractFn(name) {
       && HTML.includes('function tabInsertEndsSong(')
       && HTML.includes('tabInsertEndsSong(sec, sq, isCell, ei)')
       && HTML.includes('по рядам линий, доходящим до правого края')
-      && HTML.includes('thickRight - thinRight'),
-    'финальная черта убирается, только если таб не кончается песней; end в ключе кэша; одинарная черта двигается к границе ячейки (0.957/0.959/0.960)',
+      && HTML.includes('thickRight - thinRight')
+      && HTML.includes('thumbSpecObj.cell = 1')
+      && HTML.includes("'xMaxYMid meet'"),
+    'финальная черта убирается, только если таб не кончается песней; end/cell в ключе кэша; одинарная черта двигается к границе ячейки, картинка ячейки прижата вправо (0.957/0.959/0.960/0.961)',
   );
 
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
-  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false)'),
-    'картинка кадрируется по offsetLeft и режет служебную зону (0.936/0.957)');
+  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false)'),
+    'картинка кадрируется по offsetLeft и режет служебную зону (0.936/0.957/0.961)');
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
   // вставкой теперь приходит из общей линейки (дробление — по самой мелкой

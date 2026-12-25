@@ -17129,7 +17129,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.960</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.961</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27340,7 +27340,7 @@ function tabThumbRemapSvgX(clone, remap) {
   });
 }
 
-function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false) {
+function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false) {
   if (!svgEl) return '';
   const clone = svgEl.cloneNode(true);
   // 0.936: глифы служебной зоны (ключ TAB и размер) убираем из картинки по
@@ -27449,7 +27449,9 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
   clone.setAttribute('viewBox', `${x0} 0 ${Math.max(1, w - x0)} ${h}`);
   clone.setAttribute('width', '100%');
   clone.setAttribute('height', '100%');
-  clone.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  // 0.961: сеточной ячейке картинка прижимается к правому краю бокса —
+  // крайняя черта ровно по границе ячейки без letterbox-поля справа.
+  clone.setAttribute('preserveAspectRatio', alignRight ? 'xMaxYMid meet' : 'xMidYMid meet');
   tabThumbDecorate(clone, outFretList);
   return clone.outerHTML;
 }
@@ -27556,7 +27558,7 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
   // дефолтных местах alphaTab, карточка вписывает картинку целиком.
   const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
-  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end));
+  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell));
   if (!svg) return null;
   // 0.949: сетке (spec.dur) своя линейка не нужна — ритм читается по
   // нотам; счёт и засечки остаются превью редактора (Ленте их рисует
@@ -27910,7 +27912,7 @@ function tabThumbScan(root) {
     const width = Math.max(120, Math.round(measured / 8) * 8);
     // 0.949: nat/dur в ключе — сетка и Лента с одними нотами печатаются
     // по-разному (естественная раскладка, ритм) и не делят запись кэша.
-    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, JSON.stringify(spec.n)].join('|');
+    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, JSON.stringify(spec.n)].join('|');
     const cached = TAB_THUMB_CACHE.get(key);
     if (cached) {
       tabThumbApply(el, cached);
@@ -29434,6 +29436,9 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // пока идут прежними путями (полоса Ленты — следующий шаг).
   const thumbSpecObj = tabThumbSpecFrom(notes, beats, effTs, domain);
   if (!inTimeline && !editorEngine) { thumbSpecObj.nat = 1; thumbSpecObj.dur = 1; }
+  // 0.961: только сеточной ячейке — картинка к правому краю (черта по
+  // границе ячейки). Ленте нужна прежняя центровка (линейка по долям).
+  if (isCell && !inTimeline && !editorEngine) thumbSpecObj.cell = 1;
   // 0.957: закрывающая черта — только если таб кончается песней; в
   // превью окна редактора вид alphaTab не трогаем.
   if (editorEngine || tabInsertEndsSong(sec, sq, isCell, ei)) thumbSpecObj.end = 1;
