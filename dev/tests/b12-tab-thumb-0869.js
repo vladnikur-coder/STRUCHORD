@@ -95,6 +95,17 @@ function extractFn(name) {
     'карточка Ленты получает свой класс; стан рисует alphaTab (0.934)',
   );
 
+  // 0.935: миниатюра печатается шире клетки — служебная зона (ключ TAB и
+  // размер) съедала ширину тактов в раскладке, ноты в узкой клетке слипались.
+  assert(
+    HTML.includes('const renderWidth = Math.round(width) + Math.min(160, Math.max(88, Math.round(width * 0.15)));'),
+    'миниатюра рендерится шире клетки (0.935)',
+  );
+  assert(
+    HTML.includes('const alphaTab = tabThumbEnsureApi(renderWidth);'),
+    'мастерская получает ширину рендера, а не клетки (0.935)',
+  );
+
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
   assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0)'),
     'картинка кадрируется по offsetLeft');
