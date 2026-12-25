@@ -20,6 +20,16 @@
 //    variant is skipped (it would fail the same way after a huge download);
 //  - blob-worker execution was dropped: ORT in a blob worker on Safari
 //    aborted during session creation; main thread is the proven path.
+//  - ht6 memory-light FIRST attempt (2026-12-24): creating the 6-stem
+//    session aborted in Safari CPU — peak = JS copy of the file + fp32
+//    expansion of fp16 weights + graph-optimizer copies. Light mode =
+//    no graph optimisation, no CPU arena, no memory pattern. A retry
+//    after an abort must use a FRESH runtime copy (unpkg mirror): an
+//    aborted WASM backend stays broken for the life of the page.
+//  - model byte size is verified against the known exact size; a damaged
+//    Cache Storage entry is discarded and re-downloaded, never cached.
+//  - after inference the session is released, so graph/weights do not
+//    stay in the tab heap when the owner runs the other model next.
 
 import { DemucsProcessor } from './vendor/demucs-web/processor.js';
 import { separateSix, SIX_TRACKS } from './six.js';
@@ -30,37 +40,46 @@ const MODELS = {
   ht4: {
     tracks: FOUR_TRACKS,
     variants: [
-      { label: 'HTDemucs 4 стема, fp16 · 92 МБ', url: 'https://huggingface.co/kreiners/htdemucs-fp16-web-onnx/resolve/main/htdemucs_fp16.onnx', eps: ['webgpu'] },
-      { label: 'HTDemucs 4 стема, fp32 · 172 МБ (запасной вариант)', url: 'https://huggingface.co/timcsy/demucs-web-onnx/resolve/main/htdemucs_embedded.onnx', eps: ['webgpu', 'wasm'] },
+      { label: 'HTDemucs 4 стема, fp16 · 92 МБ', url: 'https://huggingface.co/kreiners/htdemucs-fp16-web-onnx/resolve/main/htdemucs_fp16.onnx', eps: ['webgpu'], bytes: 91721923 },
+      { label: 'HTDemucs 4 стема, fp32 · 172 МБ (запасной вариант)', url: 'https://huggingface.co/timcsy/demucs-web-onnx/resolve/main/htdemucs_embedded.onnx', eps: ['webgpu', 'wasm'], bytes: 180534758 },
     ],
   },
   ht6: {
     tracks: SIX_TRACKS,
     variants: [
-      { label: 'HTDemucs 6 стемов, fp16-веса · 136 МБ', url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx', eps: ['webgpu', 'wasm'] },
-      { label: 'HTDemucs 6 стемов, fp32 · 258 МБ (запасной вариант)', url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s.onnx', eps: ['webgpu', 'wasm'] },
+      { label: 'HTDemucs 6 стемов, fp16-веса · 136 МБ', url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx', eps: ['webgpu', 'wasm'], bytes: 136428532, light: true },
+      { label: 'HTDemucs 6 стемов, fp32 · 258 МБ (запасной вариант)', url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s.onnx', eps: ['webgpu', 'wasm'], bytes: 258159781, light: true },
     ],
   },
 };
 
 let ortWasmPromise = null;
+let ortWasmFreshPromise = null;
 let ortGpuPromise = null;
 function errText(e) { return e && e.message ? e.message : String(e); }
 
+async function initWasmModule(url) {
+  const m = await import(url);
+  m.env.wasm.wasmPaths = ORT_BASE;
+  try {
+    m.env.wasm.numThreads = window.crossOriginIsolated
+      ? Math.max(1, Math.min(4, navigator.hardwareConcurrency || 1))
+      : 1;
+  } catch (_) {}
+  return m;
+}
 function loadWasmOrt() {
-  if (!ortWasmPromise) {
-    ortWasmPromise = (async () => {
-      const m = await import(ORT_BASE + 'ort.wasm.min.mjs');
-      m.env.wasm.wasmPaths = ORT_BASE;
-      try {
-        m.env.wasm.numThreads = window.crossOriginIsolated
-          ? Math.max(1, Math.min(4, navigator.hardwareConcurrency || 1))
-          : 1;
-      } catch (_) {}
-      return m;
-    })();
-  }
+  if (!ortWasmPromise) ortWasmPromise = initWasmModule(ORT_BASE + 'ort.wasm.min.mjs');
   return ortWasmPromise;
+}
+// A fresh module copy (different CDN mirror = different module identity):
+// after an abort the first copy's backend stays broken for the page life,
+// so a genuine retry needs a new runtime instance.
+function loadWasmOrtFresh() {
+  if (!ortWasmFreshPromise) {
+    ortWasmFreshPromise = initWasmModule('https://unpkg.com/onnxruntime-web@1.21.0/dist/ort.wasm.min.mjs');
+  }
+  return ortWasmFreshPromise;
 }
 function loadGpuOrt() {
   if (!ortGpuPromise) {
@@ -73,14 +92,19 @@ function loadGpuOrt() {
   return ortGpuPromise;
 }
 
-async function fetchModelBuffer(url, label, cb) {
+async function fetchModelBuffer(url, label, cb, expectedBytes) {
   const cacheName = 'stem-models-v1';
   try {
     const cache = await caches.open(cacheName);
     const hit = await cache.match(url);
     if (hit) {
-      cb.onStatus(`Модель ${label} — уже в кэше браузера, скачивание не нужно.`);
-      return await hit.arrayBuffer();
+      const cached = await hit.arrayBuffer();
+      if (!expectedBytes || cached.byteLength === expectedBytes) {
+        cb.onStatus(`Модель ${label} — уже в кэше браузера, скачивание не нужно.`);
+        return cached;
+      }
+      cb.onStatus(`Кэш браузера: размер модели ${cached.byteLength} вместо ожидаемых ${expectedBytes} — запись повреждена, скачиваю заново.`);
+      try { await cache.delete(url); } catch (_) {}
     }
   } catch (_) { /* Cache Storage недоступен — просто скачаем заново */ }
 
@@ -110,6 +134,9 @@ async function fetchModelBuffer(url, label, cb) {
     buffer = await resp.arrayBuffer();
     cb.onDownload(1, buffer.byteLength, buffer.byteLength);
   }
+  if (expectedBytes && buffer.byteLength !== expectedBytes) {
+    throw new Error(`Модель скачалась не полностью: ${buffer.byteLength} байт вместо ${expectedBytes}`);
+  }
   try {
     const cache = await caches.open(cacheName);
     await cache.put(url, new Response(buffer));
@@ -129,8 +156,13 @@ async function createSessionWithFallbacks(buffer, variant, cb) {
     else cb.onStatus('WebGPU в этом браузере недоступен — пропускаю GPU-попытку.');
   }
   if (variant.eps.includes('wasm')) {
-    attempts.push({ name: 'CPU (WASM)', load: loadWasmOrt, eps: ['wasm'], opt: 'basic' });
-    attempts.push({ name: 'CPU (WASM, без оптимизаций графа)', load: loadWasmOrt, eps: ['wasm'], opt: 'disabled' });
+    if (variant.light) {
+      attempts.push({ name: 'CPU (WASM, экономный режим: без оптимизаций графа и арены)', load: loadWasmOrt, eps: ['wasm'], opt: 'disabled', memArena: false, memPattern: false });
+      attempts.push({ name: 'CPU (WASM, свежий рантайм)', load: loadWasmOrtFresh, eps: ['wasm'], opt: 'basic', memArena: false, memPattern: false });
+    } else {
+      attempts.push({ name: 'CPU (WASM)', load: loadWasmOrt, eps: ['wasm'], opt: 'basic' });
+      attempts.push({ name: 'CPU (WASM, без оптимизаций графа, свежий рантайм)', load: loadWasmOrtFresh, eps: ['wasm'], opt: 'disabled' });
+    }
   }
   if (!attempts.length) throw new Error('Нет подходящего движка для этого варианта модели в этом браузере');
 
@@ -138,10 +170,13 @@ async function createSessionWithFallbacks(buffer, variant, cb) {
   for (const a of attempts) {
     try {
       const ortMod = await a.load();
-      const session = await ortMod.InferenceSession.create(buffer, {
+      const sessionOptions = {
         executionProviders: a.eps,
         graphOptimizationLevel: a.opt,
-      });
+      };
+      if (a.memArena !== undefined) sessionOptions.enableCpuMemArena = a.memArena;
+      if (a.memPattern !== undefined) sessionOptions.enableMemPattern = a.memPattern;
+      const session = await ortMod.InferenceSession.create(new Uint8Array(buffer), sessionOptions);
       cb.onStatus(`Модель загружена (${variant.label}), движок: ${a.name}.`);
       return { session, ort: ortMod, providerLabel: a.name };
     } catch (e) {
@@ -163,7 +198,7 @@ async function loadUsableModel(modelKey, cb) {
       continue;
     }
     try {
-      const buffer = await fetchModelBuffer(variant.url, variant.label, cb);
+      const buffer = await fetchModelBuffer(variant.url, variant.label, cb, variant.bytes);
       const created = await createSessionWithFallbacks(buffer, variant, cb);
       return { ...created, variantLabel: variant.label };
     } catch (e) {
@@ -171,6 +206,9 @@ async function loadUsableModel(modelKey, cb) {
       lastError = e;
       if (/allocat|aborted/i.test(errText(e))) {
         cb.onStatus(`Вариант «${variant.label}» не встал по памяти (${errText(e)}). Полная версия ещё больше и упадёт там же — скачивать её не буду.`);
+        if (modelKey === 'ht6') {
+          cb.onStatus('Подсказка: 6-стемная модель в Safari на CPU не помещается по памяти. Откройте этот же файл в Chrome — там пойдёт WebGPU (память видеокарты), и качество можно будет послушать там.');
+        }
         break;
       }
       cb.onStatus(`Вариант «${variant.label}» не подошёл: ${errText(e)}. Пробую следующий…`);
@@ -190,23 +228,27 @@ export async function runSeparation(modelKey, left, right, cb) {
   const { session, ort, providerLabel, variantLabel } = await loadUsableModel(modelKey, cb);
   cb.onStatus('Разделяю аудио на стемы…');
   let stems;
-  if (modelKey === 'ht6') {
-    stems = await separateSix(session, ort, left, right, {
-      onProgress: (done, total) => cb.onInfer(done / total, done, total),
-      isCancelled: () => cb.isCancelled(),
-    });
-  } else {
-    let processor = null;
-    processor = new DemucsProcessor({
-      ort,
-      onProgress: (p) => {
-        if (cb.isCancelled() && processor) processor.cancel();
-        cb.onInfer(p.progress, p.currentSegment, p.totalSegments);
-      },
-      onLog: () => {},
-    });
-    processor.session = session;
-    stems = await processor.separate(left, right);
+  try {
+    if (modelKey === 'ht6') {
+      stems = await separateSix(session, ort, left, right, {
+        onProgress: (done, total) => cb.onInfer(done / total, done, total),
+        isCancelled: () => cb.isCancelled(),
+      });
+    } else {
+      let processor = null;
+      processor = new DemucsProcessor({
+        ort,
+        onProgress: (p) => {
+          if (cb.isCancelled() && processor) processor.cancel();
+          cb.onInfer(p.progress, p.currentSegment, p.totalSegments);
+        },
+        onLog: () => {},
+      });
+      processor.session = session;
+      stems = await processor.separate(left, right);
+    }
+  } finally {
+    try { await session.release(); } catch (_) {}
   }
   return {
     tracks: def.tracks,
