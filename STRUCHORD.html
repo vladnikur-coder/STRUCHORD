@@ -17120,7 +17120,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.946</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.947</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27696,6 +27696,7 @@ async function tabThumbRender(spec, width) {
 function tabThumbApply(el, payload) {
   if (!el || !el.isConnected || !payload || !payload.svg) return;
   el.dataset.thumbDone = '1';
+  el.dataset.thumbW = String(payload.w || '');
   el.innerHTML = `<div class="tab-thumb">${payload.svg}</div>`;
   // Линейка — сосед картинки внутри карточки, а не её часть: картинка
   // перерисовывается целиком, линейка обновляется рядом.
@@ -27730,6 +27731,7 @@ async function tabThumbFlush() {
         payload = null;
       }
       if (payload && payload.svg) {
+        payload.w = job.width;
         TAB_THUMB_CACHE.set(job.key, payload);
         job.els.forEach((el) => tabThumbApply(el, payload));
       } else {
@@ -27748,13 +27750,26 @@ async function tabThumbFlush() {
 
 function tabThumbScan(root) {
   const scope = root && root.querySelectorAll ? root : document;
-  const list = scope.querySelectorAll('[data-tab-thumb]:not([data-thumb-done])');
+  const list = scope.querySelectorAll('[data-tab-thumb]');
   if (!list.length) return;
   let bumped = false;
   list.forEach((el) => {
     // 0.877: карточка «Только цифры» рисует свой стан; задание alphaTab
     // лежит в ней только как состав нот (его читают переносы и тесты).
     if (el.hasAttribute && el.hasAttribute('data-tab-digits')) return;
+    const measuredRaw = el.clientWidth || (el.parentElement && el.parentElement.clientWidth) || 0;
+    if (el.dataset.thumbDone) {
+      // 0.947: картинка могла быть напечатана по неверной ширине (первый
+      // вход в песню — клетка ещё без раскладки, печаталась по запасу):
+      // живая ширина сильно расходится с шириной печати — снимем метку
+      // и напечатаем заново ниже. Прочие готовые («bad»/«fail») не трогаем.
+      const printedW = Number(el.dataset.thumbW) || 0;
+      const stale = el.dataset.thumbDone === '1' && printedW > 0 && measuredRaw >= 120
+        && Math.abs(measuredRaw - printedW) > Math.max(32, printedW * 0.35);
+      if (!stale) return;
+      delete el.dataset.thumbDone;
+      delete el.dataset.thumbW;
+    }
     let spec = null;
     try {
       spec = JSON.parse(decodeURIComponent(el.dataset.tabThumb));
@@ -27766,7 +27781,10 @@ function tabThumbScan(root) {
       el.dataset.thumbDone = 'bad';
       return;
     }
-    const measured = el.clientWidth || (el.parentElement && el.parentElement.clientWidth) || 320;
+    // 0.947: клетка ещё без раскладки (вход в песню, скрытый экран):
+    // по запасной ширине не печатаем — следующий скан подберёт с живой.
+    if (!(measuredRaw >= 120)) return;
+    const measured = measuredRaw;
     const width = Math.max(120, Math.round(measured / 8) * 8);
     const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, JSON.stringify(spec.n)].join('|');
     const cached = TAB_THUMB_CACHE.get(key);

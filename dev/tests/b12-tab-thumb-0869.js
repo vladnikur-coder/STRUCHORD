@@ -540,4 +540,62 @@ const oneBar = [
   ok('0.940/0.941/0.942: черты на границах слотов; цифры, счёт и засечки — по одной функции времени');
 }
 
+// =====================================================================
+// 5. 0.947: гонка ширины печати — без раскладки не печатаем по запасу,
+// готовую картинку с чужой шириной печати перепечатываем.
+// =====================================================================
+{
+  const scanCode = [extractFn('tabThumbScan'), extractFn('tabThumbApply')].join('\n');
+  const mkEl = (clientWidth, extra) => Object.assign({
+    dataset: { tabThumb: encodeURIComponent(JSON.stringify({ n: [{ fret: 1 }], b: 4, t: '4/4', th: 'light' })) },
+    clientWidth,
+    parentElement: null,
+    isConnected: true,
+    hasAttribute: () => false,
+    closest: () => null,
+    querySelector: () => null,
+    classList: { add() {} },
+    innerHTML: '',
+  }, extra || {});
+  const sandbox = {
+    console,
+    TAB_THUMB_QUEUE: [],
+    TAB_THUMB_PENDING: new Map(),
+    TAB_THUMB_CACHE: new Map(),
+    tabThumbFlush: () => {},
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(scanCode + '\nglobalThis.__scan = { tabThumbScan, tabThumbApply };', sandbox);
+  const { tabThumbScan, tabThumbApply } = sandbox.__scan;
+
+  const hidden = mkEl(0);
+  tabThumbScan({ querySelectorAll: () => [hidden] });
+  assert.strictEqual(sandbox.TAB_THUMB_QUEUE.length, 0, 'без раскладки (clientWidth 0): печать отложена');
+  assert(!hidden.dataset.thumbDone, 'без раскладки: метки нет — следующий скан подберёт');
+
+  const live = mkEl(800);
+  tabThumbScan({ querySelectorAll: () => [live] });
+  assert.strictEqual(sandbox.TAB_THUMB_QUEUE.length, 1, 'живая ширина: задание в очереди');
+  assert.strictEqual(sandbox.TAB_THUMB_QUEUE[0].width, 800, 'ширина задания — живая (800)');
+
+  const done = mkEl(820, { dataset: { tabThumb: live.dataset.tabThumb, thumbDone: '1', thumbW: '800' } });
+  tabThumbScan({ querySelectorAll: () => [done] });
+  assert.strictEqual(done.dataset.thumbDone, '1', 'совпадающая ширина: готовая картинка остаётся');
+  assert.strictEqual(sandbox.TAB_THUMB_QUEUE.length, 1, 'совпадающая ширина: новой печати нет');
+
+  const stale = mkEl(800, { dataset: { tabThumb: live.dataset.tabThumb, thumbDone: '1', thumbW: '320' } });
+  tabThumbScan({ querySelectorAll: () => [stale] });
+  assert(!stale.dataset.thumbDone, 'чужая ширина печати (320 при живой 800): метка снята');
+  assert(
+    [...sandbox.TAB_THUMB_PENDING.values()].some((j) => j.els.includes(stale)),
+    'чужая ширина печати: элемент в задании на перепечать',
+  );
+
+  const applied = mkEl(800);
+  applied.parentElement = { querySelector: () => null };
+  tabThumbApply(applied, { svg: '<svg></svg>', w: 800, bars: [], ticks: '', subticks: '', counts: '' });
+  assert.strictEqual(applied.dataset.thumbW, '800', 'apply запоминает ширину печати на элементе');
+  ok('Гонка ширины печати: без раскладки — отложить, с чужой шириной — перепечатать (0.947)');
+}
+
 console.log('\nитого: ' + passed + ' групп OK');
