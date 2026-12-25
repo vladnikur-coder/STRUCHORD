@@ -619,6 +619,31 @@ async function runLive() {
   assert.deepStrictEqual([...stripRes], ['3', '12'],
     '0.936: ключ и размер срезаны из картинки, цифры ладов на месте');
 
+  // 0.938: «1» и черта-is-bar линейки Ленты — ровно на тактовой черте
+  // стана таб-клетки (позиции из пейлоада миниатюры, dataset.tabBars), с
+  // учётом letterbox-масштаба картинки в клетке.
+  const alignRes = w.eval(`(() => {
+    const cell2 = document.querySelector('#timelineTrack .tl-cell--tab');
+    const body2 = cell2.querySelector('.tab-insert-body');
+    body2.innerHTML = '<div class="tab-thumb"><svg width="300" height="100" viewBox="20 0 160 80"></svg></div>';
+    Object.defineProperty(cell2, 'offsetHeight', { configurable: true, get: () => 78 });
+    cell2.dataset.tabBars = JSON.stringify([{ start: 0, frac: 0.02 }]);
+    renderRhythmTrack();
+    const firstCount = document.querySelector('#timelineRhythm .tl-count');
+    const firstBar = document.querySelector('#timelineRhythm .tl-tick.is-bar');
+    return {
+      left: cellContentLeft(cell2),
+      countX: firstCount ? parseFloat(firstCount.style.left) : null,
+      barX: firstBar ? parseFloat(firstBar.style.left) : null,
+    };
+  })()`);
+  // клетка 192x78, картинка 160x80: scale=0.975, shown=156, offX=18; черта на frac 0.02
+  const expectAlign = alignRes.left + 18 + 0.02 * 156;
+  assert(Math.abs(alignRes.countX - expectAlign) < 0.05,
+    `0.938: «1» ровно на черте стана: ${alignRes.countX} против ${expectAlign}`);
+  assert(Math.abs(alignRes.barX - alignRes.countX) < 0.01,
+    `0.938: черта линейки совпадает с «1»: ${alignRes.barX} против ${alignRes.countX}`);
+
   ok('Живая Лента (0.934): карточка на alphaTab, счёт 0.880 цел, редактор не тронут');
   w.close();
 }

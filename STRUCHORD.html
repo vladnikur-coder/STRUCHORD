@@ -17110,7 +17110,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.937</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.938</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27065,7 +27065,21 @@ async function tabThumbRenderPayload(spec, width) {
   const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight);
   if (!svg) return null;
   const ruler = tabThumbRulerHtml(built, spec, svgWidth, offsetLeft);
-  return { svg, ticks: ruler.ticks, subticks: ruler.subticks, counts: ruler.counts };
+  // 0.938: позиции тактовых черт в обрезанной картинке — Лента ставит по
+  // ним «1» и черту линейки ровно на черту стана.
+  const bars = [];
+  {
+    const offB = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWidth - 24)));
+    const spanB = Math.max(1, svgWidth - offB);
+    const seenBars = new Set();
+    for (const a of anchors) {
+      if (seenBars.has(a.bar)) continue;
+      seenBars.add(a.bar);
+      const bx = Number.isFinite(a.barX) ? a.barX : a.x0;
+      bars.push({ start: a.start, frac: Math.round(Math.min(1, Math.max(0, (bx - offB) / spanB)) * 1e6) / 1e6 });
+    }
+  }
+  return { svg, ticks: ruler.ticks, subticks: ruler.subticks, counts: ruler.counts, bars };
 }
 
 // 0.869: где alphaTab нарисовал каждую долю. Линейка миниатюры считается по
@@ -27098,6 +27112,10 @@ function tabThumbBeatAnchors(built) {
             // 0.936: onNotesX — где стоят ноты доли (правее глифов ключа и
             // размера); по нему режем служебную зону из картинки.
             onX: Number.isFinite(bb.onNotesX) ? bb.onNotesX : vb.x,
+            // 0.938: левая кромка такта (сама черта) — счёт ставится ровно на «1».
+            barX: barBounds && barBounds.visualBounds && Number.isFinite(barBounds.visualBounds.x)
+              ? barBounds.visualBounds.x
+              : vb.x,
             bar: info.bar,
             placeholder: !!info.placeholder,
           });
@@ -27127,11 +27145,34 @@ function tabThumbRulerMarks(anchors, totalBeats, stepsPerBeat, beatsPerBar) {
   const steps = Math.max(1, Math.round(stepsPerBeat || 1));
   const step = 1 / steps;
   const barBeats = Math.max(1, Math.round(beatsPerBar || 4));
-  // 0.937: фиксированная временная сетка счёта — от начала первой доли до
-  // конца последней (якоря alphaTab движок местами поджимает, и «та и та»
-  // слипались не на своих местах).
-  const listX0 = list[0].x0;
-  const listX1 = list[list.length - 1].x1;
+  // 0.938: внутри такта счёт идёт равномерной временной сеткой, а стыки
+  // тактов стоят на реальных тактовых чертах стана (barX): «1» ровно на
+  // черте, «та и та» между чертами — равномерно и не слипаются там, где
+  // движок поджал ноты (0.937 смотрела сетку глобально и черты теряла).
+  const barSegs = [];
+  {
+    const byBar = new Map();
+    for (const a of list) {
+      let seg = byBar.get(a.bar);
+      if (!seg) {
+        seg = {
+          bar: a.bar,
+          startBeat: a.start,
+          x0: Number.isFinite(a.barX) ? a.barX : a.x0,
+          x1: a.x1,
+          endBeat: totalBeats,
+        };
+        byBar.set(a.bar, seg);
+        barSegs.push(seg);
+      }
+      if (a.x1 > seg.x1) seg.x1 = a.x1;
+    }
+    barSegs.sort((p, q) => p.startBeat - q.startBeat);
+    for (let i = 0; i + 1 < barSegs.length; i++) {
+      barSegs[i].x1 = barSegs[i + 1].x0;
+      barSegs[i].endBeat = barSegs[i + 1].startBeat;
+    }
+  }
   const out = [];
   for (let idx = 0; idx * step < totalBeats - 1e-9; idx++) {
     const node = Math.round(idx * step * 1e9) / 1e9;
@@ -27140,7 +27181,12 @@ function tabThumbRulerMarks(anchors, totalBeats, stepsPerBeat, beatsPerBar) {
       if (node >= a.start - 1e-9 && node < a.start + a.dur - 1e-9) { anchor = a; break; }
     }
     if (!anchor || bars.get(anchor.bar)) continue;
-    const x = listX0 + (node / totalBeats) * (listX1 - listX0);
+    const seg = barSegs.find((s2) => node >= s2.startBeat - 1e-9 && node < s2.endBeat - 1e-9) || null;
+    let x = anchor.x0;
+    if (seg && seg.endBeat > seg.startBeat) {
+      const f = Math.min(1, Math.max(0, (node - seg.startBeat) / (seg.endBeat - seg.startBeat)));
+      x = seg.x0 + f * (seg.x1 - seg.x0);
+    }
     const sub = Math.round((node - Math.floor(node + 1e-6)) * steps) % steps;
     out.push({
       node,
@@ -27250,6 +27296,13 @@ function tabThumbApply(el, payload) {
   if (subticks) subticks.setAttribute('style', payload.subticks || '');
   const counts = root.querySelector('[data-tab-counts]');
   if (counts) counts.innerHTML = payload.counts || '';
+  // 0.938: клетке Ленты отдаём позиции тактовых черт — общая линейка
+  // переставит «1» и свою черту ровно на черту стана.
+  const tlCell = el.closest ? el.closest('.tl-cell--tab') : null;
+  if (tlCell && Array.isArray(payload.bars) && payload.bars.length) {
+    try { tlCell.dataset.tabBars = JSON.stringify(payload.bars); } catch (_) {}
+    tabThumbScheduleRhythm();
+  }
 }
 
 async function tabThumbFlush() {
@@ -27331,6 +27384,20 @@ function tabThumbScheduleScan() {
     // 0.877: ширина «цифрового» стана зависит от замера сетки — считаем
     // сразу после того, как карточки попали в документ.
     try { tabDigitsFit(document); } catch (_) {}
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else setTimeout(run, 16);
+}
+
+// 0.938: картинка клетки Ленты пришла позже линейки — перерисовать счёт по
+// тактовым чертам стана (один раз на кадр, не на каждую клетку).
+let tabThumbRhythmQueued = false;
+function tabThumbScheduleRhythm() {
+  if (tabThumbRhythmQueued) return;
+  tabThumbRhythmQueued = true;
+  const run = () => {
+    tabThumbRhythmQueued = false;
+    try { if (typeof renderRhythmTrack === 'function') renderRhythmTrack(); } catch (_) {}
   };
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
   else setTimeout(run, 16);
@@ -72361,7 +72428,7 @@ function renderRhythmTrack() {
   // раскладку на каждой итерации.
   const cells = [];
   timelineCellByKey.forEach((cell, key) => {
-    cells.push({ key, cell, left: cellContentLeft(cell), width: cell.offsetWidth });
+    cells.push({ key, cell, left: cellContentLeft(cell), width: cell.offsetWidth, height: cell.offsetHeight });
   });
 
   const frag = document.createDocumentFragment();
@@ -72381,7 +72448,7 @@ function renderRhythmTrack() {
   // разная заливка соседних секций дробила дорожку на разноцветные
   // куски. Дорожка должна читаться как ровное поле: её структуру и так
   // задают счёт долей, тактовые черты и сама лента аккордов сверху.
-  cells.forEach(({ key, left, width }) => {
+  cells.forEach(({ key, cell, left, width, height }) => {
     const [secId, sqId, ei] = key.split(':').map(Number);
     const sec = sections.find((x) => x.id === secId);
     const sq = sec && sec.squares.find((q) => q.id === sqId);
@@ -72426,6 +72493,31 @@ function renderRhythmTrack() {
     // (см. комментарий у getSquareEventVisualOffsetUnits).
     const barOffset = getSquareEventVisualOffsetUnits(sq, ei, parentTs);
 
+    // 0.938: у таб-клетки с картинкой alphaTab счёт ставим по реальным
+    // тактовым чертам стана (позиции приехали в пейлоаде миниатюры и лежат
+    // в dataset клетки): «1» и черта линейки — ровно на черте стана,
+    // внутри такта — равномерная сетка. Нет данных — прежняя линейная сетка.
+    let tabBarPts = null;
+    if (ev.isTab && cell && cell.dataset && cell.dataset.tabBars) {
+      try {
+        const svgEl = cell.querySelector('.tab-thumb svg');
+        const vbParts = svgEl && svgEl.getAttribute('viewBox')
+          ? svgEl.getAttribute('viewBox').trim().split(/\s+/).map(Number)
+          : null;
+        const barsData = JSON.parse(cell.dataset.tabBars);
+        if (vbParts && vbParts.length === 4 && vbParts.every(Number.isFinite) && vbParts[2] > 0 && vbParts[3] > 0
+            && Array.isArray(barsData) && barsData.length && height > 0) {
+          const scale = Math.min(width / vbParts[2], height / vbParts[3]);
+          const offX = (width - vbParts[2] * scale) / 2;
+          tabBarPts = barsData
+            .filter((b) => b && Number.isFinite(b.start) && Number.isFinite(b.frac))
+            .map((b) => ({ node: b.start, x: left + offX + b.frac * vbParts[2] * scale }));
+          tabBarPts.push({ node: beats, x: left + offX + vbParts[2] * scale });
+          if (tabBarPts.length < 2) tabBarPts = null;
+        }
+      } catch (_) { tabBarPts = null; }
+    }
+
     // Деления линейки и счёт под ней: шагаем по узлам метрической сетки
     // квадрата (nIdx / stepsPerBeat), а не от 0 внутри ячейки. Иначе при
     // синкопе на шестнадцатую/восьмую (например, C 1.75 -> G 2.25 в Oasis,
@@ -72441,7 +72533,17 @@ function renderRhythmTrack() {
       const isBeat = subIndex === 0;
       const absBeat = isBeat ? Math.round(node) : node;
       const isBar = isBeat && (absBeat % beatsPerBar === 0);
-      const x = left + (beatPos / beats) * width;
+      let x = left + (beatPos / beats) * width;
+      if (tabBarPts) {
+        let pi = tabBarPts.length - 2;
+        while (pi > 0 && beatPos < tabBarPts[pi].node - 1e-9) pi -= 1;
+        const p0 = tabBarPts[pi];
+        const p1 = tabBarPts[pi + 1];
+        if (p0 && p1 && p1.node > p0.node) {
+          const f2 = Math.min(1, Math.max(0, (beatPos - p0.node) / (p1.node - p0.node)));
+          x = p0.x + f2 * (p1.x - p0.x);
+        }
+      }
 
       const tick = document.createElement('div');
       tick.className = 'tl-tick ' + (isBar ? 'is-bar' : isBeat ? 'is-beat' : 'is-sub');
