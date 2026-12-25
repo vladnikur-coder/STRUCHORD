@@ -17110,7 +17110,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.936</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.937</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27017,10 +27017,13 @@ async function tabThumbRenderPayload(spec, width) {
     tabThumbApi.settings.display.systemPaddingTop = 0;
     tabThumbApi.settings.display.systemPaddingBottom = 0;
     tabThumbApi.settings.display.lastSystemPaddingBottom = 0;
-    // 0.881: в Ленте alphaTab больше не рисует (там свой стан), поэтому
-    // картинка всегда с рёбрами — прежний вид окна редактора вставки.
-    // Ставим явно: «мастерская» alphaTab одна на всех.
-    tabThumbApi.settings.notation.rhythmMode = alphaTab.TabRhythmMode.ShowWithBeams;
+    // 0.937: обозначения длительностей в миниатюрах не рисуем — без
+    // штилей, лучей, флажков, точек и триольных цифр. Ритм читается
+    // расположением цифр по своим моментам и счётом «та и та» под
+    // вставкой (в сетке — мини-линейка, в Ленте — общая). Ставим явно:
+    // «мастерская» alphaTab одна на всех, а окно редактора вставки идёт
+    // отдельным путём (tabAt*) — там ритм остаётся как был.
+    tabThumbApi.settings.notation.rhythmMode = alphaTab.TabRhythmMode.Hidden;
     // Цвета берём из текущей темы: при её смене картинка перерисовывается.
     try { tabGpTheme(alphaTab, tabThumbApi.settings); } catch (_) {}
     try { tabThumbApi.updateSettings(); } catch (_) {}
@@ -27124,6 +27127,11 @@ function tabThumbRulerMarks(anchors, totalBeats, stepsPerBeat, beatsPerBar) {
   const steps = Math.max(1, Math.round(stepsPerBeat || 1));
   const step = 1 / steps;
   const barBeats = Math.max(1, Math.round(beatsPerBar || 4));
+  // 0.937: фиксированная временная сетка счёта — от начала первой доли до
+  // конца последней (якоря alphaTab движок местами поджимает, и «та и та»
+  // слипались не на своих местах).
+  const listX0 = list[0].x0;
+  const listX1 = list[list.length - 1].x1;
   const out = [];
   for (let idx = 0; idx * step < totalBeats - 1e-9; idx++) {
     const node = Math.round(idx * step * 1e9) / 1e9;
@@ -27132,8 +27140,7 @@ function tabThumbRulerMarks(anchors, totalBeats, stepsPerBeat, beatsPerBar) {
       if (node >= a.start - 1e-9 && node < a.start + a.dur - 1e-9) { anchor = a; break; }
     }
     if (!anchor || bars.get(anchor.bar)) continue;
-    const frac = Math.min(1, Math.max(0, (node - anchor.start) / anchor.dur));
-    const x = anchor.x0 + frac * (anchor.x1 - anchor.x0);
+    const x = listX0 + (node / totalBeats) * (listX1 - listX0);
     const sub = Math.round((node - Math.floor(node + 1e-6)) * steps) % steps;
     out.push({
       node,
