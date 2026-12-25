@@ -17110,7 +17110,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.932</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.933</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27797,6 +27797,26 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
   const stripW = step * count;
   const firstX = padX + (boxW - stripW) / 2 + step / 2;
 
+  // 0.933 (B-137 п.2): техникам крайних струн нужен воздух ВНЕ стана — как в
+  // редакторе таб-вставки (фото владельца: bend/phrase над верхней линией).
+  // Раньше слоты техник лежали между струнами и налазили на чернила цифр.
+  let techAbove = false, techBelow = false;
+  {
+    const topString = strings - 1;
+    groups.forEach((g) => g.digits.forEach((d) => {
+      if (d.string === topString && (d.harmType || d.vibrato || d.accent || (Array.isArray(d.bend) && d.bend.length))) techAbove = true;
+      if (d.string === 0 && d.pm) techBelow = true;
+    }));
+    if (typeof tabTechEdges === 'function') {
+      try {
+        (tabTechEdges(Array.isArray(notes) ? notes : []) || []).forEach((e) => {
+          if (!e || e.key === 'slur' || !e.from) return;
+          if (e.from.string === topString && (e.key === 'legato' || e.key === 'slide')) techAbove = true;
+          if (e.from.string === 0 && e.key === 'tie') techBelow = true;
+        });
+      } catch (_) {}
+    }
+  }
   let font;
   let lineGap;
   let staffTop;
@@ -27821,20 +27841,33 @@ function tabDigitsLayout(notes, beats, ts, domain, opts) {
     // шаг струн при этом не опускается ниже TAB_DIGITS_LENTA_GAP_MIN, если на
     // это хватает высоты (на низкой клетке телефона сдвига нет вовсе).
     const halfInk = (font * TAB_DIGITS_LENTA_INK) / 2;
-    const avail = height - 2 * (halfInk + TAB_DIGITS_LENTA_AIR);
+    const techTopAir = techAbove ? font * 0.45 : 0;
+    const techBotAir = techBelow ? font * 0.35 : 0;
+    const avail = Math.max(3, height - 2 * (halfInk + TAB_DIGITS_LENTA_AIR) - techTopAir - techBotAir);
     const gapFloor = Math.min(span * TAB_DIGITS_LENTA_GAP_MIN, avail);
     const topShift = Math.max(0, Math.min(TAB_DIGITS_LENTA_TOP_SHIFT, avail - gapFloor));
     lineGap = Math.max(3, (avail - topShift) / span);
-    staffTop = TAB_DIGITS_LENTA_AIR + halfInk + topShift;
+    staffTop = TAB_DIGITS_LENTA_AIR + halfInk + techTopAir + topShift;
     staffBottom = staffTop + lineGap * span;
   } else {
     // В сетке редактора нижние ~25 % высоты — линейка счёта.
     font = tabDigitsFontFor(height);
     rulerH = Math.max(TAB_DIGITS_RULER_MIN, Math.min(TAB_DIGITS_RULER_MAX, height * TAB_DIGITS_RULER_RATIO));
     const staffArea = Math.max(strings * 4, height - rulerH);
-    const margin = font * 0.5 + 1;
-    lineGap = Math.max(4, (staffArea - margin * 2) / Math.max(1, strings - 1));
-    staffTop = margin + Math.max(0, (staffArea - margin * 2 - lineGap * (strings - 1)) / 2);
+    const marginBase = font * 0.5 + 1;
+    let marginTop = techAbove ? font * 1.0 + 2 : marginBase;
+    let marginBot = techBelow ? font * 0.8 + 2 : marginBase;
+    // 0.933: воздух техник не должен сплющивать стан — межструнный шаг не ниже ~0.52 кегля.
+    const minGap = Math.max(6, font * 0.52);
+    const extras = (marginTop - marginBase) + (marginBot - marginBase);
+    const extrasRoom = Math.max(0, staffArea - minGap * Math.max(1, strings - 1) - marginBase * 2);
+    if (extras > extrasRoom && extras > 0) {
+      const k = extrasRoom / extras;
+      marginTop = marginBase + (marginTop - marginBase) * k;
+      marginBot = marginBase + (marginBot - marginBase) * k;
+    }
+    lineGap = Math.max(4, (staffArea - marginTop - marginBot) / Math.max(1, strings - 1));
+    staffTop = marginTop + Math.max(0, (staffArea - marginTop - marginBot - lineGap * (strings - 1)) / 2);
     staffBottom = staffTop + lineGap * (strings - 1);
     rulerTop = staffArea;
   }
@@ -28300,15 +28333,27 @@ function tabDigitsSvgMarkup(layout) {
     const x2 = b.pos.x - b.digit.w / 2 + 1;
     if (!(x2 > x1)) return;
     const midX = (x1 + x2) / 2;
+    const fnt = a.digit.font || L.font;
+    const clearUp = Math.max(L.lineGap * 0.34, fnt * 0.62);
+    const onTop = a.digit.string === L.strings - 1;
     if (link.kind === 'h' || link.kind === 'p') {
-      parts.push(`<path class="tab-digits-tech-line" d="M ${tabDigitsNum(x1)} ${tabDigitsNum(y - L.lineGap * 0.3)} Q ${tabDigitsNum(midX)} ${tabDigitsNum(y - L.lineGap * 0.92)} ${tabDigitsNum(x2)} ${tabDigitsNum(y - L.lineGap * 0.3)}"></path>`);
-      parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(midX)}" y="${tabDigitsNum(y - L.lineGap * 0.82)}" font-size="${tabDigitsNum(Math.max(7.5, a.digit.font * 0.62))}" text-anchor="middle" dominant-baseline="central">${link.kind}</text>`);
+      // 0.933: дуга — над чернилами; на верхней струне — над самим станом.
+      const baseY = onTop ? L.staffTop - fnt * 0.14 : y - clearUp;
+      const peakY = baseY - Math.max(L.lineGap * 0.42, fnt * 0.42);
+      parts.push(`<path class="tab-digits-tech-line" d="M ${tabDigitsNum(x1)} ${tabDigitsNum(baseY)} Q ${tabDigitsNum(midX)} ${tabDigitsNum(peakY)} ${tabDigitsNum(x2)} ${tabDigitsNum(baseY)}"></path>`);
+      parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(midX)}" y="${tabDigitsNum(peakY - fnt * 0.1)}" font-size="${tabDigitsNum(Math.max(7.5, fnt * 0.62))}" text-anchor="middle" dominant-baseline="central">${link.kind}</text>`);
     } else if (link.kind === 'tie') {
-      parts.push(`<path class="tab-digits-tech-line" d="M ${tabDigitsNum(x1)} ${tabDigitsNum(y + L.lineGap * 0.3)} Q ${tabDigitsNum(midX)} ${tabDigitsNum(y + L.lineGap * 0.92)} ${tabDigitsNum(x2)} ${tabDigitsNum(y + L.lineGap * 0.3)}"></path>`);
+      const tieBase = y + Math.max(L.lineGap * 0.3, fnt * 0.58);
+      const tiePeak = tieBase + Math.max(L.lineGap * 0.5, fnt * 0.5);
+      parts.push(`<path class="tab-digits-tech-line" d="M ${tabDigitsNum(x1)} ${tabDigitsNum(tieBase)} Q ${tabDigitsNum(midX)} ${tabDigitsNum(tiePeak)} ${tabDigitsNum(x2)} ${tabDigitsNum(tieBase)}"></path>`);
     } else if (link.kind === 'slide') {
+      // 0.933: слайд едет НАД цифрами, а не сквозь них.
       const up = b.digit.fret >= a.digit.fret;
-      const dy = L.lineGap * 0.22;
-      parts.push(`<line class="tab-digits-tech-line tab-digits-tech-slide" x1="${tabDigitsNum(x1)}" y1="${tabDigitsNum(y + (up ? dy : -dy))}" x2="${tabDigitsNum(x2)}" y2="${tabDigitsNum(y + (up ? -dy : dy))}"></line>`);
+      const dy = Math.max(L.lineGap * 0.22, fnt * 0.3);
+      const baseY = y - clearUp;
+      const y1 = up ? baseY : baseY - dy;
+      const y2 = up ? baseY - dy : baseY;
+      parts.push(`<line class="tab-digits-tech-line tab-digits-tech-slide" x1="${tabDigitsNum(x1)}" y1="${tabDigitsNum(y1)}" x2="${tabDigitsNum(x2)}" y2="${tabDigitsNum(y2)}"></line>`);
     }
   });
   L.positions.forEach((p, posIndex) => {
@@ -28316,7 +28361,13 @@ function tabDigitsSvgMarkup(layout) {
       if (d.dead) return;
       const x = p.x, y = d.y, gap = L.lineGap;
       let slot = 0;
-      const aboveY = () => y - gap * (0.58 + slot++ * 0.42);
+      const aboveY = () => {
+        const slotOff = slot++;
+        // 0.933 (B-137 п.2): верхняя струна — техники над станом стеком вверх;
+        // остальные — межструнный слот, но не ниже верха чернил своей цифры.
+        if (d.string === L.strings - 1) return L.staffTop - d.font * (0.55 + slotOff * 0.48);
+        return y - Math.max(gap * 0.58, d.font * 0.62) - slotOff * Math.max(gap * 0.42, d.font * 0.52);
+      };
       if (d.accent === 1 || d.accent === 2) {
         parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(x)}" y="${tabDigitsNum(aboveY())}" font-size="${tabDigitsNum(Math.max(6, Math.min(14, d.font * 0.66)))}" text-anchor="middle" dominant-baseline="central">${d.accent === 2 ? '^' : '>'}</text>`);
       }
@@ -28342,7 +28393,8 @@ function tabDigitsSvgMarkup(layout) {
         const endX = nextPos && nextPos.x > p.x ? nextPos.x : p.x + Math.max(18, (p.room || 18) * 0.8);
         const bendPts = d.bend.filter((pt) => Array.isArray(pt) && pt.length >= 2
           && Number.isFinite(pt[0]) && Number.isFinite(pt[1]));
-        // 0.922: кривая бенда на верхней струне не должна уходить выше стана.
+        // 0.933: бенд идёт в резервный воздух над станом (как в редакторе);
+        // ограничитель — только верх холста.
         const bendRiseMax = bendPts.reduce((m, pt) => Math.max(m, Math.min(3, Math.max(0, pt[1])) * gap * 0.24), 0);
         const by = Math.max(aboveY(), bendRiseMax + 2);
         if (bendPts.length) {
@@ -28360,7 +28412,7 @@ function tabDigitsSvgMarkup(layout) {
         }
       }
       if (d.pm) {
-        const cy = Math.min(y + gap * 0.62, h - 2);
+        const cy = Math.min(y + (d.string === 0 ? Math.max(gap * 0.62, d.font * 0.6) : gap * 0.62), h - 2);
         const sp = Math.max(3, d.font * 0.22);
         const r = Math.max(0.9, d.font * 0.05);
         [-sp, 0, sp].forEach((off) => {
@@ -28370,10 +28422,11 @@ function tabDigitsSvgMarkup(layout) {
       if (d.slide && d.slide !== 'legato' && d.slide !== 'shift') {
         const hw = d.w / 2;
         let sx1 = null, sy1 = 0, sx2 = 0, sy2 = 0;
-        if (d.slide === 'in-below') { sx1 = x - hw - 5; sy1 = y + gap * 0.34; sx2 = x - hw - 1.5; sy2 = y - gap * 0.05; }
-        else if (d.slide === 'in-above') { sx1 = x - hw - 5; sy1 = y - gap * 0.34; sx2 = x - hw - 1.5; sy2 = y + gap * 0.05; }
-        else if (d.slide === 'out-up') { sx1 = x + hw + 1.5; sy1 = y + gap * 0.05; sx2 = x + hw + 5; sy2 = y - gap * 0.34; }
-        else if (d.slide === 'out-down') { sx1 = x + hw + 1.5; sy1 = y - gap * 0.05; sx2 = x + hw + 5; sy2 = y + gap * 0.34; }
+        const sd = Math.max(gap * 0.34, d.font * 0.32);
+        if (d.slide === 'in-below') { sx1 = x - hw - 5; sy1 = y + sd; sx2 = x - hw - 1.5; sy2 = y - d.font * 0.06; }
+        else if (d.slide === 'in-above') { sx1 = x - hw - 5; sy1 = y - sd; sx2 = x - hw - 1.5; sy2 = y + d.font * 0.06; }
+        else if (d.slide === 'out-up') { sx1 = x + hw + 1.5; sy1 = y + d.font * 0.06; sx2 = x + hw + 5; sy2 = y - sd; }
+        else if (d.slide === 'out-down') { sx1 = x + hw + 1.5; sy1 = y - d.font * 0.06; sx2 = x + hw + 5; sy2 = y + sd; }
         if (sx1 != null) {
           parts.push(`<line class="tab-digits-tech-line tab-digits-tech-slide" x1="${tabDigitsNum(sx1)}" y1="${tabDigitsNum(sy1)}" x2="${tabDigitsNum(sx2)}" y2="${tabDigitsNum(sy2)}"></line>`);
         }
