@@ -138,12 +138,12 @@ function extractFn(name) {
   );
 
   assert(
-    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight)"),
+    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap)"),
     'пейлоад передаёт границу служебной зоны в кадрирование (0.936)',
   );
 
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
-  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0)'),
+  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null)'),
     'картинка кадрируется по offsetLeft и режет служебную зону (0.936)');
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
@@ -167,6 +167,8 @@ const rulerCode = [
   extractFn('tabThumbRulerMarks'),
   extractFn('tabThumbRulerGradient'),
   extractFn('tabThumbRulerSteps'),
+  extractFn('tabThumbBarRemap'),
+  extractFn('tabThumbRemapPathD'),
   extractFn('tabThumbRulerHtml'),
 ].join('\n');
 
@@ -197,7 +199,7 @@ function makeRuler(anchorsOverride) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml };',
+    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml, tabThumbBarRemap, tabThumbRemapPathD };',
     sandbox,
   );
   return sandbox.__api;
@@ -349,6 +351,53 @@ const oneBar = [
   const eighthHtml = api.tabThumbRulerHtml({}, { b: 4, t: '4/4' }, 320, 0);
   assert(eighthHtml.subticks === '', 'шаг 1 не даёт подсетки');
   ok('Сборка: проценты считаются от обрезанной картинки, «1» у кромки, засечки из токена темы');
+}
+
+
+// =====================================================================
+// 4. 0.940: такты перераспределяются по слотам карточки (границы ховера)
+// =====================================================================
+{
+  // alphaTab разложил такты неравномерно: barX на 30 / 210 / 410 при
+  // off=20 и ширине картинки 450. Слоты по долям: границы на 0, 1/3, 2/3
+  // пролёта [0, 410] обрезанной картинки.
+  const anchors940 = [
+    { start: 0, dur: 1, x0: 90, x1: 120, onX: 90, barX: 30, bar: 0, placeholder: false },
+    { start: 1, dur: 1, x0: 120, x1: 150, onX: 120, barX: 30, bar: 0, placeholder: false },
+    { start: 2, dur: 1, x0: 150, x1: 180, onX: 150, barX: 30, bar: 0, placeholder: false },
+    { start: 3, dur: 1, x0: 180, x1: 210, onX: 180, barX: 30, bar: 0, placeholder: false },
+    { start: 4, dur: 1, x0: 210, x1: 260, onX: 210, barX: 210, bar: 1, placeholder: false },
+    { start: 5, dur: 1, x0: 260, x1: 310, onX: 260, barX: 210, bar: 1, placeholder: false },
+    { start: 6, dur: 1, x0: 310, x1: 360, onX: 310, barX: 210, bar: 1, placeholder: false },
+    { start: 7, dur: 1, x0: 360, x1: 410, onX: 360, barX: 210, bar: 1, placeholder: false },
+    { start: 8, dur: 1, x0: 410, x1: 415, onX: 410, barX: 410, bar: 2, placeholder: false },
+    { start: 9, dur: 1, x0: 415, x1: 420, onX: 415, barX: 410, bar: 2, placeholder: false },
+    { start: 10, dur: 1, x0: 420, x1: 425, onX: 420, barX: 410, bar: 2, placeholder: false },
+    { start: 11, dur: 1, x0: 425, x1: 430, onX: 425, barX: 410, bar: 2, placeholder: false },
+  ];
+  const api = makeRuler(anchors940);
+  const remap = api.tabThumbBarRemap(anchors940, 20, 12);
+  assert(remap, 'отображение тактов построено для трёх тактов');
+  assert(Math.abs(remap.apply(10)) < 1e-9, 'начало пролёта остаётся на месте (0)');
+  assert(Math.abs(remap.apply(190) - 410 / 3) < 1e-6, 'черта второго такта переехала на слот 1/3');
+  assert(Math.abs(remap.apply(390) - (2 * 410) / 3) < 1e-6, 'черта третьего такта переехала на слот 2/3');
+  assert(Math.abs(remap.apply(410) - 410) < 1e-9, 'конец пролёта остаётся на месте');
+  assert(api.tabThumbBarRemap(oneBar, 0, 4) === null, 'один такт не перераспределяется');
+
+  const html = api.tabThumbRulerHtml({}, { b: 12, t: '4/4' }, 450, 20);
+  const lefts = [...html.counts.matchAll(/left:([\d.]+)%/g)].map((m) => Number(m[1]));
+  assert(lefts.length === 12, 'подписи всех 12 долей на месте');
+  assert(Math.abs(lefts[0] - 10.5942) < 0.01, '«1» первого такта — под первой цифрой после перераспределения');
+  assert(Math.abs(lefts[4] - 31.7829) < 0.01, '«1» второго такта — на границе слота 1/3');
+  assert(Math.abs(lefts[8] - 63.5659) < 0.01, '«1» третьего такта — на границе слота 2/3');
+
+  const F = (v) => 20 + remap.apply(v - 20);
+  assert(
+    api.tabThumbRemapPathD('M30 5L210 5H410V430', F) === 'M 20 5 L 156.67 5 H 293.33 V 430',
+    'путь черты и линии стана переписывается по точкам через отображение',
+  );
+  assert(api.tabThumbRemapPathD('m10 5l20 0', F) === null, 'относительный путь не переписывается (сдвиг целиком)');
+  ok('0.940: тактовые черты на границах тактовых слотов, линейка едет за ними');
 }
 
 console.log('\nитого: ' + passed + ' групп OK');

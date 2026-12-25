@@ -17110,7 +17110,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.939</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.940</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -26957,7 +26957,172 @@ function tabThumbDecorate(clone, outFretList = '') {
   return clone;
 }
 
-function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0) {
+// 0.940: перераспределение тактов миниатюры по слотам карточки. alphaTab
+// раскладывает такты по густоте нот (густой такт — шире), а карточка в
+// сетке делится на равные тактовые слоты (те самые .tab-bar-slot, что
+// подсвечиваются ховером), ячейки Ленты — по долям. Владелец: «тактовые
+// черты должны быть на месте, где проходят границы ховера; двигай не
+// ховер, а тактовые черты». Сегменты тактов (barX..barX) отображаются на
+// слоты пропорционально долям внутри того же общего пролёта обрезанной
+// картинки: общая ширина и крайние кромки не меняются, едут только
+// внутренние границы. Один такт — перераспределять нечего (null).
+function tabThumbBarRemap(anchors, off, totalBeats) {
+  const list = (Array.isArray(anchors) ? anchors : [])
+    .filter((a) => a && a.dur > 1e-9 && Number.isFinite(a.x0) && Number.isFinite(a.x1))
+    .slice()
+    .sort((a, b) => a.start - b.start);
+  if (!list.length || !(totalBeats > 0)) return null;
+  const offN = Number(off) || 0;
+  const byBar = new Map();
+  let lastEnd = -Infinity;
+  for (const a of list) {
+    let seg = byBar.get(a.bar);
+    if (!seg) {
+      seg = {
+        bar: a.bar,
+        startBeat: a.start,
+        barX: Number.isFinite(a.barX) ? a.barX : a.x0,
+        anyReal: false,
+        x1: -Infinity,
+      };
+      byBar.set(a.bar, seg);
+    }
+    if (a.start < seg.startBeat) seg.startBeat = a.start;
+    if (!a.placeholder) {
+      seg.anyReal = true;
+      if (a.x1 > seg.x1) seg.x1 = a.x1;
+    }
+  }
+  const bars = [...byBar.values()].filter((s) => s.anyReal).sort((p, q) => p.startBeat - q.startBeat);
+  if (bars.length < 2) return null;
+  for (const b of bars) if (b.x1 > lastEnd) lastEnd = b.x1;
+  const spanC = lastEnd - offN;
+  const firstStart = bars[0].startBeat;
+  const totalSpan = Number(totalBeats) - firstStart;
+  if (!(spanC > 0) || !(totalSpan > 0) || !Number.isFinite(lastEnd)) return null;
+  const segs = [];
+  for (let i = 0; i < bars.length; i++) {
+    const from = bars[i].barX - offN;
+    const to = i + 1 < bars.length ? bars[i + 1].barX - offN : spanC;
+    const tFrom = ((bars[i].startBeat - firstStart) / totalSpan) * spanC;
+    const tTo = i + 1 < bars.length
+      ? ((bars[i + 1].startBeat - firstStart) / totalSpan) * spanC
+      : spanC;
+    if (!(to > from) || !(tTo > tFrom)) return null;
+    segs.push({ from, to, tFrom, tTo });
+  }
+  function apply(x) {
+    if (!Number.isFinite(x)) return x;
+    let s = segs[segs.length - 1];
+    for (const sg of segs) {
+      if (x < sg.to) { s = sg; break; }
+    }
+    return s.tFrom + ((x - s.from) / (s.to - s.from)) * (s.tTo - s.tFrom);
+  }
+  return { off: offN, segs, span: spanC, apply };
+}
+
+// Перепись x-координат абсолютного пути через функцию F: точки едут на
+// новые места, дуги через границу тактов сохраняют концы на своих нотах.
+// Относительные команды не разбираем — возвращаем null, и вызывающий
+// сдвинет путь целиком.
+function tabThumbRemapPathD(d, F) {
+  if (typeof d !== 'string' || !d || typeof F !== 'function') return null;
+  const tokens = d.match(/[MLHVCSQTAZmlhvcsqtaz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g);
+  if (!tokens) return null;
+  const fmt = (v) => String(Math.round(v * 100) / 100);
+  const out = [];
+  let cmd = '';
+  let idx = 0;
+  for (const tok of tokens) {
+    if (/^[MLHVCSQTAZmlhvcsqtaz]$/.test(tok)) {
+      if (tok !== tok.toUpperCase()) return null;
+      cmd = tok;
+      idx = 0;
+      out.push(tok);
+      continue;
+    }
+    const num = parseFloat(tok);
+    if (!Number.isFinite(num) || !cmd || cmd === 'Z') return null;
+    let isX = false;
+    if (cmd === 'H') isX = true;
+    else if (cmd === 'V') isX = false;
+    else if (cmd === 'A') isX = (idx % 7 === 5);
+    else isX = (idx % 2 === 0);
+    out.push(isX ? fmt(F(num)) : tok);
+    idx += 1;
+  }
+  return out.join(' ');
+}
+
+// 0.940: двигаем нарисованное через отображение тактов. Тексты (цифры
+// ладов, техника) только сдвигаются по x — глиф не тянется; пути
+// переписываются по точкам (линии стана, тактовые черты, дуги и бенды
+// сохраняют форму и стыковку); элементы с transform и относительные
+// пути сдвигаются целиком на величину своего центра.
+function tabThumbRemapSvgX(clone, remap) {
+  if (!clone || !clone.querySelectorAll || !remap || typeof remap.apply !== 'function') return;
+  const off = Number(remap.off) || 0;
+  const fmt = (v) => String(Math.round(v * 100) / 100);
+  const F = (v) => off + remap.apply(v - off);
+  const shiftEl = (el, cx) => {
+    if (!Number.isFinite(cx)) return;
+    const dx = F(cx) - cx;
+    if (Math.abs(dx) < 0.01) return;
+    const cur = el.getAttribute('transform') || '';
+    el.setAttribute('transform', ('translate(' + fmt(dx) + ' 0) ' + cur).trim());
+  };
+  const bboxCx = (el) => {
+    try {
+      const b = el.getBBox();
+      return b ? b.x + b.width / 2 : NaN;
+    } catch (_) { return NaN; }
+  };
+  clone.querySelectorAll('path, text, rect, line, circle, ellipse, polygon, polyline, use').forEach((el) => {
+    try {
+      if (el.closest && el.closest('defs')) return;
+      const tag = String(el.localName || el.tagName || '').toLowerCase();
+      const hasT = !!el.getAttribute('transform');
+      const num = (name) => parseFloat(el.getAttribute(name));
+      if (tag === 'path') {
+        if (hasT) { shiftEl(el, bboxCx(el)); return; }
+        const nd = tabThumbRemapPathD(el.getAttribute('d'), F);
+        if (nd === null) shiftEl(el, bboxCx(el));
+        else el.setAttribute('d', nd);
+      } else if (tag === 'text' || tag === 'use') {
+        if (hasT) { shiftEl(el, num('x')); return; }
+        const x = num('x');
+        if (Number.isFinite(x)) el.setAttribute('x', fmt(F(x)));
+      } else if (tag === 'rect') {
+        if (hasT) { shiftEl(el, num('x')); return; }
+        const x = num('x');
+        const w = num('width');
+        if (Number.isFinite(x)) {
+          el.setAttribute('x', fmt(F(x)));
+          if (Number.isFinite(w) && w >= 0) el.setAttribute('width', fmt(Math.max(0, F(x + w) - F(x))));
+        }
+      } else if (tag === 'line') {
+        if (hasT) { shiftEl(el, bboxCx(el)); return; }
+        const x1 = num('x1');
+        const x2 = num('x2');
+        if (Number.isFinite(x1)) el.setAttribute('x1', fmt(F(x1)));
+        if (Number.isFinite(x2)) el.setAttribute('x2', fmt(F(x2)));
+      } else if (tag === 'circle' || tag === 'ellipse') {
+        if (hasT) { shiftEl(el, num('cx')); return; }
+        const cx = num('cx');
+        if (Number.isFinite(cx)) el.setAttribute('cx', fmt(F(cx)));
+      } else if (tag === 'polygon' || tag === 'polyline') {
+        if (hasT) { shiftEl(el, bboxCx(el)); return; }
+        const pts = el.getAttribute('points');
+        if (!pts) return;
+        const nums = pts.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) || [];
+        el.setAttribute('points', nums.map((tok, i) => (i % 2 === 0 ? fmt(F(parseFloat(tok))) : tok)).join(' '));
+      }
+    } catch (_) { /* один элемент не ломает картинку целиком */ }
+  });
+}
+
+function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null) {
   if (!svgEl) return '';
   const clone = svgEl.cloneNode(true);
   // 0.936: глифы служебной зоны (ключ TAB и размер) убираем из картинки по
@@ -26971,6 +27136,10 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
       if (Number.isFinite(x) && x < serviceRight - 6) tel.remove();
     });
   }
+  // 0.940: такты перераспределяются по слотам карточки — тактовые черты
+  // встают на границы ховера (.tab-bar-slot), а не на места раскладки
+  // alphaTab. Ховер и слоты остаются как есть.
+  if (barRemap) tabThumbRemapSvgX(clone, barRemap);
   // Служебную подпись alphaTab в клетке не показываем.
   const w = parseFloat(svgEl.getAttribute('width')) || svgEl.getBoundingClientRect().width || 320;
   const h = parseFloat(svgEl.getAttribute('height')) || svgEl.getBoundingClientRect().height || 100;
@@ -27062,22 +27231,27 @@ async function tabThumbRenderPayload(spec, width) {
     if (Number.isFinite(onX) && onX < serviceRight) serviceRight = onX;
   }
   if (!Number.isFinite(serviceRight)) serviceRight = 0;
-  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight);
+  const offB = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWidth - 24)));
+  const spanB = Math.max(1, svgWidth - offB);
+  // 0.940: перераспределение тактов по слотам карточки (см. tabThumbBarRemap).
+  const barRemap = tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0);
+  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap);
   if (!svg) return null;
   const ruler = tabThumbRulerHtml(built, spec, svgWidth, offsetLeft);
   // 0.938: позиции тактовых черт в обрезанной картинке — Лента ставит по
   // ним «1» и черту линейки ровно на черту стана.
   const bars = [];
   {
-    const offB = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWidth - 24)));
-    const spanB = Math.max(1, svgWidth - offB);
     const seenBars = new Set();
     for (const a of anchors) {
       if (seenBars.has(a.bar)) continue;
       seenBars.add(a.bar);
       // 0.939: у первого такта позиция «1» — под первой цифрой (onX), как в сетке.
-      const bx = seenBars.size === 1 && Number.isFinite(a.onX) ? a.onX
+      // 0.940: позиция едет через то же перераспределение, что и картинка, —
+      // черта у линейки Ленты окажется ровно на черте стана в новом виде.
+      let bx = seenBars.size === 1 && Number.isFinite(a.onX) ? a.onX
         : (Number.isFinite(a.barX) ? a.barX : a.x0);
+      if (barRemap) bx = offB + barRemap.apply(bx - offB);
       bars.push({ start: a.start, frac: Math.round(Math.min(1, Math.max(0, (bx - offB) / spanB)) * 1e6) / 1e6 });
     }
   }
@@ -27249,8 +27423,14 @@ function tabThumbRulerHtml(built, spec, width, offsetLeft) {
   const beatsPerBar = Math.max(1, Math.round(getGridUnitsPerBar(sig)));
   const steps = tabThumbRulerSteps(anchors);
   const totalBeats = Number(spec && spec.b) || 0;
+  // 0.940: те же слоты, что и у картинки (tabThumbBarRemap): «1» и засечки
+  // встают на перенесённые тактовые черты, а не на исходные barX alphaTab.
+  const barRemap = tabThumbBarRemap(anchors, off, totalBeats);
   const marks = tabThumbRulerMarks(anchors, totalBeats, steps, beatsPerBar)
-    .map((m) => Object.assign(m, { frac: Math.min(1, Math.max(0, (m.x - off) / span)) }));
+    .map((m) => {
+      if (barRemap) m.x = off + barRemap.apply(m.x - off);
+      return Object.assign(m, { frac: Math.min(1, Math.max(0, (m.x - off) / span)) });
+    });
   const counts = marks
     .filter((m) => m.label)
     .map((m) => {
