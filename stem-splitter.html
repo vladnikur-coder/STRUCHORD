@@ -93,6 +93,7 @@
   <div class="row">
     <button id="runBtn" class="primary" type="button" disabled>Разделить на стемы</button>
     <button id="cancelBtn" type="button" disabled>Отменить</button>
+    <button id="copyDiagBtn" type="button">📋 Копировать диагностику</button>
   </div>
   <div class="progress-wrap" id="progressWrap"><div id="progressFill"></div></div>
   <div id="statusText"></div>
@@ -1173,6 +1174,114 @@ seekRange.addEventListener('input', () => {
   const t = parseFloat(seekRange.value) || 0;
   if (playerPlaying) startPlayer(t);
   else { playerStartOffset = t; updatePlayerUi(); }
+});
+
+
+// Diagnostics copy button: device + browser + capabilities + page log,
+// in one clipboard text the owner can paste into chat after a run.
+const copyDiagBtn = $('copyDiagBtn');
+async function collectDiagnosticsText() {
+  const lines = [];
+  const nav = navigator;
+  lines.push('=== stem-splitter diagnostics ===');
+  lines.push('time: ' + new Date().toISOString());
+  lines.push('url: ' + location.href);
+  lines.push('userAgent: ' + nav.userAgent);
+  lines.push('platform: ' + nav.platform);
+  if (nav.userAgentData && nav.userAgentData.getHighEntropyValues) {
+    try {
+      const h = await nav.userAgentData.getHighEntropyValues(['platform', 'platformVersion', 'architecture', 'model', 'uaFullVersion', 'bitness', 'wow64']);
+      lines.push('userAgentData: ' + JSON.stringify(h));
+    } catch (_) {}
+  }
+  lines.push('vendor: ' + nav.vendor + ' | language: ' + nav.language + ' | languages: ' + (nav.languages || []).join(','));
+  lines.push('timezone: ' + Intl.DateTimeFormat().resolvedOptions().timeZone);
+  lines.push('cores: ' + nav.hardwareConcurrency + ' | deviceMemory: ' + (nav.deviceMemory || '?') + ' | maxTouchPoints: ' + nav.maxTouchPoints);
+  lines.push('screen: ' + screen.width + 'x' + screen.height + ' avail ' + screen.availWidth + 'x' + screen.availHeight + ' dpr ' + window.devicePixelRatio + ' colorDepth ' + screen.colorDepth + ' orientation ' + (screen.orientation ? screen.orientation.type : '?'));
+  lines.push('pointer coarse: ' + window.matchMedia('(pointer: coarse)').matches + ' | dark scheme: ' + window.matchMedia('(prefers-color-scheme: dark)').matches);
+  lines.push('WebGPU API: ' + (('gpu' in nav) ? 'yes' : 'no'));
+  if ('gpu' in nav) {
+    try {
+      const adapter = await nav.gpu.requestAdapter();
+      if (!adapter) {
+        lines.push('WebGPU adapter: none');
+      } else {
+        const info = adapter.info || {};
+        lines.push('WebGPU adapter: ' + JSON.stringify({ vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description, isFallbackAdapter: info.isFallbackAdapter }));
+        if (adapter.limits) lines.push('WebGPU limits: maxBufferSize=' + adapter.limits.maxBufferSize + ' maxComputeWorkgroupStorageSize=' + adapter.limits.maxComputeWorkgroupStorageSize);
+        if (adapter.features) { try { lines.push('WebGPU features: ' + [...adapter.features].join(',')); } catch (_) {} }
+      }
+    } catch (e) { lines.push('WebGPU adapter error: ' + (e && e.message ? e.message : e)); }
+  }
+  try {
+    const cv = document.createElement('canvas');
+    const gl2 = cv.getContext('webgl2');
+    const gl = gl2 || cv.getContext('webgl');
+    if (gl) {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      const vendor = ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+      lines.push('WebGL2: ' + !!gl2 + ' | renderer: ' + renderer + ' | vendor: ' + vendor);
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+    } else {
+      lines.push('WebGL: none');
+    }
+  } catch (e) { lines.push('WebGL error: ' + (e && e.message ? e.message : e)); }
+  lines.push('WebAssembly: ' + (typeof WebAssembly !== 'undefined'));
+  try {
+    const simdBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 5, 3, 1, 0, 1, 7, 5, 1, 1, 109, 3, 109, 111, 100, 0, 0, 10, 10, 1, 8, 1, 127, 253, 15, 0, 11]);
+    lines.push('WASM SIMD: ' + WebAssembly.validate(simdBytes));
+  } catch (e) { lines.push('WASM SIMD error: ' + (e && e.message ? e.message : e)); }
+  let sab = false;
+  try { sab = typeof SharedArrayBuffer !== 'undefined' && new SharedArrayBuffer(8).byteLength === 8; } catch (_) {}
+  lines.push('SharedArrayBuffer: ' + sab + ' | crossOriginIsolated: ' + !!self.crossOriginIsolated);
+  lines.push('Workers: ' + (typeof Worker !== 'undefined') + ' | CacheStorage: ' + ('caches' in self));
+  try {
+    if (nav.storage && nav.storage.estimate) {
+      const est = await nav.storage.estimate();
+      lines.push('storage estimate: usage=' + est.usage + ' quota=' + est.quota);
+    }
+  } catch (_) {}
+  try {
+    if ('caches' in self) {
+      const keys = await caches.keys();
+      lines.push('cache names: ' + keys.join(', '));
+    }
+  } catch (_) {}
+  if (nav.connection) {
+    try { lines.push('connection: ' + JSON.stringify({ effectiveType: nav.connection.effectiveType, downlink: nav.connection.downlink, rtt: nav.connection.rtt, saveData: nav.connection.saveData })); } catch (_) {}
+  }
+  const selected = document.querySelector('input[name="stemModel"]:checked');
+  lines.push('selected model: ' + (selected ? selected.value : '?'));
+  lines.push('loaded audio: ' + (audioData ? audioData.name : 'none'));
+  lines.push('page log so far:');
+  lines.push(logEl.textContent || '(empty)');
+  return lines.join('\n');
+}
+copyDiagBtn.addEventListener('click', async () => {
+  const text = await collectDiagnosticsText();
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch (_) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand('copy');
+      ta.remove();
+    } catch (__) {}
+  }
+  if (ok) {
+    setStatus('Диагностика скопирована в буфер обмена — вставьте её в чат.');
+    log('Диагностика скопирована (' + text.length + ' символов).');
+  } else {
+    log('Не удалось скопировать автоматически. Текст диагностики:\n' + text);
+    setStatus('Не смог скопировать сам — текст диагностики добавлен в лог ниже.', true);
+  }
 });
 
 runBtn.addEventListener('click', async () => {
