@@ -130,6 +130,7 @@ function extractFn(name) {
     HTML.includes('.tab-insert-body .tab-thumb svg { width: 100%; height: 100%; display: block; overflow: visible; }'),
     'балки у нижней кромки viewBox не режутся: overflow visible у картинки (0.951)',
   );
+  assert(HTML.includes('spec && spec.dur ? 12 : 0'), 'сетке нижний запас системы под штили/балки (0.953)');
 
   // 0.938: тактовые черты — ровно на «1»: якоря несут barX, счёт кусочно-линеен
   // между чертами, Лента получает позиции черт в пейлоаде.
