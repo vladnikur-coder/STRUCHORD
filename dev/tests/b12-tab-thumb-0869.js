@@ -120,8 +120,8 @@ function extractFn(name) {
   // alphaTab (ShowWithBeams) и без своей линейки; Лента и превью
   // редактора прежним путём (Hidden + линейка).
   assert(
-    HTML.includes('? alphaTab.TabRhythmMode.ShowWithBeams') && HTML.includes(': alphaTab.TabRhythmMode.Hidden;'),
-    'ритм миниатюр гейтится spec.dur: сетка — ShowWithBeams, прочие — Hidden (0.949)',
+    HTML.includes('? alphaTab.TabRhythmMode.ShowWithBars') && HTML.includes(': alphaTab.TabRhythmMode.Hidden;'),
+    'ритм миниатюр гейтится spec.dur: сетка — балки ShowWithBars, прочие — Hidden (0.949/0.950)',
   );
   assert(HTML.includes('thumbSpecObj.dur = 1'), 'сетка ставит spec.dur рядом с nat (0.949)');
   assert(HTML.includes('!thumbSpecObj.dur'), 'в сетке разметки линейки счёта нет (0.949)');
