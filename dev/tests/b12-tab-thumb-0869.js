@@ -132,6 +132,7 @@ function extractFn(name) {
   );
   assert(HTML.includes('spec && spec.dur ? 12 : 0'), 'сетке нижний запас системы под штили/балки (0.953)');
   assert(HTML.includes('serviceRight - 14'), 'кромка кадрирования — от центра первой ноты: «4/4» не остаётся в узкой клетке (0.954)');
+  assert(HTML.includes('maxX < firstBeatX0 - 1'), 'глифы ключа/размера удаляются патчами целиком левее первого бита (0.955)');
 
   // 0.938: тактовые черты — ровно на «1»: якоря несут barX, счёт кусочно-линеен
   // между чертами, Лента получает позиции черт в пейлоаде.
@@ -173,12 +174,12 @@ function extractFn(name) {
   );
 
   assert(
-    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap)"),
+    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0)"),
     'пейлоад передаёт границу служебной зоны в кадрирование (0.936)',
   );
 
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
-  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null)'),
+  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0)'),
     'картинка кадрируется по offsetLeft и режет служебную зону (0.936)');
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под

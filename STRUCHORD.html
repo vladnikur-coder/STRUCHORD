@@ -17129,7 +17129,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.954</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.955</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27340,7 +27340,7 @@ function tabThumbRemapSvgX(clone, remap) {
   });
 }
 
-function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null) {
+function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0) {
   if (!svgEl) return '';
   const clone = svgEl.cloneNode(true);
   // 0.936: глифы служебной зоны (ключ TAB и размер) убираем из картинки по
@@ -27357,6 +27357,25 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
       // целиком уезжала под порог −6 и удалялась (штиль без цифры).
       const tw = (tel.textContent || '').trim().length * 9;
       if (x + tw / 2 < serviceRight - 6) tel.remove();
+    });
+  }
+  // 0.955: глифы ключа и размера — патчи первого бита целиком левее его
+  // visualBounds.x; в узкой клетке кромка viewBox их не срезает (система
+  // сжата, первый якорь — пауза). Удаляем патчи целиком левее первого
+  // бита; пауза и ноты первого бита правее кромки и не трогаются.
+  // Относительные команды и дуги не разбираем — такие патчи оставляем.
+  if (Number.isFinite(firstBeatX0) && firstBeatX0 > 0) {
+    clone.querySelectorAll('path').forEach((pel) => {
+      const d = pel.getAttribute('d') || '';
+      if (!d || /[AHVahvmlcqst]/.test(d)) return;
+      const nums = d.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi);
+      if (!nums || !nums.length) return;
+      let maxX = -Infinity;
+      for (let k = 0; k < nums.length; k += 2) {
+        const v = parseFloat(nums[k]);
+        if (v > maxX) maxX = v;
+      }
+      if (maxX < firstBeatX0 - 1) pel.remove();
     });
   }
   // 0.940: такты перераспределяются по слотам карточки — тактовые черты
@@ -27455,6 +27474,7 @@ async function tabThumbRenderPayload(spec, width) {
   const anchors = tabThumbBeatAnchors(built);
   let offsetLeft = 0;
   let serviceRight = Infinity;
+  let firstBeatX0 = 0;
   if (anchors.length) {
     let first = Infinity;
     for (const a of anchors) {
@@ -27462,6 +27482,7 @@ async function tabThumbRenderPayload(spec, width) {
       const onX = Number.isFinite(a.onX) ? a.onX : a.x0;
       if (Number.isFinite(onX) && onX < serviceRight) serviceRight = onX;
     }
+    firstBeatX0 = Number.isFinite(first) ? first : 0;
     // 0.954: кромку кадрирования считаем от центра первой ноты, а не от
     // левого края бита: в узкой клетке alphaTab сжимает систему, край
     // бита оказывается левее размера, и «4/4» оставался в картинке
@@ -27477,7 +27498,7 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
   // дефолтных местах alphaTab, карточка вписывает картинку целиком.
   const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
-  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap);
+  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0);
   if (!svg) return null;
   // 0.949: сетке (spec.dur) своя линейка не нужна — ритм читается по
   // нотам; счёт и засечки остаются превью редактора (Ленте их рисует
