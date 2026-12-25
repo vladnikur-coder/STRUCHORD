@@ -12,7 +12,7 @@
 // (например, struchord-v2) — иначе браузер продолжит показывать
 // старую закэшированную версию, потому что имя кэша не поменялось.
 
-const CACHE_NAME = 'struchord-v927';
+const CACHE_NAME = 'struchord-v928';
 
 // Список файлов, которые нужно закэшировать сразу при установке.
 // './' добавлен на случай, если приложение открывают по адресу
@@ -46,6 +46,18 @@ self.addEventListener('activate', (event) => {
       .then(() => self.clients.claim())
   );
 });
+
+function withIsolationHeaders(response) {
+  if (!response) return response;
+  try {
+    const headers = new Headers(response.headers);
+    headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+    return new Response(response.clone().body, {
+      status: response.status, statusText: response.statusText, headers,
+    });
+  } catch (_) { return response; }
+}
 
 self.addEventListener('fetch', (event) => {
   // Обрабатываем только GET-запросы того же происхождения (сам файл
@@ -109,7 +121,16 @@ self.addEventListener('fetch', (event) => {
         .catch(() => cached); // сети нет — используем то, что было в кэше
 
       // Если в кэше уже что-то есть — отдаём мгновенно, не ждём сеть.
-      return cached || networkFetch;
+      const initial = cached || networkFetch;
+      // B-134.2 (0.928): COOP/COEP документу — иначе нет SharedArrayBuffer
+      // и ONNX-WASM идёт в один поток. credentialless не требует CORP от
+      // внешних ресурсов (CDN ORT и шрифты отдаются с CORS), credentials
+      // при этом не отправляются. Работает после перезагрузки страницы:
+      // документ, зарегистрировавший SW, ещё не изолирован.
+      if (event.request.mode === 'navigate') {
+        return initial.then((response) => withIsolationHeaders(response));
+      }
+      return initial;
     })
   );
 });

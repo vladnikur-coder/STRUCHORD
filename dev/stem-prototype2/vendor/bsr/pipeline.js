@@ -72,7 +72,7 @@ function makeFades(overlap) {
   return { fadeIn, fadeOut };
 }
 
-export async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, numWorkers = 2, stftWorkerUrl = './vendor/bsr/stft-worker.js', isCancelled }) {
+export async function separateStems({ audio, session, sessions, onProgress, overlapFrac = 0.25, numWorkers = 2, stftWorkerUrl = './vendor/bsr/stft-worker.js', isCancelled }) {
   const N = audio.left.length;
   const OVERLAP = Math.floor(CHUNK_SAMPLES * overlapFrac);
   const STEP = CHUNK_SAMPLES - OVERLAP;
@@ -146,48 +146,74 @@ export async function separateStems({ audio, session, onProgress, overlapFrac = 
     }
   }
 
-  // Prime the STFT pipeline: chunk 0's STFT begins before the loop's first run.
-  let stftPromise = (() => {
-    const { buf, start, len } = buildPlanarChunk(0);
-    return postStft(buf).then(r => ({ ...r, segStart: start, segLen: len }));
-  })();
-  let pendingIstft = null;
-  let avgInferMs = 0;
-
-  for (let seg = 0; seg < numSegments; seg++) {
-    if (isCancelled && isCancelled()) { pool.terminate(); throw new Error('cancelled'); }
-    const stft = await stftPromise;
-    if (seg + 1 < numSegments) {
-      const { buf, start: ns, len: nl } = buildPlanarChunk(seg + 1);
-      stftPromise = postStft(buf).then(r => ({ ...r, segStart: ns, segLen: nl }));
+  // Parallel lanes: one lane per session. STFT of upcoming segments is
+  // prefetched (bounded by the lane window), inference runs concurrently
+  // across sessions, iSTFT is pipelined behind inference, and mixSegment
+  // applies on completion — overlap-add sums are order-independent
+  // (fadeIn+fadeOut=1), so out-of-order assembly is exact.
+  const laneSessions = (sessions && sessions.length) ? sessions : [session];
+  const lanes = Math.max(1, laneSessions.length);
+  const stftCache = new Map();
+  const ensureStft = (idx) => {
+    if (!stftCache.has(idx)) {
+      const { buf, start, len } = buildPlanarChunk(idx);
+      stftCache.set(idx, postStft(buf).then(r => ({ ...r, segStart: start, segLen: len })));
     }
+    return stftCache.get(idx);
+  };
+  let nextSeg = 0;
+  let completedSeg = 0;
+  let firstError = null;
+  let avgInferMs = 0;
+  const pendingIstft = new Set();
 
-    const tIn1 = new ort.Tensor('float32', new Float32Array(stft.realBuf), [1, NUM_CHANNELS, stft.F, stft.T]);
-    const tIn2 = new ort.Tensor('float32', new Float32Array(stft.imagBuf), [1, NUM_CHANNELS, stft.F, stft.T]);
-    const tInfer = performance.now();
-    const out = await session.run({ spec_real: tIn1, spec_imag: tIn2 });
-    const inferMs = performance.now() - tInfer;
-    avgInferMs = avgInferMs === 0 ? inferMs : avgInferMs * 0.8 + inferMs * 0.2;
+  async function lane(sess) {
+    while (!firstError) {
+      if (isCancelled && isCancelled()) { firstError = firstError || new Error('cancelled'); return; }
+      const seg = nextSeg++;
+      if (seg >= numSegments) return;
+      try {
+        ensureStft(Math.min(numSegments - 1, seg + lanes));
+        const stft = await ensureStft(seg);
+        stftCache.delete(seg);
 
-    // .data is a view into ORT-owned memory; .slice() gives an owned buffer
-    // we can transfer to the worker without invalidating ORT's pointer.
-    const realCopy = out.out_spec_real.data.slice();
-    const imagCopy = out.out_spec_imag.data.slice();
-    tIn1.dispose(); tIn2.dispose();
-    out.out_spec_real.dispose(); out.out_spec_imag.dispose();
+        const tIn1 = new ort.Tensor('float32', new Float32Array(stft.realBuf), [1, NUM_CHANNELS, stft.F, stft.T]);
+        const tIn2 = new ort.Tensor('float32', new Float32Array(stft.imagBuf), [1, NUM_CHANNELS, stft.F, stft.T]);
+        const tInfer = performance.now();
+        const out = await sess.run({ spec_real: tIn1, spec_imag: tIn2 });
+        const inferMs = performance.now() - tInfer;
+        avgInferMs = avgInferMs === 0 ? inferMs : avgInferMs * 0.8 + inferMs * 0.2;
 
-    if (pendingIstft) mixSegment(await pendingIstft);
-    pendingIstft = postIstftBatch(realCopy, imagCopy, stft.F, stft.T, seg, stft.segStart, stft.segLen);
+        // .data is a view into ORT-owned memory; .slice() gives an owned buffer
+        // we can transfer to the worker without invalidating ORT's pointer.
+        const realCopy = out.out_spec_real.data.slice();
+        const imagCopy = out.out_spec_imag.data.slice();
+        tIn1.dispose(); tIn2.dispose();
+        out.out_spec_real.dispose(); out.out_spec_imag.dispose();
 
-    onProgress?.({
-      segment: seg + 1,
-      totalSegments: numSegments,
-      inferMs,
-      etaSec: (numSegments - seg - 1) * (avgInferMs / 1000),
-    });
+        const p = postIstftBatch(realCopy, imagCopy, stft.F, stft.T, seg, stft.segStart, stft.segLen)
+          .then((r) => { mixSegment(r); pendingIstft.delete(p); },
+                (e) => { if (!firstError) firstError = e; pendingIstft.delete(p); });
+        pendingIstft.add(p);
+
+        completedSeg++;
+        onProgress?.({
+          segment: completedSeg,
+          totalSegments: numSegments,
+          inferMs,
+          etaSec: Math.max(0, numSegments - completedSeg) / lanes * (avgInferMs / 1000),
+        });
+      } catch (e) {
+        if (!firstError) firstError = e;
+        return;
+      }
+    }
   }
-  if (pendingIstft) mixSegment(await pendingIstft);
+
+  await Promise.all(laneSessions.map((sess) => lane(sess)));
+  while (pendingIstft.size) await Promise.all([...pendingIstft]);
   pool.terminate();
+  if (firstError) throw firstError;
 
   return stems;
 }

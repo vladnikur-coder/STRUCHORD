@@ -108,4 +108,42 @@ await assert.rejects(
 );
 console.log('ok cancellation hook');
 
+// Parallel lanes: two sessions must actually overlap inference and
+// reconstruct identically (overlap-add is order-independent).
+{
+  const tracker = { active: 0, maxActive: 0 };
+  const makeSession = () => ({
+    async run(feeds) {
+      tracker.active++;
+      tracker.maxActive = Math.max(tracker.maxActive, tracker.active);
+      await new Promise((r) => setTimeout(r, 15));
+      tracker.active--;
+      const re = feeds.spec_real.data;
+      const im = feeds.spec_imag.data;
+      const per = re.length;
+      const outRe = new Float32Array(per * 6);
+      const outIm = new Float32Array(per * 6);
+      outRe.set(re, 0);
+      outIm.set(im, 0);
+      return {
+        out_spec_real: new FakeTensor('float32', outRe, [1, 6, 2, 0, 0]),
+        out_spec_imag: new FakeTensor('float32', outIm, [1, 6, 2, 0, 0]),
+      };
+    },
+  });
+  const par = await separateStems({
+    audio: { left, right },
+    sessions: [makeSession(), makeSession()],
+    numWorkers: 2,
+    overlapFrac: 0.25,
+  });
+  assert.strictEqual(tracker.maxActive, 2, `expected 2 concurrent runs, got ${tracker.maxActive}`);
+  let parErr = 0;
+  for (let i = 20000; i < N - 20000; i++) {
+    parErr = Math.max(parErr, Math.abs(par.bass[i] - left[i]), Math.abs(par.bass[N + i] - right[i]));
+  }
+  assert.ok(parErr < 5e-3, `parallel bass maxErr too large: ${parErr}`);
+  console.log(`ok parallel lanes: maxConcurrent=${tracker.maxActive}, bass maxErr=${parErr.toExponential(1)}`);
+}
+
 console.log('\nB-134 prototype2 pipeline checks completed.');

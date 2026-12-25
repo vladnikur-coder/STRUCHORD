@@ -157,6 +157,24 @@ setTimeout(async () => {
       assert.strictEqual(bt.stems.player.offset, 0, 'стоп сбрасывает позицию');
     });
 
+    check('0.928: замеры времени существуют и сброшены до запуска', () => {
+      const tm = bt.stems.getTimings();
+      assert(tm && typeof tm === 'object', 'getTimings отдаёт объект');
+      assert.strictEqual(tm.sessionMs, null);
+      assert.strictEqual(tm.inferMs, null);
+      assert.strictEqual(tm.segmentMs, null);
+      assert.strictEqual(tm.providerLabel, '');
+    });
+
+    check('0.928: sw.js ставит COOP/COEP только на навигации (потоки WASM)', () => {
+      const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+      assert(sw.includes("Cross-Origin-Embedder-Policy', 'credentialless'"), 'COEP credentialless');
+      assert(sw.includes("Cross-Origin-Opener-Policy', 'same-origin'"), 'COOP same-origin');
+      assert(sw.includes("event.request.mode === 'navigate'"), 'только документы, не все запросы');
+      assert(sw.includes("const CACHE_NAME = 'struchord-v928'"), 'кэш v928 парой с HTML');
+      assert.strictEqual((sw.match(/withIsolationHeaders/g) || []).length >= 2, true, 'хелпер определён и вызван');
+    });
+
     await sleep(50);
     console.log('done');
   } catch (error) {

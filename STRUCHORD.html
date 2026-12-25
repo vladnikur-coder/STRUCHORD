@@ -17132,7 +17132,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.927</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.928</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -99359,6 +99359,7 @@ function gpExportModal(title, bodyHtml, label) {
     running: false, cancel: false, status: '', phase: '', progress: -1,
     infer: null, timer: 0, startedAt: 0,
   };
+  const btStemsTimings = { providerLabel: '', sessionMs: null, warmupMs: null, inferMs: null, segmentMs: null, segments: null };
   const btStemPlayer = { ctx: null, items: [], playing: false, startedAt: 0, offset: 0, raf: 0, duration: 0, modelLabel: '' };
   let btStemsWorkerUrl = '';
   let btHtWasmPromise = null, btHtWasmFreshPromise = null, btHtGpuPromise = null, btBsrOrtPromise = null, btBsrClassicLoaded = false;
@@ -99753,7 +99754,7 @@ function makeFades(overlap) {
   return { fadeIn, fadeOut };
 }
 
-async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, numWorkers = 2, stftWorkerUrl = './vendor/bsr/stft-worker.js', isCancelled }) {
+async function separateStems({ audio, session, sessions, onProgress, overlapFrac = 0.25, numWorkers = 2, stftWorkerUrl = './vendor/bsr/stft-worker.js', isCancelled }) {
   const N = audio.left.length;
   const OVERLAP = Math.floor(CHUNK_SAMPLES * overlapFrac);
   const STEP = CHUNK_SAMPLES - OVERLAP;
@@ -99827,48 +99828,74 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
     }
   }
 
-  // Prime the STFT pipeline: chunk 0's STFT begins before the loop's first run.
-  let stftPromise = (() => {
-    const { buf, start, len } = buildPlanarChunk(0);
-    return postStft(buf).then(r => ({ ...r, segStart: start, segLen: len }));
-  })();
-  let pendingIstft = null;
-  let avgInferMs = 0;
-
-  for (let seg = 0; seg < numSegments; seg++) {
-    if (isCancelled && isCancelled()) { pool.terminate(); throw new Error('cancelled'); }
-    const stft = await stftPromise;
-    if (seg + 1 < numSegments) {
-      const { buf, start: ns, len: nl } = buildPlanarChunk(seg + 1);
-      stftPromise = postStft(buf).then(r => ({ ...r, segStart: ns, segLen: nl }));
+  // Parallel lanes: one lane per session. STFT of upcoming segments is
+  // prefetched (bounded by the lane window), inference runs concurrently
+  // across sessions, iSTFT is pipelined behind inference, and mixSegment
+  // applies on completion — overlap-add sums are order-independent
+  // (fadeIn+fadeOut=1), so out-of-order assembly is exact.
+  const laneSessions = (sessions && sessions.length) ? sessions : [session];
+  const lanes = Math.max(1, laneSessions.length);
+  const stftCache = new Map();
+  const ensureStft = (idx) => {
+    if (!stftCache.has(idx)) {
+      const { buf, start, len } = buildPlanarChunk(idx);
+      stftCache.set(idx, postStft(buf).then(r => ({ ...r, segStart: start, segLen: len })));
     }
+    return stftCache.get(idx);
+  };
+  let nextSeg = 0;
+  let completedSeg = 0;
+  let firstError = null;
+  let avgInferMs = 0;
+  const pendingIstft = new Set();
 
-    const tIn1 = new ort.Tensor('float32', new Float32Array(stft.realBuf), [1, NUM_CHANNELS, stft.F, stft.T]);
-    const tIn2 = new ort.Tensor('float32', new Float32Array(stft.imagBuf), [1, NUM_CHANNELS, stft.F, stft.T]);
-    const tInfer = performance.now();
-    const out = await session.run({ spec_real: tIn1, spec_imag: tIn2 });
-    const inferMs = performance.now() - tInfer;
-    avgInferMs = avgInferMs === 0 ? inferMs : avgInferMs * 0.8 + inferMs * 0.2;
+  async function lane(sess) {
+    while (!firstError) {
+      if (isCancelled && isCancelled()) { firstError = firstError || new Error('cancelled'); return; }
+      const seg = nextSeg++;
+      if (seg >= numSegments) return;
+      try {
+        ensureStft(Math.min(numSegments - 1, seg + lanes));
+        const stft = await ensureStft(seg);
+        stftCache.delete(seg);
 
-    // .data is a view into ORT-owned memory; .slice() gives an owned buffer
-    // we can transfer to the worker without invalidating ORT's pointer.
-    const realCopy = out.out_spec_real.data.slice();
-    const imagCopy = out.out_spec_imag.data.slice();
-    tIn1.dispose(); tIn2.dispose();
-    out.out_spec_real.dispose(); out.out_spec_imag.dispose();
+        const tIn1 = new ort.Tensor('float32', new Float32Array(stft.realBuf), [1, NUM_CHANNELS, stft.F, stft.T]);
+        const tIn2 = new ort.Tensor('float32', new Float32Array(stft.imagBuf), [1, NUM_CHANNELS, stft.F, stft.T]);
+        const tInfer = performance.now();
+        const out = await sess.run({ spec_real: tIn1, spec_imag: tIn2 });
+        const inferMs = performance.now() - tInfer;
+        avgInferMs = avgInferMs === 0 ? inferMs : avgInferMs * 0.8 + inferMs * 0.2;
 
-    if (pendingIstft) mixSegment(await pendingIstft);
-    pendingIstft = postIstftBatch(realCopy, imagCopy, stft.F, stft.T, seg, stft.segStart, stft.segLen);
+        // .data is a view into ORT-owned memory; .slice() gives an owned buffer
+        // we can transfer to the worker without invalidating ORT's pointer.
+        const realCopy = out.out_spec_real.data.slice();
+        const imagCopy = out.out_spec_imag.data.slice();
+        tIn1.dispose(); tIn2.dispose();
+        out.out_spec_real.dispose(); out.out_spec_imag.dispose();
 
-    onProgress?.({
-      segment: seg + 1,
-      totalSegments: numSegments,
-      inferMs,
-      etaSec: (numSegments - seg - 1) * (avgInferMs / 1000),
-    });
+        const p = postIstftBatch(realCopy, imagCopy, stft.F, stft.T, seg, stft.segStart, stft.segLen)
+          .then((r) => { mixSegment(r); pendingIstft.delete(p); },
+                (e) => { if (!firstError) firstError = e; pendingIstft.delete(p); });
+        pendingIstft.add(p);
+
+        completedSeg++;
+        onProgress?.({
+          segment: completedSeg,
+          totalSegments: numSegments,
+          inferMs,
+          etaSec: Math.max(0, numSegments - completedSeg) / lanes * (avgInferMs / 1000),
+        });
+      } catch (e) {
+        if (!firstError) firstError = e;
+        return;
+      }
+    }
   }
-  if (pendingIstft) mixSegment(await pendingIstft);
+
+  await Promise.all(laneSessions.map((sess) => lane(sess)));
+  while (pendingIstft.size) await Promise.all([...pendingIstft]);
   pool.terminate();
+  if (firstError) throw firstError;
 
   return stems;
 }
@@ -99948,7 +99975,7 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
     m.env.wasm.wasmPaths = BT_ORT_121;
     try {
       m.env.wasm.numThreads = window.crossOriginIsolated
-        ? Math.max(1, Math.min(4, navigator.hardwareConcurrency || 1)) : 1;
+        ? Math.max(1, Math.min(6, navigator.hardwareConcurrency || 1)) : 1;
     } catch (_) {}
     return m;
   }
@@ -99988,7 +100015,7 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
         ort.env.wasm.wasmPaths = BT_ORT_BSR;
         try {
           ort.env.wasm.numThreads = window.crossOriginIsolated
-            ? Math.max(1, Math.min(4, navigator.hardwareConcurrency || 1)) : 1;
+            ? Math.max(1, Math.min(6, navigator.hardwareConcurrency || 1)) : 1;
         } catch (_) {}
         try { ort.env.logLevel = 'warning'; } catch (_) {}
         return ort;
@@ -100040,6 +100067,7 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
     if (gpuApi) attempts.push({ name: 'GPU (WebGPU)', load: btStemsLoadHtGpu, eps: ['webgpu'], opt: 'basic' });
     attempts.push({ name: 'CPU (WASM, экономный режим)', load: btStemsLoadHtWasm, eps: ['wasm'], opt: 'disabled', memArena: false, memPattern: false });
     attempts.push({ name: 'CPU (WASM, свежий рантайм)', load: btStemsLoadHtWasmFresh, eps: ['wasm'], opt: 'basic', memArena: false, memPattern: false });
+    const tSession0 = performance.now();
     let lastErr = null, created = null;
     for (const a of attempts) {
       if (btStemsState.cancel) throw new Error('cancelled');
@@ -100058,12 +100086,17 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
     }
     if (!created) throw lastErr || new Error('Не удалось создать сессию HTDemucs 6');
     btStemsSetPhase('infer', 0);
+    btStemsTimings.sessionMs = performance.now() - tSession0;
+    btStemsTimings.providerLabel = created.providerLabel;
     btStemsStatus('Модель загружена (' + label + '), движок: ' + created.providerLabel + '. Разделяю…');
     try {
+      const tInfer0 = performance.now();
       const stems = await btSix.separateSix(created.session, created.ortMod, left, right, {
-        onProgress: (done, total) => btStemsSetInfer(total ? done / total : 0, done, total, null),
+        onProgress: (done, total) => { btStemsTimings.segments = total; btStemsSetInfer(total ? done / total : 0, done, total, null); },
         isCancelled: () => btStemsState.cancel,
       });
+      btStemsTimings.inferMs = performance.now() - tInfer0;
+      btStemsTimings.segmentMs = btStemsTimings.segments ? btStemsTimings.inferMs / btStemsTimings.segments : null;
       return { stems, providerLabel: created.providerLabel, label };
     } finally {
       try { await created.session.release(); } catch (_) {}
@@ -100071,6 +100104,38 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
   }
 
   // ---- engine 2: BS-RoFormer-SW 6 stems (host STFT pipeline) ----
+  // B-134.2 (0.928) speed: on WebGPU the graph opt level is probed
+  // ('basic' vs 'disabled', warmup segment timing each) and the faster
+  // one wins; inference then runs on two parallel sessions when the
+  // GPU path is active. MacBook Air M1 measures ~2.5x realtime for
+  // this pipeline (elicwhite), so a minutes-long run means the GPU
+  // path was not engaged — timings in the status line show why.
+  function btStemsWorkerCount() {
+    return Math.min(4, Math.max(2, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+  }
+  async function btStemsProbeBsr(ort, bytes, opt) {
+    const session = await ort.InferenceSession.create(new Uint8Array(bytes), {
+      executionProviders: ['webgpu', 'wasm'], graphOptimizationLevel: opt,
+    });
+    try {
+      const size = 2 * 1025 * 345;
+      const feeds = {
+        spec_real: new ort.Tensor('float32', new Float32Array(size), [1, 2, 1025, 345]),
+        spec_imag: new ort.Tensor('float32', new Float32Array(size), [1, 2, 1025, 345]),
+      };
+      let ms = null;
+      for (let i = 0; i < 2; i++) {
+        const t0 = performance.now();
+        const out = await session.run(feeds);
+        ms = performance.now() - t0;
+        try { for (const t of Object.values(out)) if (t && t.dispose) t.dispose(); } catch (_) {}
+      }
+      try { for (const t of Object.values(feeds)) if (t && t.dispose) t.dispose(); } catch (_) {}
+      return ms;
+    } finally {
+      try { await session.release(); } catch (_) {}
+    }
+  }
   async function btStemsRunBsr(left, right) {
     const label = 'BS-RoFormer-SW 6 стемов, fp16 · 336 МБ';
     let bytes = await btStemsFetchModel(BT_BSR_URL, 'stem-models-v2', label, 0);
@@ -100078,32 +100143,65 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
     const ort = await btStemsLoadBsrOrt();
     const gpuApi = typeof navigator !== 'undefined' && !!navigator.gpu;
     btStemsStatus('Диагностика: ' + btStemsDiagnostics());
-    const opts = { graphOptimizationLevel: 'disabled' };
-    let providerLabel;
+    let providerLabel = '', chosenOpt = null, useGpu = false;
     if (gpuApi) {
-      opts.executionProviders = ['webgpu', 'wasm'];
-      providerLabel = 'GPU (WebGPU)';
-    } else {
-      opts.executionProviders = ['wasm'];
-      opts.enableCpuMemArena = false;
-      opts.enableMemPattern = false;
-      providerLabel = 'CPU (WASM, экономная попытка)';
-      btStemsStatus('WebGPU нет — пробую CPU (WASM). На телефоне/Safari этой модели может не хватить памяти; тогда выберите HTDemucs 6.');
+      const probes = [];
+      for (const opt of ['basic', 'disabled']) {
+        if (btStemsState.cancel) throw new Error('cancelled');
+        try {
+          btStemsStatus('Пробую граф WebGPU (' + opt + '): прогрев сегмента…');
+          const ms = await btStemsProbeBsr(ort, bytes, opt);
+          if (ms != null) probes.push({ opt, ms });
+          btStemsStatus('Проба WebGPU (' + opt + '): сегмент ' + (ms != null ? (ms / 1000).toFixed(2) + ' сек' : '—'));
+        } catch (e) {
+          btStemsStatus('Проба WebGPU (' + opt + ') не прошла: ' + btStemsErr(e));
+        }
+      }
+      probes.sort((a, b) => a.ms - b.ms);
+      if (probes.length) {
+        chosenOpt = probes[0].opt;
+        useGpu = true;
+        btStemsTimings.warmupMs = probes[0].ms;
+        providerLabel = 'GPU (WebGPU, граф ' + chosenOpt + ')';
+      }
     }
+    if (!chosenOpt) {
+      chosenOpt = 'disabled';
+      providerLabel = gpuApi
+        ? 'CPU (WASM, экономная попытка; WebGPU не завёлся)'
+        : 'CPU (WASM, экономная попытка)';
+      if (!gpuApi) btStemsStatus('WebGPU нет — пробую CPU (WASM). На телефоне/Safari этой модели может не хватить памяти; тогда выберите HTDemucs 6.');
+    }
+    if (btStemsState.cancel) throw new Error('cancelled');
+    const finalOpts = { graphOptimizationLevel: chosenOpt };
+    if (useGpu) finalOpts.executionProviders = ['webgpu', 'wasm'];
+    else { finalOpts.executionProviders = ['wasm']; finalOpts.enableCpuMemArena = false; finalOpts.enableMemPattern = false; }
     btStemsStatus('Создаю сессию (' + label + '), движок: ' + providerLabel + '…');
-    const session = await ort.InferenceSession.create(new Uint8Array(bytes), opts);
-    bytes = null; // JS-копия модели больше не нужна: ORT держит свою
+    const tCreate0 = performance.now();
+    const sessions = [await ort.InferenceSession.create(new Uint8Array(bytes), finalOpts)];
+    if (useGpu) {
+      try { sessions.push(await ort.InferenceSession.create(new Uint8Array(bytes), finalOpts)); } catch (_) {}
+    }
+    btStemsTimings.sessionMs = performance.now() - tCreate0;
+    if (sessions.length > 1) providerLabel += ' · ' + sessions.length + ' сессии параллельно';
+    bytes = null; // JS-копия модели больше не нужна: ORT держит свои
+    btStemsTimings.providerLabel = providerLabel;
     btStemsSetPhase('infer', 0);
     btStemsStatus('Модель загружена (' + label + '), движок: ' + providerLabel + '. Разделяю…');
     try {
+      const tInfer0 = performance.now();
+      let totalSeg = 0;
       const planar = await btBsr.separateStems({
         audio: { left, right },
-        session,
-        numWorkers: 2,
+        sessions,
+        numWorkers: btStemsWorkerCount(),
         stftWorkerUrl: btStemsGetWorkerUrl(),
         isCancelled: () => btStemsState.cancel,
-        onProgress: (p) => btStemsSetInfer(p.segment / p.totalSegments, p.segment, p.totalSegments, p.etaSec),
+        onProgress: (p) => { totalSeg = p.totalSegments; btStemsSetInfer(p.segment / p.totalSegments, p.segment, p.totalSegments, p.etaSec); },
       });
+      btStemsTimings.inferMs = performance.now() - tInfer0;
+      btStemsTimings.segments = totalSeg || null;
+      btStemsTimings.segmentMs = totalSeg ? btStemsTimings.inferMs / totalSeg : null;
       const N = left.length;
       const stems = {};
       for (const name of BT_STEMS_TRACKS) {
@@ -100112,7 +100210,7 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
       }
       return { stems, providerLabel, label };
     } finally {
-      try { await session.release(); } catch (_) {}
+      for (const s of sessions) { try { await s.release(); } catch (_) {} }
     }
   }
 
@@ -100237,6 +100335,7 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
       return;
     }
     st.running = true;
+    btStemsTimings.providerLabel = ''; btStemsTimings.sessionMs = null; btStemsTimings.warmupMs = null; btStemsTimings.inferMs = null; btStemsTimings.segmentMs = null; btStemsTimings.segments = null;
     st.cancel = false;
     st.startedAt = Date.now();
     st.progress = -1;
@@ -100252,7 +100351,12 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
         : await btStemsRunBsr(src.left, src.right);
       if (st.cancel) throw new Error('cancelled');
       btStemsBuildPlayer(res.stems, res.label + ', ' + res.providerLabel);
-      btStemsStatus('Готово за ' + ((Date.now() - t0) / 1000).toFixed(1) + ' сек (' + res.label + ', ' + res.providerLabel + '). Слушайте стемы ниже.');
+      const audioSec = src.left.length / 44100;
+      const inferSec = btStemsTimings.inferMs ? btStemsTimings.inferMs / 1000 : 0;
+      const ratio = inferSec > 0 ? audioSec / inferSec : 0;
+      const segTxt = btStemsTimings.segmentMs ? ' · сегмент ≈ ' + (btStemsTimings.segmentMs / 1000).toFixed(1) + ' сек' : '';
+      const speedTxt = ratio > 0 ? ' · ' + ratio.toFixed(2) + '× realtime' : '';
+      btStemsStatus('Готово за ' + ((Date.now() - t0) / 1000).toFixed(1) + ' сек (' + res.label + ', ' + res.providerLabel + ')' + segTxt + speedTxt + '. Слушайте стемы ниже.');
       toast('Стемы готовы');
     } catch (e) {
       if (e && e.message === 'cancelled') {
@@ -100272,7 +100376,7 @@ async function separateStems({ audio, session, onProgress, overlapFrac = 0.25, n
     }
   }
 
-  const api={limit:LIMIT, stems:{state:btStemsState, player:btStemPlayer, run:runBtStems, buildPlayer:btStemsBuildPlayer, encodeWav:btStemsEncodeWav, itemGain:btStemsItemGain, refresh:renderDrawer}, deleteAudio, sanitize:cleanMeta, get state(){return gridPayload();}, getSyncTimingDiagnostics, get peakCount(){return peaks.length;}, getDriftPlaybackRate:driftPlaybackRate, getPathInfo:backingPathInfo, isSolo, mainAudible, mainTrackAllowed, syncMixerUi, syncPlaybackUi:syncPlayheadAnimation, toggleDrawer, stopAudio, preparePlaybackStart,resolveScheduledEvent,getCountInBpm,consumePendingStartPosition,consumePendingAudioStartFromZero,syncPreviewToPosition,invalidateGrid,resetForNewSong:()=>{resetAutoSyncState(true);loadToken++;blobLoadToken++;stopBackingOutput();pendingAudioStartFromZero=false;cachedBarGrid=null;syncPointMapCache=null;peaks=[];peakBinSeconds=0;duration=0;audioBuffer=null;bufferBytes=0;stopAudio();if(audioUrl)try{URL.revokeObjectURL(audioUrl);}catch(_){}audioUrl='';if(audio)try{audio.removeAttribute('src');}catch(_){}meta=null;pendingStart=null;missingAudio=false;renderDrawer();syncMixerUi();},seekDuringPlayback,serialize:stateForSave,loadSong,importEmbedded,exportSong,exportStoredSong,applyTempoPercent:()=>restartBackingForSpeed(),tempoFactor:btTempoFactor,getBpmForBar,getFirstPassBpmForBar,getBpmForEvent,getBarGrid,pointTimeForPosition,applyBackingVolume};
+  const api={limit:LIMIT, stems:{state:btStemsState, player:btStemPlayer, run:runBtStems, buildPlayer:btStemsBuildPlayer, encodeWav:btStemsEncodeWav, itemGain:btStemsItemGain, getTimings: () => btStemsTimings, refresh:renderDrawer}, deleteAudio, sanitize:cleanMeta, get state(){return gridPayload();}, getSyncTimingDiagnostics, get peakCount(){return peaks.length;}, getDriftPlaybackRate:driftPlaybackRate, getPathInfo:backingPathInfo, isSolo, mainAudible, mainTrackAllowed, syncMixerUi, syncPlaybackUi:syncPlayheadAnimation, toggleDrawer, stopAudio, preparePlaybackStart,resolveScheduledEvent,getCountInBpm,consumePendingStartPosition,consumePendingAudioStartFromZero,syncPreviewToPosition,invalidateGrid,resetForNewSong:()=>{resetAutoSyncState(true);loadToken++;blobLoadToken++;stopBackingOutput();pendingAudioStartFromZero=false;cachedBarGrid=null;syncPointMapCache=null;peaks=[];peakBinSeconds=0;duration=0;audioBuffer=null;bufferBytes=0;stopAudio();if(audioUrl)try{URL.revokeObjectURL(audioUrl);}catch(_){}audioUrl='';if(audio)try{audio.removeAttribute('src');}catch(_){}meta=null;pendingStart=null;missingAudio=false;renderDrawer();syncMixerUi();},seekDuringPlayback,serialize:stateForSave,loadSong,importEmbedded,exportSong,exportStoredSong,applyTempoPercent:()=>restartBackingForSpeed(),tempoFactor:btTempoFactor,getBpmForBar,getFirstPassBpmForBar,getBpmForEvent,getBarGrid,pointTimeForPosition,applyBackingVolume};
   window.StruChordBackingTrack=api;
   const ready=()=>{syncSongMeta();renderDrawer();syncMixerUi();window.addEventListener('resize',()=>{measureCanvas();drawWave();});};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
