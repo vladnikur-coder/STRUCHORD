@@ -5320,6 +5320,10 @@ body.is-resizing .tab-insert > .chord-ticks-step {
    правый край картинки (= крайняя черта) ровно по границе ячейки.
    Лента (tab-insert--lenta) исключена: там линейка по долям картинки. */
 .tab-insert--cell:not(.tab-insert--lenta) .tab-insert-body { margin-right: -0.125rem; }
+/* 0.963: края визуального ряда — черта у границы, но без вылета за
+   overflow секции (иначе у внешнего края черта обрезается). */
+.tab-insert.tab-row-first:not(.tab-insert--lenta) { padding-left: 0; }
+.tab-insert--cell.tab-row-last:not(.tab-insert--lenta) .tab-insert-body { margin-right: 0; }
 /* 0.692: таб в клетке — готовая картинка alphaTab, вписанная в клетку. */
 .tab-insert-body .tab-thumb { position: absolute; inset: 0; display: block; pointer-events: none; }
 /* 0.951: балки у нижней кромки viewBox не режем — svg дорисовывает их
@@ -17134,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.962</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.963</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27345,7 +27349,7 @@ function tabThumbRemapSvgX(clone, remap) {
   });
 }
 
-function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false) {
+function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false, leftBar = '', fitAspect = 0) {
   if (!svgEl) return '';
   const clone = svgEl.cloneNode(true);
   // 0.936: глифы служебной зоны (ключ TAB и размер) убираем из картинки по
@@ -27383,13 +27387,15 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
       if (code === 57453 || code === 57454 || (code >= 57472 && code <= 57483)) gel.remove();
     });
   }
+  // 0.963: доп. ширина viewBox при расширении под аспект бокса (см. ниже).
+  let viewBoxExtraW = 0;
   // 0.957: закрывающая черта фрагмента. alphaTab рисует финальную
   // LightHeavy (тонкий + толстый rect у правого края) в конце каждого
   // фрагмента — для него фрагмент отдельная партитура. Если таб не
   // кончается песней, толстый штрих убираем, а тонкий двигаем на его
   // место: одинарная черта ровно по границе ячейки (0.960). Диапазон
   // стана и правый край — от рядов линий, доходящих до правого края.
-  if (!songEnd) {
+  {
     const rects = Array.from(clone.querySelectorAll('rect'));
     const geom = (r) => ({
       x: parseFloat(r.getAttribute('x')),
@@ -27430,13 +27436,67 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
         if (right > thickRight) { thin = thick; thinRight = thickRight; thick = { el: r, g }; thickRight = right; }
         else if (right > thinRight) { thin = { el: r, g }; thinRight = right; }
       });
-      if (thick) {
+      if (!songEnd && thick) {
         thick.el.remove();
         // 0.960: тонкий rect двигаем на место толстого — одинарная
         // черта ровно по границе ячейки; линии стана заканчиваются
         // там же, подрезка не нужна.
         if (thin && Number.isFinite(thinRight)) {
           thin.el.setAttribute('x', String(thin.g.x + (thickRight - thinRight)));
+        }
+      }
+      // 0.963: левая черта начала ряда у левого края viewBox — линии
+      // стана там обрываются кадрированием, черта заподлицо. Ширины
+      // штрихов — от живой пары финальной черты (фолбэк: замер живого
+      // рендера — тонкий 1.81, толстый 5.67, зазор 4.54). Открывающая
+      // (leftBar 'open') — зеркало финальной: толстый, затем тонкий.
+      if ((leftBar === 'single' || leftBar === 'open') && Number.isFinite(staffTop) && Number.isFinite(staffBottom)) {
+        const thinW = thin && thin.g.w > 0 ? thin.g.w : 1.81;
+        const thickW = thick && thick.g.w > 0 ? thick.g.w : 5.67;
+        const sep = thick && thin ? Math.max(0, thick.g.x - (thin.g.x + thin.g.w)) : 4.54;
+        const fill = (thick && thick.el.getAttribute('fill')) || (thin && thin.el.getAttribute('fill')) || '#000000';
+        const lx = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, (parseFloat(svgEl.getAttribute('width')) || 0) - 24)));
+        const mkRect = (x, wdt) => {
+          const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          r.setAttribute('x', String(x));
+          r.setAttribute('y', String(staffTop));
+          r.setAttribute('width', String(wdt));
+          r.setAttribute('height', String(staffBottom - staffTop));
+          r.setAttribute('fill', fill);
+          clone.appendChild(r);
+        };
+        if (leftBar === 'open') { mkRect(lx, thickW); mkRect(lx + thickW + sep, thinW); }
+        else mkRect(lx, thinW);
+      }
+      // 0.963: широкий бокс (зум/широкое окно) при meet по высоте даёт
+      // letterbox справа — линии row-first карточки обрываются
+      // посреди ячейки, стык с соседом рвётся. Расширяем viewBox точно
+      // под аспект бокса: масштаб картинки не меняется, последние
+      // сегменты линий стана и правая черта уходят на новый правый
+      // край — левая черта у левого края, линии доходят до стыка.
+      if (leftBar && fitAspect > 0 && !barRemap) {
+        const svgWExt = parseFloat(svgEl.getAttribute('width')) || 0;
+        const svgHExt = parseFloat(svgEl.getAttribute('height')) || 0;
+        const x0Ext = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWExt - 24)));
+        const ext = fitAspect * svgHExt - Math.max(1, svgWExt - x0Ext);
+        if (ext > 2) {
+          viewBoxExtraW = ext;
+          rects.forEach((r) => {
+            const g = geom(r);
+            if (!Number.isFinite(g.x) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
+            if (g.h <= 0 || g.h > 6) return;
+            if (g.y < staffTop - 1 || g.y + g.h > staffBottom + 1) return;
+            if (Math.abs(g.x + g.w - staffRight) > 2) return;
+            r.setAttribute('width', String(g.w + ext));
+          });
+          if (thin && thin.el) {
+            const cx = parseFloat(thin.el.getAttribute('x'));
+            if (Number.isFinite(cx)) thin.el.setAttribute('x', String(cx + ext));
+          }
+          if (songEnd && thick && thick.el) {
+            const cx = parseFloat(thick.el.getAttribute('x'));
+            if (Number.isFinite(cx)) thick.el.setAttribute('x', String(cx + ext));
+          }
         }
       }
     }
@@ -27451,12 +27511,13 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
   if (!(w > 0) || !(h > 0)) return '';
   // 0.869: `offsetLeft` отрезает левую служебную зону — ключ TAB и размер.
   const x0 = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, w - 24)));
-  clone.setAttribute('viewBox', `${x0} 0 ${Math.max(1, w - x0)} ${h}`);
+  clone.setAttribute('viewBox', `${x0} 0 ${Math.max(1, w - x0 + viewBoxExtraW)} ${h}`);
   clone.setAttribute('width', '100%');
   clone.setAttribute('height', '100%');
   // 0.961: сеточной ячейке картинка прижимается к правому краю бокса —
   // крайняя черта ровно по границе ячейки без letterbox-поля справа.
-  clone.setAttribute('preserveAspectRatio', alignRight ? 'xMaxYMid meet' : 'xMidYMid meet');
+  // 0.963: началу ряда — к левому краю (левая черта у границы ячейки).
+  clone.setAttribute('preserveAspectRatio', leftBar ? 'xMinYMid meet' : alignRight ? 'xMaxYMid meet' : 'xMidYMid meet');
   tabThumbDecorate(clone, outFretList);
   return clone.outerHTML;
 }
@@ -27563,7 +27624,7 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
   // дефолтных местах alphaTab, карточка вписывает картинку целиком.
   const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
-  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell));
+  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (spec && spec.rowL) ? (Number(spec.ar) || 0) : 0);
   if (!svg) return null;
   // 0.949: сетке (spec.dur) своя линейка не нужна — ритм читается по
   // нотам; счёт и засечки остаются превью редактора (Ленте их рисует
@@ -27868,10 +27929,46 @@ async function tabThumbFlush() {
   }
 }
 
+// 0.963: помечаем крайние таб-карточки каждого визуального ряда сетки.
+// Ряд — строка сетки .square-inner внутри .squares-list: её левый край
+// открывается чертой, правый закрывается, внутри ряда стыки бесшовные.
+// Крайняя карточка ряда — таб-карточка КРАЙНЕЙ ячейки строки (блок —
+// сама ячейка, клетка — .tab-insert внутри .chord-wrapper); если
+// крайняя ячейка аккордная, ряд табом не открывается/не закрывается.
+// Разметка — по фактической геометрии в момент скана: метки сначала
+// снимаются, чтобы перекомпоновка ряда не оставила висячих краёв.
+function tabThumbMarkRows() {
+  document.querySelectorAll('.squares-list .tab-insert').forEach((card) => {
+    card.classList.remove('tab-row-first', 'tab-row-last');
+  });
+  document.querySelectorAll('.squares-list .square-inner').forEach((inner) => {
+    const cells = Array.from(inner.children).filter((el) =>
+      el.classList && (el.classList.contains('chord-wrapper') || el.classList.contains('tab-insert')));
+    const rows = [];
+    cells.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (!rect.width && !rect.height) return;
+      let row = rows.find((r) => Math.abs(r.top - rect.top) <= 4);
+      if (!row) { row = { top: rect.top, items: [] }; rows.push(row); }
+      row.items.push({ el, left: rect.left });
+    });
+    const cardOf = (cell) =>
+      cell.classList.contains('tab-insert') ? cell : cell.querySelector('.tab-insert');
+    rows.forEach((row) => {
+      row.items.sort((a, b) => a.left - b.left);
+      const firstCard = cardOf(row.items[0].el);
+      const lastCard = cardOf(row.items[row.items.length - 1].el);
+      if (firstCard) firstCard.classList.add('tab-row-first');
+      if (lastCard) lastCard.classList.add('tab-row-last');
+    });
+  });
+}
 function tabThumbScan(root) {
   const scope = root && root.querySelectorAll ? root : document;
   const list = scope.querySelectorAll('[data-tab-thumb]');
   if (!list.length) return;
+  // 0.963: разметка рядов — до обработки карточек (см. tabThumbMarkRows).
+  if (typeof tabThumbMarkRows === 'function') { try { tabThumbMarkRows(); } catch (_) {} }
   let bumped = false;
   let thumbRetryWanted = false;
   list.forEach((el) => {
@@ -27879,6 +27976,16 @@ function tabThumbScan(root) {
     // лежит в ней только как состав нот (его читают переносы и тесты).
     if (el.hasAttribute && el.hasAttribute('data-tab-digits')) return;
     const measuredRaw = el.clientWidth || (el.parentElement && el.parentElement.clientWidth) || 0;
+    // 0.963: карточка начала ряда получает левую черту (в начале песни —
+    // открывающую). Сменился статус ряда — снимем метку готовности:
+    // картинка перепечатается с rowL в ключе кэша.
+    const rowCard = el.closest ? el.closest('.tab-insert') : null;
+    const rowL = rowCard && rowCard.classList.contains('tab-row-first')
+      ? (rowCard.dataset && rowCard.dataset.tabStart ? 'open' : 'single') : '';
+    if ((el.dataset.tabRowL || '') !== rowL) {
+      el.dataset.tabRowL = rowL;
+      if (el.dataset.thumbDone === '1') { delete el.dataset.thumbDone; delete el.dataset.thumbW; }
+    }
     if (el.dataset.thumbDone) {
       // 0.947: картинка могла быть напечатана по неверной ширине (первый
       // вход в песню — клетка ещё без раскладки, печаталась по запасу):
@@ -27902,6 +28009,8 @@ function tabThumbScan(root) {
       el.dataset.thumbDone = 'bad';
       return;
     }
+    if (rowL) spec.rowL = rowL;
+    if (rowL && el.clientHeight) spec.ar = +(measuredRaw / el.clientHeight).toFixed(3);
     // 0.947/0.948: клетка ещё без раскладки (вход в песню, скрытый экран)
     // по запасу не печатается. Откладываем только нулевую ширину: узкая
     // живая клетка (~100 px, снимок владельца) печатается от 120 px —
@@ -27917,7 +28026,7 @@ function tabThumbScan(root) {
     const width = Math.max(120, Math.round(measured / 8) * 8);
     // 0.949: nat/dur в ключе — сетка и Лента с одними нотами печатаются
     // по-разному (естественная раскладка, ритм) и не делят запись кэша.
-    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, JSON.stringify(spec.n)].join('|');
+    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, spec.rowL || '', spec.rowL ? Math.round((spec.ar || 0) * 100) : 0, JSON.stringify(spec.n)].join('|');
     const cached = TAB_THUMB_CACHE.get(key);
     if (cached) {
       tabThumbApply(el, cached);
@@ -29396,6 +29505,23 @@ function tabInsertEndsSong(sec, sq, isCell, ei) {
   } catch (_) { return false; }
 }
 
+// 0.963: таб в начале песни — первая секция, первый квадрат, а для
+// ячейки — первое событие: её ряд открывается вводимой чертой.
+function tabInsertStartsSong(sec, sq, isCell, ei) {
+  try {
+    const secs = typeof sections !== 'undefined' && Array.isArray(sections) ? sections : null;
+    if (!secs || !secs.length || !sec || !sq) return false;
+    const firstSec = secs[0];
+    if (firstSec !== sec && firstSec.id !== sec.id) return false;
+    const sqs = Array.isArray(firstSec.squares) ? firstSec.squares : [];
+    if (!sqs.length) return false;
+    const firstSq = sqs[0];
+    if (firstSq !== sq && firstSq.id !== sq.id) return false;
+    if (isCell) return ei === 0;
+    return true;
+  } catch (_) { return false; }
+}
+
 function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = null) {
   const ev = cellOpts && (cellOpts.ev || cellOpts.event) ? (cellOpts.ev || cellOpts.event) : null;
   const isCell = !!ev;
@@ -29447,6 +29573,7 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // 0.957: закрывающая черта — только если таб кончается песней; в
   // превью окна редактора вид alphaTab не трогаем.
   if (editorEngine || tabInsertEndsSong(sec, sq, isCell, ei)) thumbSpecObj.end = 1;
+  if (tabInsertStartsSong(sec, sq, isCell, ei)) thumbSpecObj.start = 1;
   const thumbSpec = notes.length ? encodeURIComponent(JSON.stringify(thumbSpecObj)) : '';
   // 0.869: своя линейка счёта — в строке редактора, в ячейке между аккордами
   // и в Ленте. Разметку строим заранее, а координаты чисел приходят вместе с
@@ -29505,7 +29632,7 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
     ? `<div class="tab-insert-heading">` +
       `<span class="tab-insert-count">${durationText}</span></div>`
     : '';
-  return `<div class="${cardClass}" data-sec="${sec.id}" data-square="${sq.id}" data-ei="${ei}"` +
+  return `<div class="${cardClass}" data-sec="${sec.id}" data-square="${sq.id}" data-ei="${ei}"${thumbSpecObj.start ? ' data-tab-start="1"' : ''}` +
     ` aria-label="${titleText}"` + ' ' +
     (canEdit ? `onclick="if(typeof isResizing==='undefined'||!isResizing){event.stopPropagation();${openCall}}" ` : '') + `title="${titleText}">` +
     heading +

@@ -174,12 +174,12 @@ function extractFn(name) {
   );
 
   assert(
-    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell))"),
-    'пейлоад передаёт границу служебной зоны, признак конца песни и выравнивание ячейки в кадрирование (0.936/0.957/0.961)',
+    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (spec && spec.rowL) ? (Number(spec.ar) || 0) : 0)"),
+    'пейлоад передаёт границу служебной зоны, признак конца песни, выравнивание ячейки, левую черту ряда и аспект бокса в кадрирование (0.936/0.957/0.961/0.963)',
   );
 
   assert(
-    HTML.includes('if (!songEnd)') && HTML.includes('spec.end ? 1 : 0')
+    HTML.includes('if (!songEnd && thick)') && HTML.includes('spec.end ? 1 : 0')
       && HTML.includes('function tabInsertEndsSong(')
       && HTML.includes('tabInsertEndsSong(sec, sq, isCell, ei)')
       && HTML.includes('по рядам линий, доходящим до правого края')
@@ -190,8 +190,26 @@ function extractFn(name) {
   );
 
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
-  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false)'),
-    'картинка кадрируется по offsetLeft и режет служебную зону (0.936/0.957/0.961)');
+  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false, leftBar = \'\', fitAspect = 0)'),
+    'картинка кадрируется по offsetLeft и режет служебную зону (0.936/0.957/0.961/0.963)');
+
+  // 0.963: логика «рядов-систем» по снимку владельца с копиями таба:
+  // ряд сетки открывается/закрывается чертой, внутри ряда стыки
+  // бесшовные, начало песни — открывающая зеркальная черта.
+  assert(
+    HTML.includes('function tabThumbMarkRows()')
+      && HTML.includes("'.squares-list .square-inner'")
+      && HTML.includes("'tab-row-first'")
+      && HTML.includes("'tab-row-last'")
+      && HTML.includes('function tabInsertStartsSong(')
+      && HTML.includes('data-tab-start')
+      && HTML.includes("leftBar === 'open'")
+      && HTML.includes("'xMinYMid meet'")
+      && HTML.includes('viewBoxExtraW')
+      && HTML.includes('spec.ar')
+      && HTML.includes('.tab-row-last') && HTML.includes('margin-right: 0'),
+    'ряды-системы: разметка крайних ячеек, открывающая черта начала песни, расширение viewBox под аспект, CSS краёв ряда (0.963)',
+  );
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
   // вставкой теперь приходит из общей линейки (дробление — по самой мелкой
