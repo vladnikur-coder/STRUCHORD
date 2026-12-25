@@ -17120,7 +17120,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.947</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.948</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27696,6 +27696,7 @@ async function tabThumbRender(spec, width) {
 function tabThumbApply(el, payload) {
   if (!el || !el.isConnected || !payload || !payload.svg) return;
   el.dataset.thumbDone = '1';
+  delete el.dataset.thumbWait;
   el.dataset.thumbW = String(payload.w || '');
   el.innerHTML = `<div class="tab-thumb">${payload.svg}</div>`;
   // Линейка — сосед картинки внутри карточки, а не её часть: картинка
@@ -27753,6 +27754,7 @@ function tabThumbScan(root) {
   const list = scope.querySelectorAll('[data-tab-thumb]');
   if (!list.length) return;
   let bumped = false;
+  let thumbRetryWanted = false;
   list.forEach((el) => {
     // 0.877: карточка «Только цифры» рисует свой стан; задание alphaTab
     // лежит в ней только как состав нот (его читают переносы и тесты).
@@ -27781,9 +27783,17 @@ function tabThumbScan(root) {
       el.dataset.thumbDone = 'bad';
       return;
     }
-    // 0.947: клетка ещё без раскладки (вход в песню, скрытый экран):
-    // по запасной ширине не печатаем — следующий скан подберёт с живой.
-    if (!(measuredRaw >= 120)) return;
+    // 0.947/0.948: клетка ещё без раскладки (вход в песню, скрытый экран)
+    // по запасу не печатается. Откладываем только нулевую ширину: узкая
+    // живая клетка (~100 px, снимок владельца) печатается от 120 px —
+    // порог 120 из 0.947 оставлял её на заглушке навсегда.
+    if (!(measuredRaw > 0)) {
+      const waits = (Number(el.dataset.thumbWait) || 0) + 1;
+      el.dataset.thumbWait = String(waits);
+      if (waits <= 60) thumbRetryWanted = true;
+      return;
+    }
+    delete el.dataset.thumbWait;
     const measured = measuredRaw;
     const width = Math.max(120, Math.round(measured / 8) * 8);
     const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, JSON.stringify(spec.n)].join('|');
@@ -27802,6 +27812,12 @@ function tabThumbScan(root) {
     job.els.push(el);
   });
   if (bumped) tabThumbFlush();
+  // 0.948: нулевая ширина — экран ещё не разложен; показ сменой класса
+  // MutationObserver не видит, поэтому повторяем скан сами (потолок —
+  // счётчик thumbWait на элементе).
+  if (thumbRetryWanted && typeof setTimeout === 'function' && typeof document !== 'undefined') {
+    setTimeout(() => { try { tabThumbScan(scope); } catch (_) {} }, 300);
+  }
 }
 
 function tabThumbScheduleScan() {
