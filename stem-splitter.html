@@ -561,10 +561,14 @@ async function fetchModelBytesCached(url, label, cacheName, expectedBytes, minSa
 }
 
 // ---------------- BS-RoFormer-SW ----------------
-const BSR_ORT_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.0-dev.20251116-b39e144322/dist/';
+const BSR_ORT_CANDIDATES = [
+  { label: 'ort-1.24-dev', base: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.0-dev.20251116-b39e144322/dist/' },
+  { label: 'ort-1.31.1', base: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/' },
+];
+const BSR_ORT_BASE = BSR_ORT_CANDIDATES[0].base;
 const BSR_MODEL_URL = 'https://huggingface.co/elicwhite/bs-roformer-sw-6stem-onnx/resolve/main/bs_roformer_sw_6stem_fp16.onnx';
 const BSR_MODEL_LABEL = 'BS-RoFormer-SW 6 стемов, fp16 · 336 МБ';
-let bsrOrtPromise = null;
+const bsrOrtByBase = new Map();
 
 function loadClassicScriptCross(src) {
   return new Promise((resolve, reject) => {
@@ -576,22 +580,23 @@ function loadClassicScriptCross(src) {
     document.head.appendChild(s);
   });
 }
-function loadBsrOrt() {
-  if (!bsrOrtPromise) {
-    bsrOrtPromise = (async () => {
-      if (!globalThis.ort) await loadClassicScriptCross(BSR_ORT_BASE + 'ort.all.min.js');
+function loadBsrOrt(base) {
+  base = base || BSR_ORT_BASE;
+  if (!bsrOrtByBase.has(base)) {
+    bsrOrtByBase.set(base, (async () => {
+      await loadClassicScriptCross(base + 'ort.all.min.js');
       const ort = globalThis.ort;
-      if (!ort || !ort.InferenceSession) throw new Error('ONNX Runtime не инициализировался');
-      ort.env.wasm.wasmPaths = BSR_ORT_BASE;
+      if (!ort || !ort.InferenceSession) throw new Error('ONNX Runtime не инициализировался: ' + base);
+      ort.env.wasm.wasmPaths = base;
       try {
         ort.env.wasm.numThreads = window.crossOriginIsolated
           ? Math.max(1, Math.min(6, navigator.hardwareConcurrency || 1)) : 1;
       } catch (_) {}
       try { ort.env.logLevel = 'warning'; } catch (_) {}
       return ort;
-    })();
+    })());
   }
-  return bsrOrtPromise;
+  return bsrOrtByBase.get(base);
 }
 function getStftWorkerUrl() {
   return URL.createObjectURL(new Blob([STFT_WORKER_CODE], { type: 'text/javascript' }));
@@ -623,39 +628,62 @@ async function runBsr(left, right, cb) {
   const t0 = Date.now();
   let bytes = await fetchModelBytesCached(BSR_MODEL_URL, BSR_MODEL_LABEL, 'stem-models-v2', 0, 300000000, cb);
   if (cb.onPhase) cb.onPhase('session');
-  const ort = await loadBsrOrt();
   const gpuApi = typeof navigator !== 'undefined' && !!navigator.gpu;
   cb.onStatus(`Диагностика: WebGPU API ${gpuApi ? 'есть' : 'нет'}, SharedArrayBuffer ${window.crossOriginIsolated ? 'есть' : 'нет'}, deviceMemory: ${navigator.deviceMemory || '?'}, ядер: ${navigator.hardwareConcurrency || '?'}.`);
-  let providerLabel = '', chosenOpt = null, useGpu = false, chosenEps = null;
+  let providerLabel = '', chosenOpt = null, useGpu = false, chosenEps = null, chosenOrt = null;
   if (gpuApi) {
-    // Probe order matters: a pure-WebGPU run avoids CPU<->GPU transfers
-    // when the graph partitions; fall back to mixed providers, then opt.
+    // Pure-WebGPU first (no CPU<->GPU transfers when the graph
+    // partitions); runtimes and graph levels are probed empirically
+    // and the fastest measured warmup wins — same rules everywhere.
     const probes = [];
-    const tryProbe = async (label, eps, opt) => {
+    const tryProbe = async (cand, eps, opt) => {
       if (cb.isCancelled()) throw new Error('cancelled');
       try {
-        cb.onStatus(`Проба ${label} (граф ${opt}): прогрев сегмента…`);
+        cb.onStatus(`Проба ${cand.label} ${eps.join('+')} (граф ${opt}): прогрев сегмента…`);
+        const ort = await loadBsrOrt(cand.base);
         const ms = await probeBsrWarmup(ort, bytes, eps, opt);
         if (ms != null) {
-          probes.push({ label, eps, opt, ms });
-          cb.onStatus(`Проба ${label} (граф ${opt}): сегмент ${(ms / 1000).toFixed(2)} сек`);
+          probes.push({ label: cand.label, base: cand.base, eps, opt, ms, ort });
+          cb.onStatus(`Проба ${cand.label} ${eps.join('+')} (граф ${opt}): сегмент ${(ms / 1000).toFixed(2)} сек`);
         }
       } catch (e) {
-        cb.onStatus(`Проба ${label} (граф ${opt}) не прошла: ${errText(e)}`);
+        cb.onStatus(`Проба ${cand.label} ${eps.join('+')} (граф ${opt}) не прошла: ${errText(e)}`);
       }
     };
-    await tryProbe('webgpu-only', ['webgpu'], 'disabled');
-    const gpuOnlyOk = probes.length > 0;
-    await tryProbe('webgpu+wasm', ['webgpu', 'wasm'], 'disabled');
-    if (!gpuOnlyOk) await tryProbe('webgpu+wasm basic', ['webgpu', 'wasm'], 'basic');
+    let stopProbing = false;
+    for (const cand of BSR_ORT_CANDIDATES) {
+      for (const opt of ['disabled', 'basic']) {
+        if (stopProbing) break;
+        await tryProbe(cand, ['webgpu'], opt);
+        if (probes.length && probes[probes.length - 1].ms < 3000) {
+          cb.onStatus('Сегмент уже быстрый (<3 сек) — остальные пробы пропускаю.');
+          stopProbing = true;
+        }
+      }
+      if (stopProbing) break;
+    }
+    if (probes.length && !stopProbing) {
+      // one mixed-provider probe on the best pure runtime so far
+      const best = probes.reduce((a, b) => (b.ms < a.ms ? b : a));
+      const cand = BSR_ORT_CANDIDATES.find((c) => c.base === best.base) || BSR_ORT_CANDIDATES[0];
+      await tryProbe(cand, ['webgpu', 'wasm'], 'disabled');
+    }
+    if (!probes.length) {
+      for (const cand of BSR_ORT_CANDIDATES) {
+        await tryProbe(cand, ['webgpu', 'wasm'], 'disabled');
+        if (probes.length && probes[probes.length - 1].ms < 3000) break;
+      }
+    }
     probes.sort((a, b) => a.ms - b.ms);
     if (probes.length) {
       chosenOpt = probes[0].opt;
       chosenEps = probes[0].eps;
+      chosenOrt = probes[0].ort;
       useGpu = true;
-      providerLabel = `GPU (${probes[0].label}, граф ${chosenOpt})`;
+      providerLabel = `GPU (${probes[0].label}, ${probes[0].eps.join('+')}, граф ${chosenOpt})`;
     }
   }
+  const ort = chosenOrt || await loadBsrOrt(BSR_ORT_BASE);
   if (!chosenOpt) {
     chosenOpt = 'disabled';
     providerLabel = gpuApi
@@ -1230,7 +1258,7 @@ async function collectDiagnosticsText() {
   } catch (e) { lines.push('WebGL error: ' + (e && e.message ? e.message : e)); }
   lines.push('WebAssembly: ' + (typeof WebAssembly !== 'undefined'));
   try {
-    const simdBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 5, 3, 1, 0, 1, 7, 5, 1, 1, 109, 3, 109, 111, 100, 0, 0, 10, 10, 1, 8, 1, 127, 253, 15, 0, 11]);
+    const simdBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 1, 123]); // type section: () -> v128
     lines.push('WASM SIMD: ' + WebAssembly.validate(simdBytes));
   } catch (e) { lines.push('WASM SIMD error: ' + (e && e.message ? e.message : e)); }
   let sab = false;
