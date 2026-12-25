@@ -26,19 +26,28 @@ const NUM_STEMS = STEM_NAMES.length;
 
 /** Spawn N workers and return a queryable handle. */
 function spawnWorkerPool(n, workerUrl) {
-  const workers = Array.from({ length: n }, () => new Worker(workerUrl, { type: 'module' }));
+  // Blob workers (single-file build) hold import-free code: classic workers
+  // are the most compatible there. File workers stay module workers.
+  const workerOpts = workerUrl.startsWith('blob:') ? undefined : { type: 'module' };
+  const workers = Array.from({ length: n }, () => new Worker(workerUrl, workerOpts));
   const pending = new Map();
   let nextId = 1;
   for (const w of workers) {
     w.addEventListener('message', e => {
       const cb = pending.get(e.data.id);
-      if (cb) { pending.delete(e.data.id); cb(e.data); }
+      if (cb) { pending.delete(e.data.id); cb.resolve(e.data); }
+    });
+    // Surface worker failures instead of hanging forever on a dead worker.
+    w.addEventListener('error', e => {
+      const err = new Error('STFT-воркер: ' + (e.message || 'ошибка загрузки или выполнения'));
+      for (const cb of pending.values()) cb.reject(err);
+      pending.clear();
     });
   }
   function send(workerIdx, type, payload, transfer) {
     const id = nextId++;
-    return new Promise(resolve => {
-      pending.set(id, resolve);
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
       workers[workerIdx].postMessage({ id, type, ...payload }, transfer);
     });
   }

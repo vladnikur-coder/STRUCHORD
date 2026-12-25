@@ -21,19 +21,19 @@ const workerCode = fft + '\n' + workerSrc;
 
 class FakeWorker {
   constructor() {
-    this._msgListeners = [];
+    this._listeners = { message: [], error: [] };
     this._selfListeners = [];
     const self = {
       addEventListener: (_type, fn) => { this._selfListeners.push(fn); },
       postMessage: (data) => {
         const ev = { data };
-        queueMicrotask(() => { for (const fn of this._msgListeners) fn(ev); });
+        queueMicrotask(() => { for (const fn of this._listeners.message) fn(ev); });
       },
     };
     const ctx = vm.createContext({ self, console, performance });
     vm.runInContext(workerCode, ctx);
   }
-  addEventListener(_type, fn) { this._msgListeners.push(fn); }
+  addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); }
   postMessage(msg) { for (const fn of this._selfListeners) fn({ data: msg }); }
   terminate() {}
 }

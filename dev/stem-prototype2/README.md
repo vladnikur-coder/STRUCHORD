@@ -27,8 +27,9 @@ python3 dev/stem-prototype2/serve.py 8765
 - `vendor/bsr/` — вендоренный конвейер elicwhite/bs-roformer-web (MIT,
   `LICENSE` рядом): `pipeline.js` (чанки, overlap-add, пул воркеров),
   `stft-worker.js` + `fft-radix2.js` (STFT/iSTFT в воркерах).
-  Локальные изменения: параметр URL STFT-воркера (для Blob-сборки)
-  и хук отмены `isCancelled`.
+  Локальные изменения: параметр URL STFT-воркера (для Blob-сборки;
+  blob-воркеры запускаются как классические), хук отмены `isCancelled`
+  и проброс ошибок воркеров в отказ вместо зависания.
 - `runner.js` — загрузка модели с кэшем и проверкой размера, сессия
   ORT (WebGPU в Chrome; WASM экономный режим — попытка для Safari),
   освобождение JS-копии модели и сессии после работы.
