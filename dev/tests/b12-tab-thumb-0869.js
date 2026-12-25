@@ -137,8 +137,13 @@ function extractFn(name) {
     'линейка Ленты ставит счёт по чертам стана (0.938)',
   );
   assert(
-    HTML.includes('barRemap.timeX(m.node)') && HTML.includes('barRemap.timeX(a.start)'),
-    'счёт в сетке и Ленте — по общей функции времени timeX (0.942)',
+    HTML.includes('barRemap.timeX(m.node)') && HTML.includes('barRemap.timeX(p.startBeat)'),
+    'счёт в сетке и Ленте — по общей функции времени timeX (0.942; точки Ленты — хелпер 0.945)',
+  );
+  assert(
+    HTML.includes('const bars = tabThumbBarPoints(anchors, offB, spanB, barRemap);')
+      && HTML.includes('fracOf(p.slotLeft + p.slotWidth)'),
+    'пейлоад отдаёт Ленте границы тактов по timeX: «1» и конец (0.945)',
   );
   // Критерий владельца: глифы цифр только сдвигаются — конвейер миниатюры
   // не трогает кегль текста (глобальный страж transform="scale( — в
@@ -187,6 +192,7 @@ const rulerCode = [
   extractFn('tabThumbRulerGradient'),
   extractFn('tabThumbRulerSteps'),
   extractFn('tabThumbBarRemap'),
+  extractFn('tabThumbBarPoints'),
   extractFn('tabThumbRemapPathD'),
   extractFn('tabThumbPathXs'),
   extractFn('tabThumbPathCenterX'),
@@ -221,7 +227,7 @@ function makeRuler(anchorsOverride) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml, tabThumbBarRemap, tabThumbRemapPathD, tabThumbPathXs, tabThumbPathCenterX, tabThumbSvgPlacementCx };',
+    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml, tabThumbBarRemap, tabThumbBarPoints, tabThumbRemapPathD, tabThumbPathXs, tabThumbPathCenterX, tabThumbSvgPlacementCx };',
     sandbox,
   );
   return sandbox.__api;
@@ -423,6 +429,44 @@ const oneBar = [
     assert(Math.abs(remap1.timeX(0) - 72.5) < 1e-6, 'один такт: «1» на отступе d от левого края');
     assert(Math.abs(remap1.apply(80) - 72.5) < 1e-6, 'один такт: первая цифра едет ровно в timeX(0)');
     assert(Math.abs(remap1.apply(10)) < 1e-9, 'один такт: черта — на левой границе');
+  }
+
+  // 0.945: точки Ленты — «1» И конец каждого такта. Интерполятор
+  // renderRhythmTrack тянет между точками прямую: со старым набором
+  // (только «1»-точки) шаг внутри такта был slotWidth/4, а у цифр —
+  // (slotWidth-d)/4, и счёт отставал к концу такта на d. Проверяем
+  // симуляцией интерполятора на якорях с ненулевым d.
+  {
+    const anchorsD = anchors940.map((a) => ({ ...a }));
+    anchorsD[4].onX = 240; // первая цифра 2-го такта: inset 30 от черты 210
+    anchorsD[8].onX = 440; // первая цифра 3-го такта: inset 30 от черты 410
+    const remapD = api.tabThumbBarRemap(anchorsD, 20, 12);
+    assert(remapD && remapD.dRatio > 0.1, 'контрольный случай с ненулевым d');
+    const pts = api.tabThumbBarPoints(anchorsD, 20, 410, remapD);
+    assert.strictEqual(pts.length, 6, 'по две точки на такт: «1» и конец');
+    assert.deepStrictEqual(plain(pts.map((p) => p.start)), plain([0, 4, 4, 8, 8, 12]), 'дубли стыков на своих местах');
+    const endFracs = pts.filter((p, i) => i % 2 === 1).map((p) => p.frac * 410);
+    assert(
+      Math.abs(endFracs[0] - 410 / 3) < 1e-3 && Math.abs(endFracs[1] - (2 * 410) / 3) < 1e-3 && Math.abs(endFracs[2] - 410) < 1e-3,
+      'концы тактов — на границах слотов',
+    );
+    const track = pts.map((p) => ({ node: p.start, x: p.frac * 410 }));
+    track.push({ node: 12, x: 410 }); // финальная точка renderRhythmTrack
+    const interp = (beatPos) => {
+      let pi = track.length - 2;
+      while (pi > 0 && beatPos < track[pi].node - 1e-9) pi -= 1;
+      const p0 = track[pi], p1 = track[pi + 1];
+      if (!(p1.node > p0.node)) return p0.x;
+      const f = Math.min(1, Math.max(0, (beatPos - p0.node) / (p1.node - p0.node)));
+      return p0.x + f * (p1.x - p0.x);
+    };
+    for (let tt = 0; tt <= 11.5; tt += 0.5) {
+      assert(Math.abs(interp(tt) - remapD.timeX(tt)) < 1e-3, `линейка Ленты = timeX в точке ${tt}`);
+    }
+    assert(Math.abs(interp(4) - remapD.timeX(4)) < 1e-3, 'на стыке — «1» второго такта');
+    assert(Math.abs(interp(8) - remapD.timeX(8)) < 1e-3, 'на стыке — «1» третьего такта');
+    const fb = api.tabThumbBarPoints(anchorsD, 20, 410, null);
+    assert.strictEqual(fb.length, 3, 'без отображения — прежние точки по тактам (0.938)');
   }
 
   const html = api.tabThumbRulerHtml({}, { b: 12, t: '4/4' }, 450, 20);
