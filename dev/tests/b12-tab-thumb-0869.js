@@ -169,6 +169,9 @@ const rulerCode = [
   extractFn('tabThumbRulerSteps'),
   extractFn('tabThumbBarRemap'),
   extractFn('tabThumbRemapPathD'),
+  extractFn('tabThumbPathXs'),
+  extractFn('tabThumbPathCenterX'),
+  extractFn('tabThumbSvgPlacementCx'),
   extractFn('tabThumbRulerHtml'),
 ].join('\n');
 
@@ -199,7 +202,7 @@ function makeRuler(anchorsOverride) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml, tabThumbBarRemap, tabThumbRemapPathD };',
+    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml, tabThumbBarRemap, tabThumbRemapPathD, tabThumbPathXs, tabThumbPathCenterX, tabThumbSvgPlacementCx };',
     sandbox,
   );
   return sandbox.__api;
@@ -387,9 +390,24 @@ const oneBar = [
   const html = api.tabThumbRulerHtml({}, { b: 12, t: '4/4' }, 450, 20);
   const lefts = [...html.counts.matchAll(/left:([\d.]+)%/g)].map((m) => Number(m[1]));
   assert(lefts.length === 12, 'подписи всех 12 долей на месте');
-  assert(Math.abs(lefts[0] - 10.5942) < 0.01, '«1» первого такта — под первой цифрой после перераспределения');
-  assert(Math.abs(lefts[4] - 31.7829) < 0.01, '«1» второго такта — на границе слота 1/3');
-  assert(Math.abs(lefts[8] - 63.5659) < 0.01, '«1» третьего такта — на границе слота 2/3');
+  assert(Math.abs(lefts[0] - 11.1111) < 0.01, '«1» первого такта — под первой цифрой после перераспределения');
+  assert(Math.abs(lefts[4] - 33.3333) < 0.01, '«1» второго такта — на границе слота 1/3 пролёта viewBox (0.941)');
+  assert(Math.abs(lefts[8] - 66.6667) < 0.01, '«1» третьего такта — на границе слота 2/3 пролёта viewBox (0.941)');
+
+  // 0.941: целевой пролёт — ширина viewBox: границы строго на третях span.
+  const remapW = api.tabThumbBarRemap(anchors940, 20, 12, 430);
+  assert(remapW && Math.abs(remapW.apply(190) - 430 / 3) < 1e-6, 'spanW: черта второго такта на 1/3 пролёта viewBox');
+  assert(Math.abs(remapW.apply(410) - 430) < 1e-9, 'spanW: конец пролёта — правый край viewBox');
+  // 0.941: дуга связки (относительный путь) сдвигается по центру из точек
+  // пути, а не по пустому getBBox() отцепленного клона.
+  assert(Math.abs(api.tabThumbPathCenterX('M100 50c10-20 30-20 40 0') - 120) < 1e-9,
+    'центр относительной дуги считается по точкам пути');
+  assert(api.tabThumbSvgPlacementCx({ getAttribute: () => 'translate(100 20) scale(2)' }, 10) === 120,
+    'placement локальной координаты учитывает translate+scale элемента');
+  assert(HTML.includes('.tab-insert:not(.tab-insert--cell):not(.tab-insert--lenta) .tab-thumb svg'),
+    'блок в сетке: картинка во всю ширину падбокса карточки (0.941)');
+  assert(HTML.includes('width: calc(100% + 1.25rem);') && HTML.includes('margin-left: -0.625rem;'),
+    'поля карточки компенсированы отрицательными отступами (0.941)');
 
   const F = (v) => 20 + remap.apply(v - 20);
   assert(

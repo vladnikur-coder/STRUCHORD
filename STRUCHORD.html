@@ -5312,6 +5312,16 @@ body.is-resizing .tab-insert > .chord-ticks-step {
 /* 0.692: таб в клетке — готовая картинка alphaTab, вписанная в клетку. */
 .tab-insert-body .tab-thumb { position: absolute; inset: 0; display: block; pointer-events: none; }
 .tab-insert-body .tab-thumb svg { width: 100%; height: 100%; display: block; }
+/* 0.941: многотактный блок в сетке — картинка во всю ширину падбокса
+   карточки (поля 0.625rem слева/справа компенсируются сдвигами), без
+   letterbox: иначе «вписанная» картинка уже слотов ховера (.tab-bar-slot
+   стоят в падбоксе), и тактовые черты не попадают на их границы.
+   Высоту задаёт сам viewBox; ячейки и Лента остаются на meet. */
+.tab-insert:not(.tab-insert--cell):not(.tab-insert--lenta) .tab-thumb svg {
+  width: calc(100% + 1.25rem);
+  height: auto;
+  margin-left: -0.625rem;
+}
 .tab-insert-body .tab-thumb-wait {
   position: absolute;
   inset: 0;
@@ -17110,7 +17120,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.940</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.941</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -26966,7 +26976,7 @@ function tabThumbDecorate(clone, outFretList = '') {
 // слоты пропорционально долям внутри того же общего пролёта обрезанной
 // картинки: общая ширина и крайние кромки не меняются, едут только
 // внутренние границы. Один такт — перераспределять нечего (null).
-function tabThumbBarRemap(anchors, off, totalBeats) {
+function tabThumbBarRemap(anchors, off, totalBeats, spanW) {
   const list = (Array.isArray(anchors) ? anchors : [])
     .filter((a) => a && a.dur > 1e-9 && Number.isFinite(a.x0) && Number.isFinite(a.x1))
     .slice()
@@ -26997,17 +27007,21 @@ function tabThumbBarRemap(anchors, off, totalBeats) {
   if (bars.length < 2) return null;
   for (const b of bars) if (b.x1 > lastEnd) lastEnd = b.x1;
   const spanC = lastEnd - offN;
+  // 0.941: целевые границы слотов — доли пролёта viewBox (spanW): слоты
+  // карточки делят всю её ширину, а пролёт до конца последнего такта уже
+  // (правый запас alphaTab), из-за чего ошибка росла к правому краю.
+  const spanT = Number(spanW) > 0 ? Number(spanW) : spanC;
   const firstStart = bars[0].startBeat;
   const totalSpan = Number(totalBeats) - firstStart;
-  if (!(spanC > 0) || !(totalSpan > 0) || !Number.isFinite(lastEnd)) return null;
+  if (!(spanC > 0) || !(spanT > 0) || !(totalSpan > 0) || !Number.isFinite(lastEnd)) return null;
   const segs = [];
   for (let i = 0; i < bars.length; i++) {
     const from = bars[i].barX - offN;
     const to = i + 1 < bars.length ? bars[i + 1].barX - offN : spanC;
-    const tFrom = ((bars[i].startBeat - firstStart) / totalSpan) * spanC;
+    const tFrom = ((bars[i].startBeat - firstStart) / totalSpan) * spanT;
     const tTo = i + 1 < bars.length
-      ? ((bars[i + 1].startBeat - firstStart) / totalSpan) * spanC
-      : spanC;
+      ? ((bars[i + 1].startBeat - firstStart) / totalSpan) * spanT
+      : spanT;
     if (!(to > from) || !(tTo > tFrom)) return null;
     segs.push({ from, to, tFrom, tTo });
   }
@@ -27017,7 +27031,10 @@ function tabThumbBarRemap(anchors, off, totalBeats) {
     for (const sg of segs) {
       if (x < sg.to) { s = sg; break; }
     }
-    return s.tFrom + ((x - s.from) / (s.to - s.from)) * (s.tTo - s.tFrom);
+    const y = s.tFrom + ((x - s.from) / (s.to - s.from)) * (s.tTo - s.tFrom);
+    // Дальше правого края пролёта не уезжаем (финальная черта за
+    // последней долей): иначе её срежет краем viewBox.
+    return y > spanT ? spanT : y;
   }
   return { off: offN, segs, span: spanC, apply };
 }
@@ -27055,6 +27072,96 @@ function tabThumbRemapPathD(d, F) {
   return out.join(' ');
 }
 
+// 0.941: центр пути по его точкам. getBBox() у отцепленного клона пуст
+// (нет документа) — из-за этого относительный путь дуги связки не
+// сдвигался вовсе, пока ноты уезжали по своим сегментам. Относительные
+// команды разбираются накоплением текущей точки; точки кривых тоже
+// идут в охват — для сдвига целиком этого достаточно.
+function tabThumbPathXs(d) {
+  if (typeof d !== 'string' || !d) return null;
+  const tokens = d.match(/[MLHVCSQTAZmlhvcsqtaz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g);
+  if (!tokens) return null;
+  const xs = [];
+  let cmd = '';
+  let rel = false;
+  let idx = 0;
+  let cx = 0, cy = 0, sx = 0, sy = 0, px = 0;
+  // Относительные пары кривой считаются от начала сегмента, а не цепочкой:
+  // базу обновляем только на границах сегментов.
+  let baseX = 0, baseY = 0;
+  for (const tok of tokens) {
+    if (/^[MLHVCSQTAZmlhvcsqtaz]$/.test(tok)) {
+      cmd = tok.toUpperCase();
+      rel = tok !== tok.toUpperCase();
+      idx = 0;
+      baseX = cx; baseY = cy;
+      if (cmd === 'Z') { cx = sx; cy = sy; baseX = cx; baseY = cy; }
+      continue;
+    }
+    const num = parseFloat(tok);
+    if (!Number.isFinite(num) || !cmd) return null;
+    if (cmd === 'H') {
+      cx = rel ? baseX + num : num;
+      xs.push(cx);
+      baseX = cx;
+    } else if (cmd === 'V') {
+      cy = rel ? baseY + num : num;
+      baseY = cy;
+    } else if (cmd === 'A') {
+      if (idx % 7 === 5) px = rel ? baseX + num : num;
+      else if (idx % 7 === 6) {
+        cy = rel ? baseY + num : num;
+        cx = px;
+        xs.push(cx);
+        baseX = cx; baseY = cy;
+      }
+    } else if (cmd === 'M' || cmd === 'L' || cmd === 'T' || cmd === 'C' || cmd === 'S' || cmd === 'Q') {
+      if (idx % 2 === 0) px = rel ? baseX + num : num;
+      else {
+        const y = rel ? baseY + num : num;
+        xs.push(px);
+        const segEnd = cmd === 'C' ? (idx % 6 === 5) : (cmd === 'S' || cmd === 'Q') ? (idx % 4 === 3) : true;
+        if (segEnd) {
+          cx = px; cy = y;
+          baseX = cx; baseY = cy;
+        }
+        if (cmd === 'M' && idx === 1) { sx = px; sy = y; cx = px; cy = y; baseX = cx; baseY = cy; }
+      }
+    } else return null;
+    idx += 1;
+  }
+  return xs.length ? xs : null;
+}
+
+function tabThumbPathCenterX(d) {
+  const xs = tabThumbPathXs(d);
+  if (!xs || !xs.length) return NaN;
+  let mn = Infinity, mx = -Infinity;
+  for (const x of xs) { if (x < mn) mn = x; if (x > mx) mx = x; }
+  return (mn + mx) / 2;
+}
+
+// Куда локальная координата элемента попадает на картинке: его
+// собственный transform (translate/scale) поверх локальных координат.
+function tabThumbSvgPlacementCx(el, localCx) {
+  if (!Number.isFinite(localCx)) return NaN;
+  let tx = 0, kx = 1;
+  try {
+    const t = (el && el.getAttribute && el.getAttribute('transform')) || '';
+    const mt = t.match(/translate\(([^)]*)\)/);
+    if (mt) {
+      const p = mt[1].trim().split(/[\s,]+/).map(Number);
+      if (Number.isFinite(p[0])) tx = p[0];
+    }
+    const ms = t.match(/scale\(([^)]*)\)/);
+    if (ms) {
+      const p = ms[1].trim().split(/[\s,]+/).map(Number);
+      if (Number.isFinite(p[0]) && p[0] !== 0) kx = p[0];
+    }
+  } catch (_) { /* без transform */ }
+  return tx + kx * localCx;
+}
+
 // 0.940: двигаем нарисованное через отображение тактов. Тексты (цифры
 // ладов, техника) только сдвигаются по x — глиф не тянется; пути
 // переписываются по точкам (линии стана, тактовые черты, дуги и бенды
@@ -27065,7 +27172,8 @@ function tabThumbRemapSvgX(clone, remap) {
   const off = Number(remap.off) || 0;
   const fmt = (v) => String(Math.round(v * 100) / 100);
   const F = (v) => off + remap.apply(v - off);
-  const shiftEl = (el, cx) => {
+  const shiftEl = (el, localCx) => {
+    const cx = tabThumbSvgPlacementCx(el, localCx);
     if (!Number.isFinite(cx)) return;
     const dx = F(cx) - cx;
     if (Math.abs(dx) < 0.01) return;
@@ -27085,16 +27193,18 @@ function tabThumbRemapSvgX(clone, remap) {
       const hasT = !!el.getAttribute('transform');
       const num = (name) => parseFloat(el.getAttribute(name));
       if (tag === 'path') {
-        if (hasT) { shiftEl(el, bboxCx(el)); return; }
-        const nd = tabThumbRemapPathD(el.getAttribute('d'), F);
-        if (nd === null) shiftEl(el, bboxCx(el));
+        const dAttr = el.getAttribute('d');
+        const centerX = tabThumbPathCenterX(dAttr);
+        if (hasT) { shiftEl(el, Number.isFinite(centerX) ? centerX : bboxCx(el)); return; }
+        const nd = tabThumbRemapPathD(dAttr, F);
+        if (nd === null) shiftEl(el, Number.isFinite(centerX) ? centerX : bboxCx(el));
         else el.setAttribute('d', nd);
       } else if (tag === 'text' || tag === 'use') {
         if (hasT) { shiftEl(el, num('x')); return; }
         const x = num('x');
         if (Number.isFinite(x)) el.setAttribute('x', fmt(F(x)));
       } else if (tag === 'rect') {
-        if (hasT) { shiftEl(el, num('x')); return; }
+        if (hasT) { shiftEl(el, num('x') + (Number.isFinite(num('width')) ? num('width') : 0) / 2); return; }
         const x = num('x');
         const w = num('width');
         if (Number.isFinite(x)) {
@@ -27234,7 +27344,7 @@ async function tabThumbRenderPayload(spec, width) {
   const offB = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWidth - 24)));
   const spanB = Math.max(1, svgWidth - offB);
   // 0.940: перераспределение тактов по слотам карточки (см. tabThumbBarRemap).
-  const barRemap = tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0);
+  const barRemap = tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
   const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap);
   if (!svg) return null;
   const ruler = tabThumbRulerHtml(built, spec, svgWidth, offsetLeft);
@@ -27425,7 +27535,7 @@ function tabThumbRulerHtml(built, spec, width, offsetLeft) {
   const totalBeats = Number(spec && spec.b) || 0;
   // 0.940: те же слоты, что и у картинки (tabThumbBarRemap): «1» и засечки
   // встают на перенесённые тактовые черты, а не на исходные barX alphaTab.
-  const barRemap = tabThumbBarRemap(anchors, off, totalBeats);
+  const barRemap = tabThumbBarRemap(anchors, off, totalBeats, span);
   const marks = tabThumbRulerMarks(anchors, totalBeats, steps, beatsPerBar)
     .map((m) => {
       if (barRemap) m.x = off + barRemap.apply(m.x - off);
