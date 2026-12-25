@@ -17120,7 +17120,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.945</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.946</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27446,7 +27446,9 @@ async function tabThumbRenderPayload(spec, width) {
   const offB = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWidth - 24)));
   const spanB = Math.max(1, svgWidth - offB);
   // 0.940: перераспределение тактов по слотам карточки (см. tabThumbBarRemap).
-  const barRemap = tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
+  // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
+  // дефолтных местах alphaTab, карточка вписывает картинку целиком.
+  const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
   const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap);
   if (!svg) return null;
   const ruler = tabThumbRulerHtml(built, spec, svgWidth, offsetLeft);
@@ -27562,10 +27564,25 @@ function tabThumbRulerMarks(anchors, totalBeats, stepsPerBeat, beatsPerBar) {
     }
     if (!anchor || bars.get(anchor.bar)) continue;
     const seg = barSegs.find((s2) => node >= s2.startBeat - 1e-9 && node < s2.endBeat - 1e-9) || null;
-    let x = anchor.x0;
-    if (seg && seg.endBeat > seg.startBeat) {
-      const f = Math.min(1, Math.max(0, (node - seg.startBeat) / (seg.endBeat - seg.startBeat)));
-      x = seg.x0 + f * (seg.x1 - seg.x0);
+    // 0.946 (модель GP): естественные места alphaTab — метка тянется между
+    // якорями соседних долей по времени (доля — ровно на свою цифру).
+    // Окно редактора прежний путь не меняет: там tabThumbRulerHtml метку
+    // всё равно перезаписывает через timeX.
+    let x = Number.isFinite(anchor.onX) ? anchor.onX : anchor.x0;
+    {
+      const ax0 = x;
+      let nextA = null;
+      for (const a of list) {
+        if (a.start > node + 1e-9) { nextA = a; break; }
+      }
+      if (nextA && nextA.start > anchor.start) {
+        const nx = Number.isFinite(nextA.onX) ? nextA.onX : nextA.x0;
+        const f = Math.min(1, Math.max(0, (node - anchor.start) / (nextA.start - anchor.start)));
+        x = ax0 + f * (nx - ax0);
+      } else if (seg && seg.endBeat > anchor.start) {
+        const f = Math.min(1, Math.max(0, (node - anchor.start) / (seg.endBeat - anchor.start)));
+        x = ax0 + f * (seg.x1 - ax0);
+      }
     }
     const sub = Math.round((node - Math.floor(node + 1e-6)) * steps) % steps;
     out.push({
@@ -27624,7 +27641,8 @@ function tabThumbRulerHtml(built, spec, width, offsetLeft) {
   const totalBeats = Number(spec && spec.b) || 0;
   // 0.940: те же слоты, что и у картинки (tabThumbBarRemap): «1» и засечки
   // встают на перенесённые тактовые черты, а не на исходные barX alphaTab.
-  const barRemap = tabThumbBarRemap(anchors, off, totalBeats, span);
+  // 0.946: сетке (spec.nat) метки остаются на естественных якорях ниже.
+  const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, off, totalBeats, span);
   const marks = tabThumbRulerMarks(anchors, totalBeats, steps, beatsPerBar)
     .map((m) => {
       // 0.942: счёт и засечки — по общей функции времени узла, ровно как
@@ -29241,7 +29259,12 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // 0.692: таб в клетке рисует alphaTab — тот же движок, что и в редакторе.
   // Своих линий, цифр и чёрточек больше нет: клетка просит картинку у alphaTab.
   const outFret = notes.some(n => !n.pause && !n.dead && (n.fret < 0 || n.fret > 24));
-  const thumbSpec = notes.length ? encodeURIComponent(JSON.stringify(tabThumbSpecFrom(notes, beats, effTs, domain))) : '';
+  // 0.946 (модель GP, решение владельца): сетке — естественная раскладка
+  // alphaTab без перераспределения (spec.nat); Лента и окно редактора
+  // пока идут прежними путями (полоса Ленты — следующий шаг).
+  const thumbSpecObj = tabThumbSpecFrom(notes, beats, effTs, domain);
+  if (!inTimeline && !editorEngine) thumbSpecObj.nat = 1;
+  const thumbSpec = notes.length ? encodeURIComponent(JSON.stringify(thumbSpecObj)) : '';
   // 0.869: своя линейка счёта — в строке редактора, в ячейке между аккордами
   // и в Ленте. Разметку строим заранее, а координаты чисел приходят вместе с
   // картинкой (tabThumbRender): равномерная сетка карточки не совпадала с
