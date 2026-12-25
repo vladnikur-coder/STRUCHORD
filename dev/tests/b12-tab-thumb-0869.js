@@ -126,6 +126,10 @@ function extractFn(name) {
   assert(HTML.includes('thumbSpecObj.dur = 1'), 'сетка ставит spec.dur рядом с nat (0.949)');
   assert(HTML.includes('!thumbSpecObj.dur'), 'в сетке разметки линейки счёта нет (0.949)');
   assert(HTML.includes('spec.dur ? 1 : 0'), 'nat/dur в ключе кэша миниатюр (0.949)');
+  assert(
+    HTML.includes('.tab-insert-body .tab-thumb svg { width: 100%; height: 100%; display: block; overflow: visible; }'),
+    'балки у нижней кромки viewBox не режутся: overflow visible у картинки (0.951)',
+  );
 
   // 0.938: тактовые черты — ровно на «1»: якоря несут barX, счёт кусочно-линеен
   // между чертами, Лента получает позиции черт в пейлоаде.
