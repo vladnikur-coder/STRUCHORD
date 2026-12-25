@@ -17129,7 +17129,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.957</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.958</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27397,15 +27397,25 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
       const g = geom(r);
       if (Number.isFinite(g.w) && g.h > 0 && g.w > g.h * 10) staffW = Math.max(staffW, g.w);
     });
-    let staffTop = Infinity, staffBottom = -Infinity, staffRight = -Infinity;
+    let staffTop = Infinity, staffBottom = -Infinity;
     if (staffW > 0) rects.forEach((r) => {
       const g = geom(r);
       if (Number.isFinite(g.x) && Number.isFinite(g.y) && Number.isFinite(g.w) && Number.isFinite(g.h)
         && g.w >= staffW * 0.9 && g.h > 0 && g.h < g.w / 10) {
         staffTop = Math.min(staffTop, g.y);
         staffBottom = Math.max(staffBottom, g.y + g.h);
-        staffRight = Math.max(staffRight, g.x + g.w);
       }
+    });
+    // 0.958: правый край стана — по всем тонким горизонтальным rect'ам
+    // в диапазоне стана: линии идут сегментами с разрывами у нот, и
+    // последний сегмент может быть намного короче самой длинной линии.
+    let staffRight = -Infinity;
+    if (Number.isFinite(staffTop) && Number.isFinite(staffBottom)) rects.forEach((r) => {
+      const g = geom(r);
+      if (!Number.isFinite(g.x) || !Number.isFinite(g.y) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
+      if (g.h <= 0 || g.h > 6 || g.w <= g.h * 3) return;
+      if (g.y < staffTop - 2 || g.y + g.h > staffBottom + 2) return;
+      staffRight = Math.max(staffRight, g.x + g.w);
     });
     const staffSpan = staffBottom - staffTop;
     if (Number.isFinite(staffSpan) && staffSpan > 8 && Number.isFinite(staffRight)) {
@@ -27428,8 +27438,10 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
           const endX = thin.g.x + thin.g.w;
           rects.forEach((r) => {
             const g = geom(r);
-            if (!Number.isFinite(g.x) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
-            if (g.w >= staffW * 0.9 && g.h > 0 && g.h < g.w / 10 && Math.abs(g.x + g.w - thickRight) < 1.5) {
+            if (!Number.isFinite(g.x) || !Number.isFinite(g.y) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
+            if (g.h <= 0 || g.h > 6 || g.w <= g.h * 3) return;
+            if (g.y < staffTop - 2 || g.y + g.h > staffBottom + 2) return;
+            if (Math.abs(g.x + g.w - thickRight) < 1.5) {
               r.setAttribute('width', String(Math.max(0, endX - g.x)));
             }
           });

@@ -181,8 +181,9 @@ function extractFn(name) {
   assert(
     HTML.includes('if (!songEnd)') && HTML.includes('spec.end ? 1 : 0')
       && HTML.includes('function tabInsertEndsSong(')
-      && HTML.includes('tabInsertEndsSong(sec, sq, isCell, ei)'),
-    'финальная черта убирается, только если таб не кончается песней; end в ключе кэша (0.957)',
+      && HTML.includes('tabInsertEndsSong(sec, sq, isCell, ei)')
+      && HTML.includes('staffBottom + 2'),
+    'финальная черта убирается, только если таб не кончается песней; end в ключе кэша; сегменты линий стана подрезаются (0.957/0.958)',
   );
 
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
