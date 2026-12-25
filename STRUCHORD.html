@@ -17110,7 +17110,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.933</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.934</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28731,23 +28731,14 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
     lenLabel = `${bars} ${sectionRangeCountWord(bars)}`;
   }
   const durationText = `${count} ${noteWord} · ${lenLabel}`;
-  // 0.881: свой стан рисуем везде, где рисует редактор песни, — в сетке
-  // редактора и в клетке Ленты. alphaTab остался только в окне редактора
-  // вставки: оно передаёт engine: 'alphatab' и ему нужны рёбра и ключ TAB.
-  // Почему alphaTab не годится для Ленты — в CHANGELOG 0.881: он не даёт
-  // независимо управлять расстоянием между линиями и кеглем цифр, а размер
-  // его <svg> не совпадает с содержимым (замер владельца: viewBox 98 px при
-  // содержимом 238 px), поэтому любая подгонка — угадывание.
+  // 0.934 (B-137 п.2, решение владельца «переведи ячейки и ленту на alphaTab»):
+  // ячейки, блоки и Лента рисуются alphaTab — тем же движком, что окно
+  // редактора вставки. Собственный цифровой стан (0.877–0.933) из карточек
+  // убран: техники у цифр в нём чисто не помещались ни в Ленте, ни в ячейках.
+  // engine:'alphatab' окна редактора идёт тем же путём; отличие — заголовок.
   const inTimeline = !!(cellOpts && cellOpts.inTimeline);
-  const useDigits = !(cellOpts && cellOpts.engine === 'alphatab');
+  const editorEngine = !!(cellOpts && cellOpts.engine === 'alphatab');
   const beatOffset = (cellOpts && Number(cellOpts.beatOffset)) || 0;
-  // 0.878: раскладка считается от размера клетки. Здесь — натуральный
-  // размер (шаг 24 px): он же первый кадр, а точную геометрию под
-  // фактический прямоугольник рисует tabDigitsPaint после раскладки.
-  const digitsLayout = inTimeline ? 'lenta' : (isCell ? 'cell' : 'block');
-  const digits = useDigits ? tabDigitsLayout(notes, beats, effTs, domain, { beatOffset, layout: digitsLayout }) : null;
-  const digitsSvg = digits ? tabDigitsSvgMarkup(digits) : '';
-  const digitsCount = digits ? digits.positions.length : 0;
   const spanText = tabDigitsSpanText(beats, beatsPerBar, beatOffset, isCell);
   // 0.692: таб в клетке рисует alphaTab — тот же движок, что и в редакторе.
   // Своих линий, цифр и чёрточек больше нет: клетка просит картинку у alphaTab.
@@ -28758,11 +28749,10 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // картинкой (tabThumbRender): равномерная сетка карточки не совпадала с
   // нотами, потому что ключ TAB и размер слева сдвигают стан на 60–70 px,
   // а такты alphaTab растягивает неравномерно.
-  // 0.880: в клетке Ленты своей мини-линейки больше нет — счёт под вставкой
-  // рисует общая линейка Ленты (renderRhythmTrack), и он стоит ровно под
-  // нотами. 0.881: свой стан тоже не рисует мини-линейку; она осталась
-  // только у alphaTab-картинки в окне редактора вставки.
-  const tabRuler = !useDigits && thumbSpec
+  // 0.934: в Ленте мини-линейки нет — счёт под вставкой рисует общая
+  // линейка Ленты (renderRhythmTrack). В сетке и в окне редактора линейка
+  // идёт вместе с alphaTab-картинкой по якорям нот (tabThumbRulerHtml).
+  const tabRuler = !inTimeline && thumbSpec
     ? '<div class="chord-ticks" aria-hidden="true" data-tab-ticks></div>' +
       '<div class="chord-ticks-step" aria-hidden="true" data-tab-subticks></div>' +
       '<div class="chord-counts" aria-hidden="true" data-tab-counts></div>'
@@ -28784,36 +28774,36 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   const foreignNote = foreignInsert ? ' · ' + (domain.instrument === 'ukulele' ? 'укулеле' : 'гитара') + ': другая дорожка' : '';
   // 0.877: tooltip и aria-label говорят, какие доли занимает вставка
   // («Таб занимает доли 1–2»), а не только сколько в ней нот.
-  const titleText = (useDigits ? spanText + ', ' + count + ' ' + noteWord : durationText) + foreignNote;
+  const titleText = (editorEngine ? durationText : spanText + ', ' + count + ' ' + noteWord) + foreignNote;
+  // 0.934: класс Ленты сохранён — на нём висят размер и overflow карточки
+  // в таймлайне; сеточные карточки — базовые (с паддингом под линейку).
   const cardClass = 'tab-insert' + (isCell ? ' tab-insert--cell' : '') +
     (domain.instrument === 'ukulele' ? ' tab-insert--uke' : '') +
     (foreignInsert ? ' is-foreign' : '') +
-    (useDigits ? (inTimeline ? ' tab-insert--lenta' : ' tab-insert--digits') : '');
-  const bodyClass = 'tab-insert-body' + (useDigits ? ' tab-insert-body--digits' : '');
-  const bodyInner = useDigits
-    ? (digitsSvg || '<span class="tab-insert-empty">Нет нот</span>')
-    : (thumbSpec
-      ? '<span class="tab-thumb-wait">TAB · ' + count + ' ' + noteWord + '</span>'
-      : '<span class="tab-insert-empty">Нет нот</span>');
-  // Состав нот остаётся в data-tab-thumb у обеих карточек: по нему меряют
-  // переносы и тесты. Рисует ли alphaTab — решает класс карточки.
+    (inTimeline ? ' tab-insert--lenta' : '');
+  const bodyClass = 'tab-insert-body';
+  const bodyInner = thumbSpec
+    ? '<span class="tab-thumb-wait">TAB · ' + count + ' ' + noteWord + '</span>'
+    : '<span class="tab-insert-empty">Нет нот</span>';
+  // Состав нот — в data-tab-thumb: по нему меряют переносы и тесты,
+  // а картинку по нему рисует alphaTab (tabThumbScan).
   // 0.878: в ячейке и в Ленте заголовок убран — место дорогое, а сведения
   // живут в tooltip и aria-label.
   // 0.900: слово «TAB» убрано и в отдельном блоке.
   // 0.904: подпись «31 н. · 4 такта» в отдельном блоке тоже убрана
   // (владелец: «31н 4т инфа не нужна») — такты видны на линейке счёта,
   // полная справка остаётся в tooltip и aria-label.
-  const heading = useDigits
-    ? ''
-    : `<div class="tab-insert-heading">` +
-      `<span class="tab-insert-count">${durationText}</span></div>`;
+  // 0.934: подпись со счётом нот — только в окне редактора вставки; в сетке
+  // и Ленте её нет (решения 0.878/0.904), сведения — в tooltip/aria-label.
+  const heading = editorEngine
+    ? `<div class="tab-insert-heading">` +
+      `<span class="tab-insert-count">${durationText}</span></div>`
+    : '';
   return `<div class="${cardClass}" data-sec="${sec.id}" data-square="${sq.id}" data-ei="${ei}"` +
-    (useDigits
-      ? ` data-tab-positions="${digitsCount}" data-tab-layout="${digitsLayout}" data-tab-beat-offset="${beatOffset}" aria-label="${titleText}"`
-      : '') + ' ' +
+    ` aria-label="${titleText}"` + ' ' +
     (canEdit ? `onclick="if(typeof isResizing==='undefined'||!isResizing){event.stopPropagation();${openCall}}" ` : '') + `title="${titleText}">` +
     heading +
-    `<div class="${bodyClass}"${thumbSpec ? ` data-tab-thumb="${thumbSpec}"${outFret ? ' data-tab-out-fret="1"' : ''}${useDigits ? ' data-tab-digits="1"' : ''}` : ''}>` +
+    `<div class="${bodyClass}"${thumbSpec ? ` data-tab-thumb="${thumbSpec}"${outFret ? ' data-tab-out-fret="1"' : ''}` : ''}>` +
     bodyInner +
     '</div>' +
     tabRuler + blockBarSlotsHtml + resizeHandle + '</div>';

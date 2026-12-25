@@ -464,83 +464,28 @@ async function runLive() {
 
   const blockCard = doc.querySelector('#sectionsContainer .square--tab[data-square="102"] .tab-insert');
   assert(blockCard, 'таб-блок построен');
-  const body = blockCard.querySelector('.tab-insert-body--digits');
-  assert(body, 'у блока есть тело стана');
-  // Стан в браузере рисуется по фактическому прямоугольнику: подменяем замеры.
-  Object.defineProperty(body, 'clientWidth', { configurable: true, get: () => 700 });
-  Object.defineProperty(body, 'clientHeight', { configurable: true, get: () => 96 });
-  w.tabDigitsPaint(doc);
-  await sleep(80);
-
-  const svg = body.querySelector('svg.tab-digits-svg');
-  assert(svg, 'стан нарисован');
-  const xs = [...svg.querySelectorAll('text.tab-digits-digit')].map((t) => Number(t.getAttribute('x')));
-  // 0.903: поля краёв берём из той же раскладки (½ крайней цифры + 4 px ≥ padX).
-  const pads = w.eval(`(function () {
-    const L = tabDigitsLayout(${notes}, 8, globalTimeSig || '4/4', tabInsertDomainFrom({ tabInstrument: 'guitar' }), { layout: 'block', width: 700, height: 96 });
-    return { padLeft: L.padLeft, padRight: L.padRight };
-  })()`);
-  const boxW = 700 - pads.padLeft - pads.padRight;
-  assert.strictEqual(xs.length, 11, '11 цифр — по одной на ноту');
-  [0, 1, 1.5, 2.5, 3, 4].forEach((start, i) => {
-    assert(Math.abs(xs[i] - (pads.padLeft + (start / 8) * boxW)) < 1,
-      `нота ${start}: x=${r2(xs[i])} вместо ${r2(pads.padLeft + (start / 8) * boxW)}`);
-  });
-  // Засечки и приглушённые номера — в разметке блока.
-  assert.strictEqual(svg.querySelectorAll('line.tab-digits-tick').length, 9, 'в блоке 9 засечек долей');
-  const dim = [...svg.querySelectorAll('text.tab-digits-count.is-dim')];
-  assert(dim.length >= 1, 'приглушённые номера долей на месте');
-  // 0.903: номер доли без ноты не прячется; с подписью ноты его разводит
-  // сдвиг/кегль подписи — чернила не пересекаются (оценка 0.62 × знаки × кегль).
-  const inkHalf = (t) => (t.textContent.trim().length * 0.62 * Number(t.getAttribute('font-size'))) / 2;
-  dim.forEach((t) => {
-    const x = Number(t.getAttribute('x'));
-    assert(Number(t.getAttribute('font-size')) >= 13 - 1e-6, 'номер доли без ноты — полным кеглем 13 px (не мельче)');
-    const others = [...svg.querySelectorAll('text.tab-digits-count:not(.is-dim)')];
-    others.forEach((o) => {
-      const ox = Number(o.getAttribute('x'));
-      const need = inkHalf(t) + inkHalf(o) + 3;
-      assert(Math.abs(ox - x) >= need - 0.6 || Number(o.getAttribute('font-size')) === 9,
-        `приглушённый номер и подпись «${o.textContent}» разнесены: ${r2(Math.abs(ox - x))} px против ${r2(need)}`);
-    });
-  });
-  // Рост: узкому блоку с шестнадцатыми мало его ширины — квадрат просит больше.
-  const sq16 = doc.querySelector('#sectionsContainer .square--tab[data-square="103"]');
-  const inner16 = sq16.querySelector('.square-inner');
-  const wideHost = 900;
-  Object.defineProperty(sq16, 'clientWidth', { configurable: true, get: () => wideHost });
-  Object.defineProperty(inner16, 'clientWidth', { configurable: true, get: () => wideHost });
-  const body16 = inner16.querySelector('.tab-insert-body--digits');
-  Object.defineProperty(body16, 'clientHeight', { configurable: true, get: () => 96 });
-  w.tabDigitsFit(doc);
-  const minW = inner16.style.minWidth;
-  assert(/px$/.test(minW), `блок с 16-ми просит ширину (${minW || 'не просит'})`);
-  const need = parseFloat(minW);
-  assert(need > 0 && need <= wideHost + 0.5, `запрошенная ширина ${need} px не больше ряда (${wideHost})`);
-  // После роста стан ставит ноты по времени без сжатия.
-  Object.defineProperty(body16, 'clientWidth', { configurable: true, get: () => Math.round(need) });
-  w.tabDigitsPaint(doc);
-  await sleep(80);
-  const svg16 = body16.querySelector('svg.tab-digits-svg');
-  const xs16 = [...svg16.querySelectorAll('text.tab-digits-digit')].map((t) => Number(t.getAttribute('x'))).sort((a, b) => a - b);
-  for (let i = 1; i < xs16.length; i += 1) {
-    assert(xs16[i] - xs16[i - 1] >= 18 - 1e-6,
-      `после роста зазор ${i} — ${r2(xs16[i] - xs16[i - 1])} px (минимум 18)`);
-  }
-  // Ячейка в ряду и Лента не получили ни засечек, ни приглушённых номеров.
-  assert.strictEqual(doc.querySelectorAll('#sectionsContainer .chord-wrapper--tab line.tab-digits-tick').length, 0,
-    'в ячейке ряда засечек нет');
+  // 0.934: карточки рисует alphaTab — тело несёт спецификацию, цифрового
+  // стана нет. Геометрию по времени по-прежнему проверяет чистая модель
+  // (группы выше); здесь — контракт живой карточки.
+  const body = blockCard.querySelector('.tab-insert-body');
+  assert(body && body.hasAttribute('data-tab-thumb'), 'у блока есть тело со спецификацией alphaTab (0.934)');
+  const spec = JSON.parse(decodeURIComponent(body.dataset.tabThumb));
+  assert.strictEqual(spec.n.length, 11, 'в спецификации блока все 11 нот');
+  assert(!blockCard.querySelector('svg.tab-digits-svg'), 'цифрового стана в карточке нет (0.934)');
+  assert(blockCard.querySelector('[data-tab-counts]'), 'у блока сетки есть мини-линейка alphaTab');
+  assert.strictEqual(doc.querySelectorAll('#sectionsContainer svg.tab-digits-svg').length, 0,
+    'в сетке цифрового стана нет (0.934)');
   w.eval('toggleTimelineMode();');
   await sleep(500);
-  assert.strictEqual(doc.querySelectorAll('#timelineTrack line.tab-digits-tick').length, 0,
-    'в Ленте засечек нет');
+  assert.strictEqual(doc.querySelectorAll('#timelineTrack svg.tab-digits-svg').length, 0,
+    'в Ленте цифрового стана нет (0.934)');
   assert.strictEqual(doc.querySelectorAll('#timelineTrack text.tab-digits-count.is-dim').length, 0,
     'в Ленте приглушённых номеров нет');
   w.eval('toggleTimelineMode();');
   await sleep(200);
 
   assert(!errors.length, 'за весь стенд ошибок нет: ' + errors.slice(0, 2).join(' | '));
-  ok('Живой стенд 0.894: в DOM ноты по времени, засечки и приглушённые номера в блоке, рост блока, Лента и ячейка целы');
+  ok('Живой стенд (0.934): карточки на alphaTab, спецификация полна, Лента и ячейка целы');
   w.close();
 }
 

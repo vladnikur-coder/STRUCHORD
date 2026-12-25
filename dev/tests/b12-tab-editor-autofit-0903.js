@@ -409,42 +409,27 @@ async function main() {
       ok('Раскладка «Дождей»: такт 1 «1 2 3 4» на долях, 5 приглушённых номеров, 36 подписей, края ≥ 10 px, 3 черты');
 
       // -------------------------------------------------------------------
-      // 7. Живой DOM: блок в сетке и ячейка ряда
+      // 7. Живой DOM: блок в сетке и ячейка ряда (0.934: карточки на alphaTab)
       // -------------------------------------------------------------------
       const { doc } = ctx;
       const card = doc.querySelector('.square--tab[data-square="13"] .tab-insert');
       assert(card, 'таб-блок «Дождей» построен в сетке');
-      const body = card.querySelector('.tab-insert-body--digits');
-      Object.defineProperty(body, 'clientWidth', { configurable: true, get: () => 909 });
-      Object.defineProperty(body, 'clientHeight', { configurable: true, get: () => 120 });
-      ctx.w.tabDigitsPaint(doc);
-      await sleep(80);
-      const svg = body.querySelector('svg.tab-digits-svg');
-      assert(svg, 'стан блока нарисован');
-      assert.strictEqual(svg.querySelectorAll('.tab-digits-halo').length, 28, 'в DOM 28 подложек — пары слиты');
-      assert.strictEqual(svg.querySelectorAll('text.tab-digits-count.is-dim').length, 5, 'в DOM пять приглушённых номеров долей');
-      const firstX = Number(svg.querySelector('text.tab-digits-digit').getAttribute('x'));
-      assert(firstX >= 10 - 0.6, `первая цифра в DOM — ${firstX} px от края (≥ 10)`);
-      const dimFonts = [...svg.querySelectorAll('text.tab-digits-count.is-dim')].map((t) => Number(t.getAttribute('font-size')));
-      assert(dimFonts.every((f) => Math.abs(f - 13.5) < 0.05), 'приглушённые номера — кеглем 13,5 (полным)');
-      // Ячейка ряда с двузначными ладами.
+      const body = card.querySelector('.tab-insert-body');
+      assert(body && body.hasAttribute('data-tab-thumb'), 'тело блока несёт спецификацию alphaTab');
+      const spec = JSON.parse(decodeURIComponent(body.dataset.tabThumb));
+      assert.strictEqual(spec.n.length, 31, 'в спецификации блока все 31 нота');
+      assert(!card.querySelector('svg.tab-digits-svg'), 'цифрового стана в карточке нет (0.934)');
+      assert(card.querySelector('[data-tab-counts]'), 'у блока сетки мини-линейка alphaTab есть');
+      // Ячейка ряда с табом.
       const cell = doc.querySelector('.chord-wrapper--tab .tab-insert--cell');
       assert(cell, 'ячейка ряда с табом построена');
-      const cellBody = cell.querySelector('.tab-insert-body--digits');
-      Object.defineProperty(cellBody, 'clientWidth', { configurable: true, get: () => 179 });
-      Object.defineProperty(cellBody, 'clientHeight', { configurable: true, get: () => 82 });
-      ctx.w.tabDigitsPaint(doc);
-      await sleep(80);
-      const cellSvg = cellBody.querySelector('svg.tab-digits-svg');
-      const cellHalos = cellSvg.querySelectorAll('.tab-digits-halo').length;
-      const cellDigits = cellSvg.querySelectorAll('text.tab-digits-digit').length;
-      assert.strictEqual(cellDigits, 8, 'в ячейке 8 цифр');
-      assert(cellHalos < cellDigits, `в ячейке подложек меньше, чем цифр (${cellHalos} < 8) — плашки слиты`);
-      // Цифры и подписи те же, что даёт чистая раскладка (слияние подложек их не двигает).
-      const cellXs = [...cellSvg.querySelectorAll('text.tab-digits-digit')].map((t) => Number(t.getAttribute('x')));
-      Lc.positions.forEach((p, i) => assert(Math.abs(cellXs[i] - p.x) < 0.6, `цифра ${i} ячейки на месте (${cellXs[i]} ≈ ${p.x})`));
+      const cellBody = cell.querySelector('.tab-insert-body');
+      assert(cellBody && cellBody.hasAttribute('data-tab-thumb'), 'тело ячейки несёт спецификацию alphaTab');
+      const cellSpec = JSON.parse(decodeURIComponent(cellBody.dataset.tabThumb));
+      assert.strictEqual(cellSpec.n.length, 8, 'в ячейке 8 нот');
+      assert(!cell.querySelector('svg.tab-digits-svg'), 'цифрового стана в ячейке нет (0.934)');
       assert(!ctx.errors.length, 'за стенд ошибок нет: ' + ctx.errors.slice(0, 2).join(' | '));
-      ok('Живой DOM: блок и ячейка ряда — подложки слиты, номера долей на месте, цифры не сдвинуты');
+      ok('Живой DOM (0.934): блок и ячейка ряда — alphaTab-карточки, спецификации полны');
     }
 
     // -------------------------------------------------------------------

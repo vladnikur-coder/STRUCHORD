@@ -193,7 +193,8 @@ async function loadDozhdi(win) {
       const card = secEl.querySelector(`.square--tab[data-square="${tabSq.id}"] .tab-insert`);
       assert(card, 'карточка таб-блока отрендерена монолитно');
       assert.strictEqual(secEl.querySelectorAll('.square--tab').length, 1, 'один монолитный .square--tab');
-      assert.strictEqual(card.querySelectorAll('.tab-digits-barline').length, 3, 'три тактовые черты внутри SVG');
+      assert(card.querySelector('[data-tab-thumb]'), 'карточка несёт спецификацию alphaTab (0.934)');
+      assert(!card.querySelector('svg.tab-digits-svg'), 'цифрового стана в карточке нет (0.934)');
 
       const ranges = win.tabBlockBarRangesForSquare(tabSq, sec.timeSig, card);
       assert.strictEqual(ranges.length, 4, 'нарезка отдала 4 такта');

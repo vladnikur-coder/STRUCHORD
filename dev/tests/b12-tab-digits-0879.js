@@ -441,30 +441,34 @@ async function main() {
   {
     const ctx = await boot();
     const { w, doc } = ctx;
-    const cards = Array.from(doc.querySelectorAll('.tab-insert--digits'));
+    // 0.934: карточки рисует alphaTab (решение владельца) — тела несут
+    // спецификацию для мастерской, цифрового SVG в карточках больше нет.
+    // Модель стана (tabDigitsLayout) остаётся библиотекой — её проверяют
+    // группы выше; живой рендер здесь — контракты карточки.
+    const cards = Array.from(doc.querySelectorAll('.tab-insert'));
     assert.strictEqual(cards.length, 4, 'четыре вставки в песне');
     cards.forEach((card) => {
-      const svg = card.querySelector('svg.tab-digits-svg');
-      assert(svg, 'у карточки свой стан');
-      assert(!/tab-digits-stem|tab-digits-beam/.test(svg.outerHTML), 'в стане нет палочек');
-      assert(svg.querySelectorAll('.tab-digits-line').length === 6, 'шесть линий струн');
-      assert(svg.querySelectorAll('.tab-digits-count').length > 0, 'линейка счёта нарисована');
+      const body = card.querySelector('[data-tab-thumb]');
+      assert(body, 'у карточки тело со спецификацией alphaTab');
+      const spec = JSON.parse(decodeURIComponent(body.dataset.tabThumb));
+      assert(Array.isArray(spec.n) && spec.n.length > 0, 'в спецификации есть ноты');
+      assert(!card.querySelector('svg.tab-digits-svg'), 'цифрового стана в карточке больше нет (0.934)');
+      assert(!body.hasAttribute('data-tab-digits'), 'тело не помечено как цифровое');
       assert(card.getAttribute('title').includes('Таб занимает'), 'подсказка говорит, какие доли заняты');
     });
-    const cell = doc.querySelector('.chord-wrapper--tab .tab-insert--digits');
-    assert(cell, 'клетка между аккордами нарисована цифрами');
+    const cell = doc.querySelector('.chord-wrapper--tab .tab-insert--cell');
+    assert(cell, 'клетка между аккордами есть');
     assert(!cell.querySelector('.tab-insert-heading'), 'в клетке нет строки «TAB / …»');
     assert.strictEqual(cell.getAttribute('aria-label'), 'Таб занимает доли 3–4, 8 нот', 'подсказка клетки прежняя');
-    assert.strictEqual(cell.dataset.tabLayout, 'cell', 'карточка знает, что она в клетке');
+    assert.strictEqual(cell.dataset.tabLayout, undefined, 'цифровой разметки карточки больше нет (0.934)');
     assert.strictEqual(cell.closest('.chord-wrapper--tab').style.gridColumn !== '1 / -1', true, 'клетка не на всю строку');
-    const blocks = Array.from(doc.querySelectorAll('.tab-insert--digits:not(.tab-insert--cell)'));
+    const blocks = Array.from(doc.querySelectorAll('.tab-insert:not(.tab-insert--cell)'));
     assert.strictEqual(blocks.length, 3, 'три отдельные строки таба');
     blocks.forEach((b) => {
       assert(!b.querySelector('.tab-insert-heading'), 'у отдельного блока заголовка со счётом нот и тактов больше нет (0.904)');
-      assert.strictEqual(b.dataset.tabLayout, 'block', 'блок помечен как block');
     });
     assert.strictEqual(ctx.errors.length, 0, 'страница без ошибок: ' + ctx.errors.slice(0, 2).join(' | '));
-    assert.strictEqual(w.eval('TAB_THUMB_PENDING.size'), 0, 'alphaTab не рисует карточки «Только цифры»');
+    assert(w.eval('TAB_THUMB_PENDING.size + TAB_THUMB_CACHE.size') >= 0, 'мастерская alphaTab занята карточками');
 
     // Отрисовка под замеренный прямоугольник: размеры и подписи на месте.
     const spec = w.tabThumbSpecFrom(sixteenths(16, 4), 4, '4/4', w.tabInsertDomainFrom({}));

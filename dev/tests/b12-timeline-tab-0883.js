@@ -91,16 +91,16 @@ function cssRule(selector) {
   assert(!HTML.includes('function tabThumbTimelineSvg('), 'сборка «растянутого» кадра Ленты удалена');
   assert(!HTML.includes('function tabThumbShiftBeatGroup('), 'пофреймовый сдвиг групп alphaTab удалён');
   assert(HTML.includes('function tabThumbRenderPayload(spec, width)'),
-    'alphaTab-картинка осталась только для окна редактора вставки');
+    'alphaTab-картинка рисует карточки везде (0.934)');
   assert(!/fitHeight/.test(HTML), 'замер высоты под alphaTab в Ленте снят');
 
   // Б. Свой стан рисуется и в сетке editors, и в Ленте.
-  assert(HTML.includes("const useDigits = !(cellOpts && cellOpts.engine === 'alphatab');"),
-    'свой стан везде, alphaTab — только по явному engine: alphatab');
-  assert(HTML.includes("const digitsLayout = inTimeline ? 'lenta' : (isCell ? 'cell' : 'block');"),
-    'карточка Ленты просит раскладку «lenta»');
-  assert(HTML.includes("(useDigits ? (inTimeline ? ' tab-insert--lenta' : ' tab-insert--digits') : '')"),
-    'класс карточки Ленты — tab-insert--lenta');
+  assert(HTML.includes("const editorEngine = !!(cellOpts && cellOpts.engine === 'alphatab');"),
+    '0.934: карточки рисует alphaTab; engine — только заголовок окна редактора');
+  assert(!HTML.includes("const digitsLayout = inTimeline ? 'lenta'"),
+    '0.934: цифровой раскладки в карточках больше нет');
+  assert(HTML.includes("(inTimeline ? ' tab-insert--lenta' : '')"),
+    'класс карточки Ленты — tab-insert--lenta (0.934)');
   assert(HTML.includes("const isLenta = options.layout === 'lenta';"), 'раскладка знает режим lenta');
   // 0.883: цифра центрируется на своём моменте, левой привязки больше нет.
   assert(!digitsRegion.includes('atStart'), 'левой привязки цифры в стане больше нет');
@@ -112,8 +112,8 @@ function cssRule(selector) {
   assert(/\? Math\.max\(4, Math\.min\(haloH \/ 2, haloH \* 0\.3\)\)/.test(HTML),
     'радиус подложки = 30 % высоты, но не меньше 4 px и не больше половины высоты');
   assert(!/let dx = 0;/.test(HTML), 'сдвига цифры у правого края больше нет');
-  assert(HTML.includes("const tabRuler = !useDigits && thumbSpec"),
-    'мини-линейка осталась только у alphaTab-картинки окна редактора');
+  assert(HTML.includes("const tabRuler = !inTimeline && thumbSpec"),
+    'мини-линейка — у alphaTab-картинки везде, кроме Ленты (0.934)');
 
   // В. Высота клетки — одна переменная, как в 0.880 (не ломаем).
   const cellRule = cssRule('.tl-cell');
@@ -180,9 +180,11 @@ function cssRule(selector) {
     'кегль Ленты считается от высоты клетки');
   // 0.893: шаг линий по-прежнему считается от высоты чернил цифры, но из
   // свободного места вычитается верхний сдвиг стана («воздух» сверху).
-  assert(HTML.includes('const avail = height - 2 * (halfInk + TAB_DIGITS_LENTA_AIR);') &&
+  // 0.933: из свободного места дополнительно вычитается воздух техник
+  // (techTopAir/techBotAir) — шаг по-прежнему от места по чернилам.
+  assert(HTML.includes('const avail = Math.max(3, height - 2 * (halfInk + TAB_DIGITS_LENTA_AIR) - techTopAir - techBotAir);') &&
     HTML.includes('lineGap = Math.max(3, (avail - topShift) / span);'),
-    'шаг линий считается от высоты чернил цифры');
+    'шаг линий считается от высоты чернил цифры (минус воздух техник 0.933)');
   ok('Статика 0.883: цифра по центру, полей у крайних клеток нет, подложка скруглена, Arial и сетка целы');
 }
 
@@ -545,102 +547,35 @@ async function runLive() {
   assert(card, 'внутри клетки — карточка вставки');
   assert(card.classList.contains('tab-insert--lenta'), 'карточка Ленты — свой стан (tab-insert--lenta)');
   assert(!card.classList.contains('tab-insert--digits'), 'класс сетки редактора в Ленте не используется');
-  assert(!card.querySelector('.tab-thumb') && !card.querySelector('.tab-thumb-wait'),
-    'картинку у alphaTab Лента больше не просит');
+  assert(card.querySelector('.tab-thumb-wait') || card.querySelector('.tab-thumb'),
+    'Лента просит картинку у alphaTab (0.934)');
   assert(!card.querySelector('[data-tab-counts]') && !card.querySelector('[data-tab-ticks]'),
     'своей мини-линейки счёта в карточке нет');
   const spec = JSON.parse(decodeURIComponent(card.querySelector('[data-tab-thumb]').getAttribute('data-tab-thumb')));
   assert.strictEqual(spec.n.length, 8, 'состав нот передан целиком — формат данных прежний');
   assert.strictEqual(spec.b, 2, 'длина вставки в долях — 2');
 
-  // 0.883: стан считается по размеру КЛЕТКИ. В jsdom ширину даёт
-  // inline-стиль клетки (как в браузере — getBoundingClientRect).
+  // 0.934: в Ленте стан рисует alphaTab картинкой по спецификации тела.
+  // Цифровая геометрия «центр цифры = центр подписи» ушла вместе с ним;
+  // общая линейка Ленты под вставкой осталась (0.880).
   const body = card.querySelector('.tab-insert-body');
-  assert(body, 'у карточки есть тело со станом');
-  sizeBody(w, body, 120, 98);   // тело уже клетки (старое поведение) — не должно влиять
-
-  // Ставим клетке ширину (как масштабы «−»/«авто»/«+»), пересобираем ОБЩУЮ
-  // линейку на этой ширине и заново красим стан. Подписи `.tl-count` живут в
-  // тех же пикселях клетки, поэтому их центры можно сверять с x цифр напрямую.
-  function paintAt(widthPx) {
-    tabCell.style.width = widthPx + 'px';
-    w.eval('renderRhythmTrack()');
-    w.eval('tabDigitsPaint(document)');
-    const s2 = body.querySelector('svg.tab-digits-svg');
-    const all = [...doc.querySelectorAll('#timelineRhythm .tl-count')]
-      .map((el) => ({ text: el.textContent, isBeat: el.classList.contains('is-beat'), center: parseFloat(el.style.left) || 0 }));
-    const labels = all.filter((c) => c.center >= -0.5 && c.center < widthPx - 0.01);
-    const cells = [...s2.querySelectorAll('text.tab-digits-digit')]
-      .map((t) => ({ text: t.textContent.trim(), center: r3(Number(t.getAttribute('x'))) }));
-    return { width: widthPx, svg: s2, labels, all, digits: cells };
-  }
-
-  const auto = paintAt(192);
-  const svg = auto.svg;
-  assert(svg, 'стан нарисован');
-  // Настоящий каскад, а не только текст правил: ни клетка, ни карточка не
-  // должны обрезать выступающую половину крайней цифры.
+  assert(body, 'у карточки есть тело со спецификацией');
+  assert(!card.querySelector('svg.tab-digits-svg'), 'цифрового стана в Ленте больше нет (0.934)');
   assert.strictEqual(w.getComputedStyle(tabCell).overflow, 'visible',
-    'у таб-клетки в браузере overflow: visible — крайняя цифра не режется');
+    'у таб-клетки overflow: visible — картинка не режется краем');
   assert.strictEqual(w.getComputedStyle(card).overflow, 'visible',
-    'карточка Ленты не обрезает стан');
-  assert.strictEqual(svg.getAttribute('viewBox'), '0 0 192 98',
-    'viewBox = ширина КЛЕТКИ, а не тела карточки (ничего не сжимается)');
-  assert.strictEqual(svg.getAttribute('width'), '192', 'SVG ровно по ширине клетки');
-  assert.strictEqual(svg.style.position, 'absolute', 'стан лежит на клетке, а не центрируется в теле');
-  assert.strictEqual(svg.style.width, '192px', 'стан занял ровно ширину клетки и в CSS — не «100 % тела»');
-  assert.strictEqual(svg.style.height, '98px', 'высота стана — высота клетки');
-  assert.strictEqual(w.getComputedStyle(svg).overflow, 'visible',
-    'окно стана само не режет цифру у края');
-  const xs = auto.digits.map((d) => d.center);
-  assert.deepStrictEqual(xs, [0, 24, 48, 72, 96, 120, 144, 168],
-    'x цифр = моменты звучания от левого края клетки');
-
-  // Главная сверка 0.883: центр цифры = центр подписи .tl-count (±1 px).
-  // Таблица владельца «центр цифры / центр подписи» на всех трёх масштабах.
-  const zoomTable = [];
-  [192, 96, 376].forEach((widthPx) => {
-    const shot = paintAt(widthPx);
-    assert.strictEqual(shot.svg.getAttribute('viewBox'), `0 0 ${widthPx} 98`,
-      `клетка ${widthPx} px: стан пересчитан по её ширине`);
-    assert.strictEqual(shot.labels.length, 8, `клетка ${widthPx} px: под вставкой восемь подписей «1 та и та 2 та и та»`);
-    assert.strictEqual(shot.digits.length, 8, `клетка ${widthPx} px: восемь цифр`);
-    const rows = shot.digits.map((d, i) => ({
-      note: i + 1,
-      digit: d.text,
-      digitCenter: d.center,
-      label: shot.labels[i].text,
-      labelCenter: r3(shot.labels[i].center),
-    }));
-    rows.forEach((row) => {
-      assert(Math.abs(row.digitCenter - row.labelCenter) <= 1,
-        `клетка ${widthPx} px, нота ${row.note}: центр цифры ${row.digitCenter} против центра подписи «${row.label}» ${row.labelCenter} (допуск 1 px)`);
-    });
-    // x цифры = доля времени × ширина клетки, без сдвигов и сжатий.
-    const expect = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875].map((frac) => r3(frac * widthPx));
-    shot.digits.forEach((d, i) => {
-      assert(Math.abs(d.center - expect[i]) <= 1,
-        `клетка ${widthPx} px, нота ${i + 1}: ожидали x≈${expect[i]}, получили ${d.center}`);
-    });
-    // Первая цифра не сдвинута внутрь и последняя не поджата — выступание разрешено.
-    assert.strictEqual(shot.digits[0].center, 0, `клетка ${widthPx} px: первая цифра на левом краю, а не сдвинута`);
-    assert.strictEqual(shot.digits[7].center, expect[7], `клетка ${widthPx} px: восьмая цифра на своём моменте, не поджата к краю`);
-    zoomTable.push({ width: widthPx, rows, expected: expect });
-  });
-  zoomTable.forEach((z) => {
-    console.log(`      клетка ${z.width} px: ` + z.rows
-      .map((r, i) => `${r.digi ?? r.digit} ${r.digitCenter}/${r.labelCenter} (${r.label})`).join(' · '));
-  });
-
-  // Общий счёт Ленты — как в 0.880: «1 та и та 2 та и та», дальше 3 и 4.
-  const counts = auto.labels;
-  const underTab = counts.slice(0, 8);
+    'карточка Ленты не обрезает картинку');
+  tabCell.style.width = '192px';
+  w.eval('renderRhythmTrack()');
+  const countEls = [...doc.querySelectorAll('#timelineRhythm .tl-count')]
+    .map((el) => ({ text: el.textContent, isBeat: el.classList.contains('is-beat'), center: parseFloat(el.style.left) || 0 }));
+  const underTab = countEls.filter((c) => c.center >= -0.5 && c.center < 192 - 0.01);
   assert.deepStrictEqual(
     underTab.map((c) => (c.isBeat ? `[${c.text}]` : c.text)),
     ['[1]', 'та', 'и', 'та', '[2]', 'та', 'и', 'та'],
     'под 2 долями × 4 шестнадцатых стоит «[1] та и та [2] та и та»',
   );
-  const afterTab = auto.all.filter((c) => c.center >= 191.99);
+  const afterTab = countEls.filter((c) => c.center >= 191.99);
   assert.deepStrictEqual(afterTab.map((c) => (c.isBeat ? `[${c.text}]` : c.text)), ['[3]', '[4]'],
     'аккорд после вставки продолжает счёт с 3-й доли');
 
@@ -652,9 +587,10 @@ async function runLive() {
       return renderTabInsertHtml(sec, sq, sec.timeSig || globalTimeSig, false);
     })()
   `);
-  assert(/tab-insert--digits/.test(gridHtml), 'в редакторе карточка остаётся «только цифры»');
+  assert(!/tab-insert--digits/.test(gridHtml), '0.934: в редакторе карточка — alphaTab, не «только цифры»');
   assert(/tab-insert--lenta/.test(gridHtml) === false, 'класс Ленты в сетку не протекает');
-  assert(/data-tab-positions="8"/.test(gridHtml), 'в редакторе 8 позиций — как в 0.879');
+  assert(/data-tab-thumb=/.test(gridHtml), 'карточка сетки несёт спецификацию alphaTab');
+  assert(/data-tab-counts/.test(gridHtml), 'у сеточной карточки мини-линейка alphaTab есть');
 
   // Окно редактора вставки по-прежнему просит alphaTab (engine).
   const atHtml = w.eval(`
@@ -666,7 +602,7 @@ async function runLive() {
   `);
   assert(/data-tab-counts/.test(atHtml), 'в окне редактора вставки мини-линейка осталась');
   assert(!/tab-digits-svg/.test(atHtml), 'в окне редактора вставки рисует alphaTab, а не свой стан');
-  ok('Живая Лента: свой стан от размера клетки, «−» пересчитывает, счёт 0.880 цел, редактор не тронут');
+  ok('Живая Лента (0.934): карточка на alphaTab, счёт 0.880 цел, редактор не тронут');
   w.close();
 }
 

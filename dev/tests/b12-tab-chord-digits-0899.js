@@ -161,19 +161,21 @@ async function runLive() {
             { start: 0.5, string: 3, fret: 2, dur: 0.5 },
             { start: 1, string: 4, fret: 1, dur: 0.5 } ] } ] }];
       render();
-      const svg = document.querySelector('svg.tab-digits-svg');
-      const texts = [...svg.querySelectorAll('text.tab-digits-digit')];
-      const sizes = texts.map(t => Number(t.getAttribute('font-size')));
-      const labels = texts.map(t => t.textContent);
+      const body = document.querySelector('.square--tab .tab-insert-body');
+      let spec = null;
+      try { spec = JSON.parse(decodeURIComponent(body && body.dataset.tabThumb || '')); } catch (_) {}
       const square = document.querySelector('.square--tab');
-      return { sizes, labels, hasSquare: !!square, mark: document.querySelector('.app-title').textContent };
+      return {
+        labels: spec && Array.isArray(spec.n) ? spec.n.map((n) => String(n.fret)) : [],
+        hasSquare: !!square,
+        hasDigitsSvg: !!document.querySelector('svg.tab-digits-svg'),
+        mark: document.querySelector('.app-title').textContent,
+      };
     })()`);
     assert.strictEqual(res.hasSquare, true, 'ряд с табом нарисован');
-    assert.deepStrictEqual(Array.from(res.labels), ['3', '0', '2', '1'], 'цифры аккорда и соседей на месте');
-    const [c1, c2, n1, n2] = res.sizes;
-    assert(Math.abs(c1 - n1) < 0.05 && Math.abs(c2 - n1) < 0.05 && Math.abs(n2 - n1) < 0.05,
-      `все цифры одного кегля: аккорд ${c1}/${c2}, одиночные ${n1}/${n2}`);
-    ok('Живой стенд 0.899: таб с аккордом рисует все цифры одним кеглем');
+    assert.deepStrictEqual(Array.from(res.labels), ['3', '0', '2', '1'], 'ноты аккорда и соседей в спецификации на месте');
+    assert.strictEqual(res.hasDigitsSvg, false, 'цифрового стана в карточке нет — рисует alphaTab (0.934)');
+    ok('Живой стенд (0.934): таб с аккордом несёт полную спецификацию для alphaTab');
   }
 
   assert.deepStrictEqual(errors, [], 'в живом стенде нет ошибок выполнения: ' + errors.join('; '));

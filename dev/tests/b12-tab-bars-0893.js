@@ -324,13 +324,14 @@ async function runLive() {
   assert(tab1 && tab2 && chordBefore && chordAfter, 'четыре ряда построены');
 
   // А. Черта в блоке редактора — по одной на такт-границу.
-  const bars1 = tab1.querySelectorAll('.tab-digits-barline');
-  assert.strictEqual(bars1.length, 1, `в таб-блоке одна тактовая черта (${bars1.length})`);
-  assert.strictEqual(tab2.querySelectorAll('.tab-digits-barline').length, 1, 'во втором блоке тоже одна');
-  assert.strictEqual(Number(bars1[0].getAttribute('stroke-width')), 1, 'черта блока — 1 px');
-  assert.strictEqual(tab1.querySelector('.tab-insert').dataset.tabBeatOffset, '0',
-    'у отдельного блока смещение в такте — 0');
-  assert.strictEqual(tab1.querySelectorAll('.tab-digits-line').length, 6, 'шесть линий струн на месте');
+  // 0.934: стан блока рисует alphaTab; тактовые черты — внутри его картинки.
+  const card1 = tab1.querySelector('.tab-insert');
+  const body1 = card1.querySelector('[data-tab-thumb]');
+  assert(body1, 'тело блока несёт спецификацию alphaTab (0.934)');
+  const spec1 = JSON.parse(decodeURIComponent(body1.dataset.tabThumb));
+  assert.strictEqual(spec1.b, 8, 'длина блока в спецификации — 8 долей');
+  assert(!card1.querySelector('svg.tab-digits-svg'), 'цифрового стана в карточке нет (0.934)');
+  assert(tab2.querySelector('[data-tab-thumb]'), 'второй блок тоже несёт спецификацию alphaTab');
 
   // Б. Зазор 8 px и полное скругление.
   const mt = (el) => w.getComputedStyle(el).marginTop;
@@ -352,39 +353,20 @@ async function runLive() {
   const cell = doc.querySelector('#timelineTrack .tl-cell--tab');
   assert(cell, 'таб-клетка в Ленте построена');
   const cellW = parseFloat(cell.style.width);
-  const lentaBars = cell.querySelectorAll('.tab-digits-barline');
-  assert.strictEqual(lentaBars.length, 1, `в клетке Ленты одна тактовая черта на два такта (${lentaBars.length})`);
-  const barX = Number(lentaBars[0].getAttribute('x1'));
-  assert(Math.abs(barX - cellW / 2) < 0.6,
-    `черта стоит на половине клетки: ${r3(barX)} при ширине ${r3(cellW)}`);
-  assert.strictEqual(cell.querySelector('.tab-insert').dataset.tabBeatOffset, '0',
-    'клетка Ленты получает смещение вставки в такте');
-  // Линейка счёта: тактовая черта `.tl-tick.is-bar` должна стоять на той же x.
-  const ruler = doc.getElementById('timelineRhythm');
-  const barTicks = [...ruler.querySelectorAll('.tl-tick.is-bar')].map((t) => parseFloat(t.style.left));
-  const cellLeft = (() => {
-    let left = 0;
-    for (const sib of [...cell.parentElement.children]) {
-      if (sib === cell) break;
-      if (sib.classList && sib.classList.contains('tl-cell')) left += parseFloat(sib.style.width) || 0;
-    }
-    return left;
-  })();
-  const want = cellLeft + barX;
-  assert(barTicks.some((x) => Math.abs(x - want) <= 1),
-    `черта стана совпадает с тактовой чертой линейки (±1 px): ${r3(want)} среди ${barTicks.slice(0, 6).map(r3)}`);
-  // Верх стана в Ленте ниже, чем был: воздух сверху.
-  const lentaSvg = cell.querySelector('svg.tab-digits-svg');
-  const digitY = Number(lentaSvg.querySelector('.tab-digits-digit').getAttribute('y'));
-  const digitFont = Number(lentaSvg.querySelector('.tab-digits-digit').getAttribute('font-size'));
-  assert(digitFont >= 19, `цифра Ленты ≥ 19 px (${r3(digitFont)})`);
-  assert(digitY - (digitFont * 0.72) / 2 >= 3,
-    `над верхней цифрой не меньше 3 px воздуха (${r3(digitY - (digitFont * 0.72) / 2)})`);
+  // 0.934: стан Ленты рисует alphaTab; совпадение черты стана с линейкой
+  // больше не считается по цифрам — карточка несёт спецификацию целиком.
+  const lentaCard = cell.querySelector('.tab-insert');
+  assert(lentaCard && lentaCard.classList.contains('tab-insert--lenta'), 'карточка Ленты на месте');
+  const lentaBody = lentaCard.querySelector('[data-tab-thumb]');
+  assert(lentaBody, 'тело клетки Ленты несёт спецификацию alphaTab (0.934)');
+  assert(!lentaCard.querySelector('svg.tab-digits-svg'), 'цифрового стана в Ленте нет (0.934)');
+  assert(!lentaCard.querySelector('[data-tab-counts]') && !lentaCard.querySelector('[data-tab-ticks]'),
+    'мини-линейки в карточке Ленты нет — счёт рисует общая линейка');
   w.eval("toggleTimelineMode();");
   await sleep(200);
 
   assert(!errors.length, 'за весь стенд ошибок нет: ' + errors.slice(0, 2).join(' | '));
-  ok('Живой стенд 0.893: черта в блоке и в Ленте на одной вертикали с линейкой, зазор 8 px, верх стана ниже');
+  ok('Живой стенд (0.934): карточки на alphaTab, зазор 8 px цел, счёт Ленты не дублируется');
   w.close();
 }
 

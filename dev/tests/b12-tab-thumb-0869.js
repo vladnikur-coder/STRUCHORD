@@ -77,8 +77,8 @@ function extractFn(name) {
   // 0.881: в Ленте стан тоже свой (режим «lenta»), поэтому мини-линейка
   // осталась только у alphaTab-картинки окна редактора вставки.
   assert(
-    HTML.includes('const tabRuler = !useDigits && thumbSpec'),
-    'своя линейка карточки живёт только у alphaTab (0.881)',
+    HTML.includes('const tabRuler = !inTimeline && thumbSpec'),
+    'своя линейка карточки — у alphaTab-картинки везде, кроме Ленты (0.934)',
   );
   assert(
     HTML.includes('const inTimeline = !!(cellOpts && cellOpts.inTimeline);'),
@@ -91,8 +91,8 @@ function extractFn(name) {
     'Лента по-прежнему помечает карточку как «в Ленте»',
   );
   assert(
-    HTML.includes("(useDigits ? (inTimeline ? ' tab-insert--lenta' : ' tab-insert--digits') : '')"),
-    'карточка Ленты получает свой класс и свой стан (0.881)',
+    HTML.includes("(inTimeline ? ' tab-insert--lenta' : '')"),
+    'карточка Ленты получает свой класс; стан рисует alphaTab (0.934)',
   );
 
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
