@@ -17129,7 +17129,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.953</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.954</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27454,18 +27454,23 @@ async function tabThumbRenderPayload(spec, width) {
   // 2–3-ю долю. Кадрируем служебную зону: стан начинается с первой доли.
   const anchors = tabThumbBeatAnchors(built);
   let offsetLeft = 0;
+  let serviceRight = Infinity;
   if (anchors.length) {
     let first = Infinity;
-    for (const a of anchors) if (a.x0 < first) first = a.x0;
-    if (Number.isFinite(first) && first > 8) offsetLeft = first - 6;
-  }
-  const svgWidth = parseFloat(svgEl.getAttribute('width')) || width;
-  let serviceRight = Infinity;
-  for (const a of anchors) {
-    const onX = Number.isFinite(a.onX) ? a.onX : a.x0;
-    if (Number.isFinite(onX) && onX < serviceRight) serviceRight = onX;
+    for (const a of anchors) {
+      if (a.x0 < first) first = a.x0;
+      const onX = Number.isFinite(a.onX) ? a.onX : a.x0;
+      if (Number.isFinite(onX) && onX < serviceRight) serviceRight = onX;
+    }
+    // 0.954: кромку кадрирования считаем от центра первой ноты, а не от
+    // левого края бита: в узкой клетке alphaTab сжимает систему, край
+    // бита оказывается левее размера, и «4/4» оставался в картинке
+    // (снимок владельца). Запас 14 px — полуширина двухзначной цифры.
+    if (Number.isFinite(serviceRight) && serviceRight > 14) offsetLeft = serviceRight - 14;
+    else if (Number.isFinite(first) && first > 8) offsetLeft = first - 6;
   }
   if (!Number.isFinite(serviceRight)) serviceRight = 0;
+  const svgWidth = parseFloat(svgEl.getAttribute('width')) || width;
   const offB = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWidth - 24)));
   const spanB = Math.max(1, svgWidth - offB);
   // 0.940: перераспределение тактов по слотам карточки (см. tabThumbBarRemap).
