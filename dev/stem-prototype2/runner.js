@@ -66,6 +66,7 @@ function getStftWorkerUrl() {
 }
 
 async function fetchModelBytes(cb) {
+  if (cb.onPhase) cb.onPhase('download');
   const cacheName = 'stem-models-v2';
   try {
     const cache = await caches.open(cacheName);
@@ -121,6 +122,7 @@ async function fetchModelBytes(cb) {
 }
 
 async function createSession(bytes, cb) {
+  if (cb.onPhase) cb.onPhase('session');
   const ort = await loadOrt();
   const gpuApi = typeof navigator !== 'undefined' && !!navigator.gpu;
   cb.onStatus(`Диагностика: WebGPU API ${gpuApi ? 'есть' : 'нет'}, SharedArrayBuffer ${window.crossOriginIsolated ? 'есть' : 'нет'}, ядер: ${navigator.hardwareConcurrency || '?'}.`);
@@ -144,7 +146,7 @@ async function createSession(bytes, cb) {
 
 /**
  * Run 6-stem separation. Same callback contract as prototype 1's runner:
- * cb { onStatus, onDownload(ratio,loaded,total), onInfer(ratio,cur,total), isCancelled() }
+ * cb { onStatus, onPhase('download'|'session'|'infer'), onDownload(ratio,loaded,total), onInfer(ratio,cur,total,etaSec?), isCancelled() }
  * Returns { tracks, stems: {name:{left,right}}, meta }.
  */
 export async function runSeparation(_modelKey, left, right, cb) {
@@ -154,13 +156,14 @@ export async function runSeparation(_modelKey, left, right, cb) {
   bytes = null; // JS-копия модели больше не нужна: ORT держит свою
   cb.onStatus('Разделяю аудио на стемы…');
   try {
+    if (cb.onPhase) cb.onPhase('infer');
     const planar = await separateStems({
       audio: { left, right },
       session,
       numWorkers: 2,
       stftWorkerUrl: getStftWorkerUrl(),
       isCancelled: () => cb.isCancelled(),
-      onProgress: (p) => cb.onInfer(p.segment / p.totalSegments, p.segment, p.totalSegments),
+      onProgress: (p) => cb.onInfer(p.segment / p.totalSegments, p.segment, p.totalSegments, p.etaSec),
     });
     const N = left.length;
     const stems = {};

@@ -25,6 +25,8 @@
   #fileName { font-size: .9rem; opacity: .85; }
   .progress-wrap { height: 10px; border-radius: 999px; background: rgba(127,127,127,.25); overflow: hidden; margin: 12px 0 6px; display: none; }
   #progressFill { height: 100%; width: 0%; background: #2f6fed; transition: width .15s; }
+  .progress-wrap.is-indeterminate #progressFill { width: 35%; transition: none; animation: progress-slide 1.15s ease-in-out infinite; }
+  @keyframes progress-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(310%); } }
   #statusText { font-size: .92rem; min-height: 1.3em; }
   #log { max-height: 160px; overflow: auto; font-size: .82rem; opacity: .8; border: 1px solid rgba(127,127,127,.3); border-radius: 10px; padding: 8px 10px; margin-top: 10px; display: none; white-space: pre-wrap; }
   #results { display: none; margin-top: 18px; }
@@ -157,6 +159,11 @@ function setProgress(ratio) {
   progressFill.style.width = Math.max(0, Math.min(100, ratio * 100)) + '%';
 }
 function fmtMB(bytes) { return (bytes / 1048576).toFixed(1) + ' МБ'; }
+function fmtEta(sec) {
+  sec = Math.round(sec);
+  if (sec < 60) return sec + ' сек';
+  return Math.floor(sec / 60) + ' мин ' + (sec % 60) + ' сек';
+}
 
 async function decodeTo44100(arrayBuffer) {
   const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
@@ -217,6 +224,7 @@ function finishRun(message, isError) {
   running = false;
   runBtn.disabled = !audioData;
   cancelBtn.disabled = true;
+  progressWrap.classList.remove('is-indeterminate');
   progressWrap.style.display = 'none';
   if (message) setStatus(message, isError);
 }
@@ -443,13 +451,25 @@ runBtn.addEventListener('click', async () => {
   try {
     const res = await runSeparation(model, audioData.left, audioData.right, {
       onStatus: (text) => { log(text); setStatus(text); },
+      onPhase: (phase) => {
+        if (phase === 'session') {
+          progressWrap.classList.add('is-indeterminate');
+          progressWrap.style.display = 'block';
+        } else {
+          progressWrap.classList.remove('is-indeterminate');
+          if (phase === 'infer') setProgress(0);
+        }
+      },
       onDownload: (ratio, loaded, total) => {
+        progressWrap.classList.remove('is-indeterminate');
         setProgress(ratio);
         setStatus(`Скачиваю модель… ${Math.round(ratio * 100)}% (${fmtMB(loaded)} из ${fmtMB(total)})`);
       },
-      onInfer: (ratio, current, total) => {
+      onInfer: (ratio, current, total, etaSec) => {
+        progressWrap.classList.remove('is-indeterminate');
         setProgress(ratio);
-        setStatus(`Разделяю: сегмент ${current} из ${total}…`);
+        const eta = etaSec && isFinite(etaSec) && etaSec >= 0 ? `, осталось ~${fmtEta(etaSec)}` : '';
+        setStatus(`Разделяю: сегмент ${current} из ${total} (${Math.round(ratio * 100)}%)${eta}…`);
       },
       isCancelled: () => cancelRequested,
     });
