@@ -49,7 +49,7 @@
     <label class="model-card">
       <input type="radio" name="stemModel" value="ht4" checked />
       HTDemucs — 4 стема (барабаны, бас, остальное, вокал), облегчённая · 92 МБ
-      <small>Скачивается один раз в ваш браузер и кэшируется. Если устройство не поддержит облегчённую версию — автоматически возьмётся полная (172 МБ).</small>
+      <small>Скачивается один раз в ваш браузер и кэшируется. Облегчённая версия работает только на GPU; без WebGPU автоматически берётся полная (172 МБ) на CPU.</small>
     </label>
     <label class="model-card">
       <input type="radio" name="stemModel" value="ht6" />
@@ -820,6 +820,11 @@ async function separateSix(session, ort, left, right, opts = {}) {
 //    without SharedArrayBuffer;
 //  - explicit numThreads=1 without cross-origin isolation;
 //  - download chunks are released before session creation (peak memory);
+//  - the 4-stem fp16 model (kreiners) is WebGPU-only: on the WASM CPU EP
+//    it produces garbage (fp16 overflow in input normalisation — heard by
+//    the owner as white noise in every stem, 2026-12-24). CPU always gets
+//    the fp32 model. The 6-stem fp16-WEIGHTS file is different: weights are
+//    stored fp16 but compute is fp32 (parity-verified), so CPU is fine.
 //  - if failure looks like allocation/abort, the bigger fp32 fallback
 //    variant is skipped (it would fail the same way after a huge download);
 //  - blob-worker execution was dropped: ORT in a blob worker on Safari
@@ -832,15 +837,15 @@ const MODELS = {
   ht4: {
     tracks: FOUR_TRACKS,
     variants: [
-      { label: 'HTDemucs 4 стема, fp16 · 92 МБ', url: 'https://huggingface.co/kreiners/htdemucs-fp16-web-onnx/resolve/main/htdemucs_fp16.onnx' },
-      { label: 'HTDemucs 4 стема, fp32 · 172 МБ (запасной вариант)', url: 'https://huggingface.co/timcsy/demucs-web-onnx/resolve/main/htdemucs_embedded.onnx' },
+      { label: 'HTDemucs 4 стема, fp16 · 92 МБ', url: 'https://huggingface.co/kreiners/htdemucs-fp16-web-onnx/resolve/main/htdemucs_fp16.onnx', eps: ['webgpu'] },
+      { label: 'HTDemucs 4 стема, fp32 · 172 МБ (запасной вариант)', url: 'https://huggingface.co/timcsy/demucs-web-onnx/resolve/main/htdemucs_embedded.onnx', eps: ['webgpu', 'wasm'] },
     ],
   },
   ht6: {
     tracks: SIX_TRACKS,
     variants: [
-      { label: 'HTDemucs 6 стемов, fp16-веса · 136 МБ', url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx' },
-      { label: 'HTDemucs 6 стемов, fp32 · 258 МБ (запасной вариант)', url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s.onnx' },
+      { label: 'HTDemucs 6 стемов, fp16-веса · 136 МБ', url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx', eps: ['webgpu', 'wasm'] },
+      { label: 'HTDemucs 6 стемов, fp32 · 258 МБ (запасной вариант)', url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s.onnx', eps: ['webgpu', 'wasm'] },
     ],
   },
 };
@@ -922,14 +927,19 @@ async function fetchModelBuffer(url, label, cb) {
   return buffer;
 }
 
-async function createSessionWithFallbacks(buffer, variantLabel, cb) {
+async function createSessionWithFallbacks(buffer, variant, cb) {
   const gpuApi = typeof navigator !== 'undefined' && !!navigator.gpu;
   cb.onStatus(`Диагностика: WebGPU API ${gpuApi ? 'есть' : 'нет'}, SharedArrayBuffer ${window.crossOriginIsolated ? 'есть' : 'нет'}, ядер: ${navigator.hardwareConcurrency || '?'}.`);
   const attempts = [];
-  if (gpuApi) attempts.push({ name: 'GPU (WebGPU)', load: loadGpuOrt, eps: ['webgpu'], opt: 'basic' });
-  else cb.onStatus('WebGPU в этом браузере недоступен — пробую сразу CPU.');
-  attempts.push({ name: 'CPU (WASM)', load: loadWasmOrt, eps: ['wasm'], opt: 'basic' });
-  attempts.push({ name: 'CPU (WASM, без оптимизаций графа)', load: loadWasmOrt, eps: ['wasm'], opt: 'disabled' });
+  if (variant.eps.includes('webgpu')) {
+    if (gpuApi) attempts.push({ name: 'GPU (WebGPU)', load: loadGpuOrt, eps: ['webgpu'], opt: 'basic' });
+    else cb.onStatus('WebGPU в этом браузере недоступен — пропускаю GPU-попытку.');
+  }
+  if (variant.eps.includes('wasm')) {
+    attempts.push({ name: 'CPU (WASM)', load: loadWasmOrt, eps: ['wasm'], opt: 'basic' });
+    attempts.push({ name: 'CPU (WASM, без оптимизаций графа)', load: loadWasmOrt, eps: ['wasm'], opt: 'disabled' });
+  }
+  if (!attempts.length) throw new Error('Нет подходящего движка для этого варианта модели в этом браузере');
 
   let lastError = null;
   for (const a of attempts) {
@@ -939,7 +949,7 @@ async function createSessionWithFallbacks(buffer, variantLabel, cb) {
         executionProviders: a.eps,
         graphOptimizationLevel: a.opt,
       });
-      cb.onStatus(`Модель загружена (${variantLabel}), движок: ${a.name}.`);
+      cb.onStatus(`Модель загружена (${variant.label}), движок: ${a.name}.`);
       return { session, ort: ortMod, providerLabel: a.name };
     } catch (e) {
       lastError = e;
@@ -952,11 +962,16 @@ async function createSessionWithFallbacks(buffer, variantLabel, cb) {
 async function loadUsableModel(modelKey, cb) {
   const def = MODELS[modelKey];
   let lastError = null;
+  const gpuApi = typeof navigator !== 'undefined' && !!navigator.gpu;
   for (const variant of def.variants) {
     if (cb.isCancelled()) throw new Error('cancelled');
+    if (variant.eps.includes('webgpu') && !variant.eps.includes('wasm') && !gpuApi) {
+      cb.onStatus(`Вариант «${variant.label}» работает только на GPU (WebGPU), которого в этом браузере нет, — пропускаю без скачивания.`);
+      continue;
+    }
     try {
       const buffer = await fetchModelBuffer(variant.url, variant.label, cb);
-      const created = await createSessionWithFallbacks(buffer, variant.label, cb);
+      const created = await createSessionWithFallbacks(buffer, variant, cb);
       return { ...created, variantLabel: variant.label };
     } catch (e) {
       if (e && e.message === 'cancelled') throw e;
