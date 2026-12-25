@@ -5394,8 +5394,9 @@ body.is-resizing .tab-insert > .chord-ticks-step {
 .tab-digits-digit.is-sounding { fill: var(--color-accent); font-weight: 700; }
 /* Пауза — короткая приглушённая чёрточка на средней линии. */
 .tab-digits-pause { stroke: var(--color-text-secondary); stroke-linecap: round; opacity: 0.6; }
-.tab-digits-tech-line { stroke: var(--color-text-secondary); fill: none; stroke-width: 1.2; stroke-linecap: round; opacity: 0.85; }
-.tab-digits-tech-text { fill: var(--color-text-secondary); font-family: Arial, Helvetica, sans-serif; font-weight: 600; }
+/* 0.932 (B-137 п.2): техника у цифры — владелец: мелко и почти не видно при игре. */
+.tab-digits-tech-line { stroke: var(--color-text-secondary); fill: none; stroke-width: 1.7; stroke-linecap: round; opacity: 1; }
+.tab-digits-tech-text { fill: var(--color-text-primary); font-family: Arial, Helvetica, sans-serif; font-weight: 700; paint-order: stroke; stroke: var(--color-background-secondary); stroke-width: 3px; stroke-linejoin: round; }
 .tab-digits-pm-dot { fill: var(--color-text-secondary); opacity: 0.85; }
 /* Линейка счёта под нотами: «и»/«та» — второго уровня, номер доли — крупнее. */
 .tab-digits-count {
@@ -17109,7 +17110,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.931</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.932</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -21871,7 +21872,7 @@ let activeSectionKey = null;
   var B39_DEFAULT_KEYBOARD = 61;
   var B39_TIMBRES = ['acoustic','rhodes','organ','pad'];
   var B39_LIMITS = Object.freeze({
-    MAX_TRACKS: 16,
+    MAX_TRACKS: 1, // 0.932 (B-132): в песне только одна дорожка
     MAX_CELL_ENTRIES: 4096,
     MAX_NAME: 60,
     MAX_CHORD: 200,
@@ -23090,6 +23091,13 @@ let activeSectionKey = null;
 
   function addTrack(instrument, copyFromActive) {
     var inst = B39_INSTRUMENTS.indexOf(instrument) >= 0 ? instrument : 'keys';
+    // 0.932 (B-132): вторая дорожка не заводится — «добавление» лишь меняет
+    // инструмент единственной дорожки песни.
+    if (state.tracks && state.tracks.length >= 1) {
+      var onlyTrack = state.tracks[0];
+      if (onlyTrack.instrument !== inst) setInstrument(onlyTrack.id, inst);
+      return onlyTrack.id;
+    }
     var src = copyFromActive === false ? mainTrack() : (findTrack(state.activeTrackId) || mainTrack());
     var copied = [], copiedShapes = [], copiedRec = {};
     var sameGuitar = !!(src && src.instrument === 'guitar' && inst === 'guitar');
@@ -23606,21 +23614,21 @@ window.songStore = songStore;
     btn = el('button', 'transport-btn b39-btn');
     btn.type = 'button';
     btn.id = 'b39MixerBtn';
-    btn.setAttribute('aria-label', 'Микшер дорожек');
+    btn.setAttribute('aria-label', 'Инструмент песни');
     btn.setAttribute('aria-expanded', 'false');
-    btn.setAttribute('title', 'Микшер дорожек');
+    btn.setAttribute('title', 'Инструмент песни');
     btn.innerHTML = ICON;
-    btn.setAttribute('title', 'Дорожки песни: инструменты, громкость, M/S');
+    btn.setAttribute('title', 'Инструмент песни: нажмите, чтобы сменить');
     panel = el('div', 'b39-panel');
     if (HUB) HUB.register('mixer', closePanel);
     panel.id = 'b39MixerPanel';
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'Микшер дорожек');
+    panel.setAttribute('aria-label', 'Инструмент песни');
     panel.hidden = true;
 
     var head = el('div', 'b39-head');
     head.appendChild(el('strong', '', 'Инструмент'));
-    head.appendChild(el('span', 'b39-hint', 'громкость · M · S'));
+    head.appendChild(el('span', 'b39-hint', 'нажмите — сменить инструмент'));
     var close = el('button', 'b39-close', '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Закрыть микшер');
@@ -23629,8 +23637,8 @@ window.songStore = songStore;
 
     var empty = el('div', 'b39-empty');
     empty.id = 'b39MixerEmpty';
-    empty.appendChild(el('p', '', 'Дорожек пока нет. Добавьте первую — песня зазвучит.'));
-    var emptyAdd = el('button', 'b39-add', '+ Добавить дорожку');
+    empty.appendChild(el('p', '', 'Песня пустая. Выберите инструмент — песня зазвучит.'));
+    var emptyAdd = el('button', 'b39-add', 'Выбрать инструмент');
     emptyAdd.type = 'button';
     emptyAdd.addEventListener('click', function () { openChooser(null); });
     empty.appendChild(emptyAdd);
@@ -23638,15 +23646,16 @@ window.songStore = songStore;
     rowsEl = el('div', 'b39-rows');
     rowsEl.id = 'b39MixerRows';
 
-    addBtn = el('button', 'b39-add', '+ Добавить дорожку');
+    addBtn = el('button', 'b39-add', 'Инструмент');
     addBtn.type = 'button';
     addBtn.id = 'b39MixerAdd';
     addBtn.addEventListener('click', function () { openChooser(null); });
+    addBtn.hidden = true; // 0.932 (B-132): второй дорожки не бывает
 
     chooser = el('div', 'b39-chooser');
     chooser.id = 'b39MixerChooser';
     chooser.hidden = true;
-    chooser.appendChild(el('div', 'b39-chooser-title', 'Инструмент новой дорожки'));
+    chooser.appendChild(el('div', 'b39-chooser-title', 'Инструмент'));
     var choices = el('div', 'b39-choices');
     [['guitar', '🎸 Гитара'], ['ukulele', '🪕 Укулеле'], ['keys', '🎹 Клавиши']].forEach(function (pair) {
       var b = el('button', 'b39-choice', pair[1]);
@@ -23720,7 +23729,7 @@ window.songStore = songStore;
     });
 
     var foot = el('div', 'b39-foot',
-      'Главная — верхняя строка. Перетащите строку, чтобы сменить главную.');
+      'Одна дорожка в песне. Нажмите на неё, чтобы сменить инструмент.');
 
     panel.appendChild(head);
     panel.appendChild(empty);
@@ -23836,7 +23845,7 @@ window.songStore = songStore;
     var emptyEl = doc.getElementById('b39MixerEmpty');
     if (emptyEl) emptyEl.hidden = !showEmpty;
     rowsEl.hidden = showEmpty;
-    addBtn.hidden = showEmpty;
+    addBtn.hidden = true; // 0.932 (B-132)
     var label = doc.getElementById('b39BtnLabel');
     if (label) label.textContent = 'Инструмент';
     while (rowsEl.firstChild) rowsEl.removeChild(rowsEl.firstChild);
@@ -23856,43 +23865,29 @@ window.songStore = songStore;
     row.setAttribute('data-id', String(track.id));
     row.setAttribute('tabindex', '0');
     row.setAttribute('role', 'button');
-    row.setAttribute('aria-label', 'Дорожка ' + track.name + (track.id === st.mainTrackId ? ', главная' : ''));
+    row.setAttribute('aria-label', 'Инструмент песни. Нажмите, чтобы сменить инструмент');
 
-    var handle = el('span', 'b39-handle', '≡');
-    handle.setAttribute('aria-hidden', 'true');
-    handle.setAttribute('title', 'Перетащить');
-    handle.addEventListener('pointerdown', function (e) { startDrag(e, row, index); });
+    // 0.932 (B-132): дорожка одна — клик по строке только меняет инструмент.
+    var cycleInstrument = function () {
+      var t = T(); if (!t) return;
+      var order = ['guitar', 'ukulele', 'keys'];
+      var cur = order.indexOf(track.instrument);
+      t.setInstrument(track.id, order[(cur + 1) % order.length]);
+    };
 
     var select = el('button', 'b39-select');
     select.type = 'button';
     select.appendChild(el('span', 'b39-dot'));
     select.appendChild(el('span', 'b39-name', (track.id === st.mainTrackId ? '★ ' : '') + track.name));
     select.appendChild(el('span', 'b39-badge', track.instrument === 'keys' ? 'Клавиши' : track.instrument === 'ukulele' ? 'Укулеле' : 'Гитара'));
-    select.addEventListener('click', function () { var t = T(); if (t) t.setActive(track.id); });
+    select.addEventListener('click', cycleInstrument);
 
     // 0.925 (B-132): громкость и M/S дорожки живут теперь в микшере
     // «Плейбека» (только активная дорожка); здесь строка лишь выбирает её.
 
-    var dots = el('button', 'b39-dots', '⋯');
-    dots.type = 'button'; dots.setAttribute('aria-label', 'Параметры ' + track.name);
-    dots.addEventListener('click', function (e) {
-      e.stopPropagation();
-      if (!menu.hidden && menuTrackId === track.id) {
-        menu.hidden = true;
-        menuTrackId = null;
-        return;
-      }
-      menuTrackId = track.id;
-      chooser.hidden = true;
-      menu.hidden = false;
-      render();
-    });
-
-    row.appendChild(handle);
     row.appendChild(select);
-    row.appendChild(dots);
     row.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); var t = T(); if (t) t.setActive(track.id); }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cycleInstrument(); }
     });
     return row;
   }
@@ -28307,7 +28302,7 @@ function tabDigitsSvgMarkup(layout) {
     const midX = (x1 + x2) / 2;
     if (link.kind === 'h' || link.kind === 'p') {
       parts.push(`<path class="tab-digits-tech-line" d="M ${tabDigitsNum(x1)} ${tabDigitsNum(y - L.lineGap * 0.3)} Q ${tabDigitsNum(midX)} ${tabDigitsNum(y - L.lineGap * 0.92)} ${tabDigitsNum(x2)} ${tabDigitsNum(y - L.lineGap * 0.3)}"></path>`);
-      parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(midX)}" y="${tabDigitsNum(y - L.lineGap * 0.82)}" font-size="${tabDigitsNum(Math.max(6, a.digit.font * 0.45))}" text-anchor="middle" dominant-baseline="central">${link.kind}</text>`);
+      parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(midX)}" y="${tabDigitsNum(y - L.lineGap * 0.82)}" font-size="${tabDigitsNum(Math.max(7.5, a.digit.font * 0.62))}" text-anchor="middle" dominant-baseline="central">${link.kind}</text>`);
     } else if (link.kind === 'tie') {
       parts.push(`<path class="tab-digits-tech-line" d="M ${tabDigitsNum(x1)} ${tabDigitsNum(y + L.lineGap * 0.3)} Q ${tabDigitsNum(midX)} ${tabDigitsNum(y + L.lineGap * 0.92)} ${tabDigitsNum(x2)} ${tabDigitsNum(y + L.lineGap * 0.3)}"></path>`);
     } else if (link.kind === 'slide') {
@@ -28323,7 +28318,7 @@ function tabDigitsSvgMarkup(layout) {
       let slot = 0;
       const aboveY = () => y - gap * (0.58 + slot++ * 0.42);
       if (d.accent === 1 || d.accent === 2) {
-        parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(x)}" y="${tabDigitsNum(aboveY())}" font-size="${tabDigitsNum(Math.max(6, Math.min(12, d.font * 0.52)))}" text-anchor="middle" dominant-baseline="central">${d.accent === 2 ? '^' : '>'}</text>`);
+        parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(x)}" y="${tabDigitsNum(aboveY())}" font-size="${tabDigitsNum(Math.max(6, Math.min(14, d.font * 0.66)))}" text-anchor="middle" dominant-baseline="central">${d.accent === 2 ? '^' : '>'}</text>`);
       }
       if (d.vibrato) {
         const vy = aboveY();
@@ -28338,8 +28333,8 @@ function tabDigitsSvgMarkup(layout) {
         parts.push(`<path class="tab-digits-tech-line tab-digits-tech-vibrato" d="${vib}"></path>`);
       }
       if (d.harmType) {
-        let hf = Math.max(5.5, Math.min(d.font * 0.4, 9));
-        if (p.room > 0) hf = Math.min(hf, Math.max(5.5, (p.room - 2) / 2.4));
+        let hf = Math.max(7, Math.min(d.font * 0.55, 11.5));
+        if (p.room > 0) hf = Math.min(hf, Math.max(7, (p.room - 2) / 2.2));
         parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(x)}" y="${tabDigitsNum(aboveY())}" font-size="${tabDigitsNum(hf)}" text-anchor="middle" dominant-baseline="central">${d.harmType === 'natural' ? 'N.H.' : 'A.H.'}</text>`);
       }
       if (Array.isArray(d.bend) && d.bend.length) {
@@ -28361,7 +28356,7 @@ function tabDigitsSvgMarkup(layout) {
           });
           parts.push(`<path class="tab-digits-tech-line tab-digits-tech-bend" d="${bendPath}"></path>`);
           const bendLabel = maxY <= 0 ? '0' : (Number.isInteger(maxY) ? String(maxY) : `${Math.floor(maxY)}½`);
-          parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(lastX + 3)}" y="${tabDigitsNum(by - lastRise)}" font-size="${tabDigitsNum(Math.max(6, d.font * 0.42))}" text-anchor="middle" dominant-baseline="central">${bendLabel}</text>`);
+          parts.push(`<text class="tab-digits-tech-text" x="${tabDigitsNum(lastX + 3)}" y="${tabDigitsNum(by - lastRise)}" font-size="${tabDigitsNum(Math.max(7, d.font * 0.58))}" text-anchor="middle" dominant-baseline="central">${bendLabel}</text>`);
         }
       }
       if (d.pm) {
@@ -56445,7 +56440,20 @@ function pluckString(ctx, opts) {
   // и ползунок слышны сразу, даже у уже звучащих голосов.
   const channel = mixerChannelForVoice(ctx, opts.channel);
   const trackBusNode = b39GuitarTrackId != null ? b39TrackBusFor(ctx, b39GuitarTrackId, channel) : null;
-  const gain = (Number(opts.gain) || 0) * preset.gain * (trackBusNode ? 1 : b39GuitarGain);
+  // 0.932 (B-137 п.4): повторный щипок той же струны, пока старая ещё звучит
+  // громко, бьём тише и мягче — без «лесенки» громкости на переборах.
+  let repeatSoft = 1;
+  if (opts.stringKey && typeof computeEnvValueAt === 'function') {
+    let worst = 0;
+    for (const v of ringingVoices) {
+      if (v.stringKey === opts.stringKey && v.trackId === b39GuitarTrackId && v.decayEnd > startTime && v.startTime <= startTime) {
+        const ratio = (computeEnvValueAt(v, startTime) || 0) / Math.max(1e-6, Number(v.peakGain) || 1);
+        if (ratio > worst) worst = ratio;
+      }
+    }
+    repeatSoft = 1 - 0.5 * Math.min(1, worst);
+  }
+  const gain = (Number(opts.gain) || 0) * preset.gain * (trackBusNode ? 1 : b39GuitarGain) * repeatSoft;
   const duration = Math.min(isUkeVoice ? 2.6 : 6, (Number(opts.duration) || 0) * preset.ring);
   const brightness = Math.max(0.05, Math.min(1, (Number(opts.brightness) || 0) + preset.bright));
 
@@ -56702,11 +56710,12 @@ function playTabNote(stringIdx, fret) {
 // ячейки редактора (карточка data-tab-layout="cell"); блок-строка и Лента
 // включаются тем же механизмом отдельной правкой (+S), здесь не тронуты.
 function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, unit, evStart, notes) {
-  if (!ctx || !section || !sq || !isInline) return;
-  if (typeof timelineMode !== 'undefined' && timelineMode) return;
+  // 0.932 (B-137 п.3): раньше — только data-tab-layout="cell" и только инлайн-
+  // вставки: в блоке и Ленте селектор не находил карточек, подсветка молчала.
+  if (!ctx || !section || !sq) return;
   if (typeof schedulePlaybackVisualAt !== 'function' || !Array.isArray(perf) || !perf.length) return;
   const ei = Number.isInteger(eventIdx) ? eventIdx : 0;
-  const selector = `.tab-insert--digits[data-tab-layout="cell"][data-sec="${section.id}"][data-square="${sq.id}"][data-ei="${ei}"]`;
+  const selector = `.tab-insert--digits[data-sec="${section.id}"][data-square="${sq.id}"][data-ei="${ei}"]`;
   // Индекс позиции раскладки по моменту ноты — та же группировка, что в
   // tabDigitsLayout (уникальные старты по возрастанию).
   const posByStart = new Map();
@@ -97837,9 +97846,11 @@ function gpExportModal(title, bodyHtml, label) {
     // currentTime замирает. Позицию берём из модели Web Audio — она же и
     // есть звук, поэтому playhead физически не может уехать от записи.
     try {
-      if (playbackPath === 'buffer' && audioZeroCtxTime !== null && meta) {
+      if ((playbackPath === 'buffer' || playbackPath === 'stretch') && audioZeroCtxTime !== null && meta) {
         const clockCtx = playbackState.isPlaying && typeof getAudioContext === 'function' ? getAudioContext() : audioCtx;
-        if (clockCtx) return Math.max(0, (audibleAudioContextTime(clockCtx) - audioZeroCtxTime) * 1);
+        // 0.932 (B-135): растянутый буфер играет в реальном времени — позицию
+        // записи даёт темп; обычный буфер существует только на 100 %.
+        if (clockCtx) return Math.max(0, (audibleAudioContextTime(clockCtx) - audioZeroCtxTime) * (playbackPath === 'stretch' ? btTempoFactor() : 1));
       }
     } catch (_) {}
     if (!audio) return 0;
@@ -98671,7 +98682,7 @@ function gpExportModal(title, bodyHtml, label) {
     drawer.querySelectorAll('[data-point]').forEach(b=>b.onclick=()=>{selectedPoint=Number(b.dataset.point);drawer.querySelectorAll('[data-point]').forEach(x=>x.classList.toggle('is-selected',x===b));});
     const canvas=$('btWaveCanvas'),viewport=$('btWaveViewport'),space=$('btWaveSpace');space.style.width=(waveZoom*100)+'%';resizeWaveCanvas();const zoom=drawer.querySelector('#btZoom'),zoomOut=drawer.querySelector('#btZoomOut');zoom.oninput=()=>{applyWaveZoom(Number(zoom.value)/100);if(zoomOut)zoomOut.value=zoom.value+'%';};canvas.addEventListener('pointerdown',wavePointerDown);canvas.addEventListener('pointermove',wavePointerMove);canvas.addEventListener('pointerup',wavePointerUp);canvas.addEventListener('pointercancel',wavePointerUp);canvas.addEventListener('wheel',waveWheelZoom,{passive:false});canvas.addEventListener('click',waveSeek);viewport.addEventListener('scroll',()=>{drawWave();updatePlayheadCursor();},{passive:true});drawWave();
     applyBackingVolume();
-    if(audio&&playbackPath!=='buffer'){audio.playbackRate=btTempoFactor();rateApplied=audio.playbackRate;}
+    if(audio&&playbackPath!=='buffer'&&playbackPath!=='stretch'){audio.playbackRate=btTempoFactor();rateApplied=audio.playbackRate;}
     syncPlayheadAnimation();
   }
   let selectedPoint=-1;
@@ -98946,7 +98957,31 @@ function gpExportModal(title, bodyHtml, label) {
     const btn=$('btTransportBtn');
     if(btn){ btn.hidden=false; btn.classList.toggle('is-missing', !!meta && !!missingAudio); }
     const rows=$('btMixerRows');
-    if(rows){ rows.innerHTML=btMixerMarkup(); bindBtMixerRows(rows); }
+    if(!rows) return;
+    // 0.932 (B-133): строки обновляем НА МЕСТЕ. Полное пересоздание (innerHTML)
+    // при каждом рендере дорожек убивало перетаскивание ползунка во время игры:
+    // элемент под курсором заменялся новым — громкость и M/S «не работали».
+    const T = window.StruChordTracks;
+    const st = T && T.state ? T.state() : null;
+    const active = st && st.tracks ? st.tracks.find((t) => t.id === st.activeTrackId) : null;
+    const metro = window.__b39Metronome || null;
+    const metroVol = metro ? Math.round((Number(metro.volume) || 0) * 100) : 80;
+    let rebuild = !rows.querySelector('[data-mix-vol="playback"]');
+    const upd = (kind, name, vol, mute, solo, disabled) => {
+      const rowEl = rows.querySelector(`[data-mix-row="${kind}"]`);
+      if(!rowEl){ rebuild = true; return; }
+      const nameEl = rowEl.querySelector('.b39-name'); if(nameEl) nameEl.textContent = name;
+      const inp = rowEl.querySelector('input[data-mix-vol]');
+      if(inp){ if(document.activeElement !== inp) inp.value = vol; inp.disabled = !!disabled; }
+      const m = rowEl.querySelector('[data-mix-mute]'), so = rowEl.querySelector('[data-mix-solo]');
+      if(m){ m.setAttribute('aria-pressed', mute ? 'true' : 'false'); m.disabled = !!disabled; }
+      if(so){ so.setAttribute('aria-pressed', solo ? 'true' : 'false'); so.disabled = !!disabled; }
+    };
+    upd('instrument', active ? ('Инструмент · ' + active.name) : 'Инструмент', active ? Math.round(Number(active.volume) || 0) : 100, !!(active && active.mute), !!(active && active.solo), !active);
+    upd('playback', 'Плейбек', meta ? Math.round(Number(meta.volume) || 0) : 100, !!(meta && meta.mute), !!(meta && meta.solo), !meta);
+    upd('metronome', 'Метроном', metroVol, !!(metro && metro.muted), !!window.__b39MetronomeSolo, false);
+    if(rebuild){ rows.innerHTML = btMixerMarkup(); }
+    bindBtMixerRows(rows);
   }
   function isSolo(){return !!(meta&&meta.solo);}
   function hasOtherSolo(){try{const tracks=window.StruChordTracks&&window.StruChordTracks.state().tracks||[];return tracks.some(t=>t&&t.solo);}catch(_){return false;}}
@@ -98966,7 +99001,7 @@ function gpExportModal(title, bodyHtml, label) {
   // идёт источником Web Audio, а элемент стоит на паузе — если проверять
   // только элемент, картинка в панели замирает при живом звуке.
   function backingRunning() {
-    if (playbackPath === 'buffer') return !!bufferSource;
+    if (playbackPath === 'buffer' || playbackPath === 'stretch') return !!bufferSource;
     return !!(audio && !audio.paused && !audioStartTimer);
   }
   function recordBacking(type, details) {
@@ -98998,7 +99033,7 @@ function gpExportModal(title, bodyHtml, label) {
   }
   function applyBackingVolume() {
     const level = meta && audioAllowed() ? meta.volume / 100 : 0;
-    if (audio && playbackPath !== 'buffer') {
+    if (audio && playbackPath !== 'buffer' && playbackPath !== 'stretch') {
       try { audio.volume = level; } catch (_) {}
     }
     if (bufferGain && bufferCtx) {
@@ -99024,6 +99059,129 @@ function gpExportModal(title, bodyHtml, label) {
   }
   // «Одни часы»: запись — обычный источник Web Audio. start() точен до
   // сэмпла, поэтому никакого догона здесь не нужно в принципе.
+  // ── 0.932 (B-135): чистая растяжка записи для темпа %≠100 ─────────────
+  // Элементный preservesPitch на музыке звучит «страшно» (война формант
+  // браузера). Вместо него декодированную запись растягиваем сами (WSOLA,
+  // высота сохраняется алгоритмом) и играем растянутый буфер через Web
+  // Audio на скорости 1 — сетка и ноль считаются как у буферного пути.
+  // Пока рендер не готов или не удался — старый элементный путь.
+  let stretchCache = { key: '', buf: null, rate: 0, src: null, pending: null };
+  let stretchRate = 0;
+  function stretchKey(rate) { return audioBuffer ? (rate.toFixed(3) + '|' + audioBuffer.length + '|' + audioBuffer.sampleRate) : ''; }
+  function getStretchedBuffer(rate) {
+    if (!audioBuffer || !stretchCache.buf || stretchCache.src !== audioBuffer) return null;
+    return Math.abs((stretchCache.rate || 0) - rate) < 1e-4 ? stretchCache.buf : null;
+  }
+  function ensureStretched(rate) {
+    if (!audioBuffer || !meta) return;
+    const r = Number(rate) || 1;
+    if (Math.abs(r - 1) < 0.001 || audioBuffer.duration > 600) return;
+    const key = stretchKey(r);
+    if (stretchCache.key === key && (stretchCache.buf || stretchCache.pending)) return;
+    const ctx = typeof getAudioContext === 'function' ? getAudioContext() : null;
+    if (!ctx) return;
+    const srcBuf = audioBuffer;
+    stretchCache = { key: key, buf: null, rate: r, src: srcBuf, pending: true };
+    if (typeof toast === 'function') { try { toast('Готовим растяжку записи под темп ' + Math.round(r * 100) + '%…'); } catch (_) {} }
+    renderStretchedBuffer(ctx, srcBuf, r).then((buf) => {
+      if (stretchCache.key !== key) return; // темп или песня уже другие
+      stretchCache.buf = buf; stretchCache.pending = null;
+      recordBacking('backing-stretch-ready', { rate: round3(r), dur: round3(buf.duration) });
+      try { restartBackingForSpeed(); } catch (_) {}
+    }).catch(() => {
+      if (stretchCache.key === key) stretchCache = { key: '', buf: null, rate: 0, src: null, pending: null };
+    });
+  }
+  async function renderStretchedBuffer(ctx, srcBuf, rate) {
+    const sr = srcBuf.sampleRate, chCount = srcBuf.numberOfChannels;
+    const inLen = srcBuf.length;
+    const W = 2048, Hs = 512, TOL = 1000, CL = 800, DEC = 10;
+    const inCh = [];
+    for (let c = 0; c < chCount; c++) inCh.push(srcBuf.getChannelData(c));
+    const outLen = Math.min(inLen * 4, Math.ceil(inLen / rate) + W);
+    const outCh = inCh.map(() => new Float32Array(outLen + W));
+    const winSum = new Float32Array(outLen + W);
+    const hann = new Float32Array(W);
+    for (let n = 0; n < W; n++) hann[n] = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / (W - 1));
+    // Децимированная прокси-кривая канала 0 — по ней ищем преемника окна.
+    const proxy = new Float32Array(Math.ceil(inLen / DEC) + 2);
+    for (let i = 0; i < proxy.length - 2; i++) proxy[i] = inCh[0][i * DEC] || 0;
+    const addWindow = (ana, syn) => {
+      const a0 = Math.max(0, Math.round(ana)), s0 = Math.round(syn);
+      for (let n = 0; n < W; n++) {
+        const w = hann[n], ai = a0 + n, si = s0 + n;
+        if (ai < 0 || ai >= inLen || si < 0 || si >= outLen + W) continue;
+        for (let c = 0; c < chCount; c++) outCh[c][si] += inCh[c][ai] * w;
+        winSum[si] += w;
+      }
+    };
+    addWindow(0, 0);
+    let anaPos = 0, synPos = 0, lastYield = Date.now();
+    const expected = new Float32Array(Math.ceil(CL / DEC));
+    while (true) {
+      const nextSyn = synPos + Hs;
+      const nextAnaExp = anaPos + Hs * rate;
+      if (nextSyn + W > outLen || nextAnaExp + W + TOL >= inLen) break;
+      // Ожидаемое продолжение — уже синтезированная нормализованная кривая.
+      for (let k = 0; k < expected.length; k++) {
+        const si = nextSyn + k * DEC;
+        expected[k] = si < winSum.length && winSum[si] > 1e-4 ? outCh[0][si] / winSum[si] : 0;
+      }
+      const center = Math.round(nextAnaExp / DEC);
+      const rad = Math.round(TOL / DEC);
+      const clen = Math.min(expected.length, Math.max(8, Math.floor((inLen - W) / DEC) - center - rad));
+      let best = center, bestScore = -Infinity;
+      for (let lag = center - rad; lag <= center + rad; lag++) {
+        if (lag < 0 || lag + clen >= proxy.length) continue;
+        let score = 0;
+        for (let k = 0; k < clen; k++) score += proxy[lag + k] * expected[k];
+        if (score > bestScore) { bestScore = score; best = lag; }
+      }
+      if (!Number.isFinite(bestScore)) best = Math.max(0, Math.min(center, Math.floor((inLen - W) / DEC)));
+      anaPos = best * DEC;
+      synPos = nextSyn;
+      addWindow(anaPos, synPos);
+      if (Date.now() - lastYield > 120) { lastYield = Date.now(); await new Promise((res) => setTimeout(res, 0)); }
+    }
+    const outBuf = ctx.createBuffer(chCount, outLen, sr);
+    for (let c = 0; c < chCount; c++) {
+      const dst = outBuf.getChannelData(c), src = outCh[c];
+      for (let i = 0; i < outLen; i++) dst[i] = winSum[i] > 1e-4 ? src[i] / winSum[i] : 0;
+    }
+    return outBuf;
+  }
+  function startStretchPath(ctx, when, target, speed, stretched) {
+    stopBackingOutput();
+    if (audio && !audio.paused) { try { audio.pause(); } catch (_) {} }
+    const total = Math.max(0, Number(stretched.duration) || 0);
+    let offset = clamp((Number(target) || 0) / speed, 0, Math.max(0, total - 0.001));
+    let startAt = Number(when) || ctx.currentTime;
+    if (startAt < ctx.currentTime) { offset += ctx.currentTime - startAt; startAt = ctx.currentTime; }
+    const src = ctx.createBufferSource();
+    src.buffer = stretched;
+    let gain = null;
+    try {
+      gain = ctx.createGain();
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(startAt, offset);
+    } catch (error) {
+      try { src.disconnect(); } catch (_) {}
+      if (gain) try { gain.disconnect(); } catch (_) {}
+      return false;
+    }
+    try {
+      const level = audioAllowed() ? meta.volume / 100 : 0;
+      gain.gain.setValueAtTime(0, startAt);
+      gain.gain.linearRampToValueAtTime(level, startAt + 0.008);
+    } catch (_) {}
+    bufferSource = src; bufferGain = gain; bufferCtx = ctx;
+    playbackPath = 'stretch'; stretchRate = speed;
+    audioZeroCtxTime = startAt - offset;
+    recordBacking('backing-stretch-start', { offset: round3(offset * speed), at: round3(startAt), zero: round3(audioZeroCtxTime) });
+    try { syncPlayheadAnimation(); } catch (_) {}
+    return true;
+  }
   function startBufferPath(ctx, when, target, speed) {
     stopBackingOutput();
     // Переход со скорости ≠ 100 % на 100 %: элемент обязан замолчать, иначе
@@ -99202,10 +99360,14 @@ function gpExportModal(title, bodyHtml, label) {
     if (!ctx || !meta || !audioAllowed()) { applyBackingVolume(); return; }
     const speed = btTempoFactor();
     const wantBuffer = Math.abs(speed - 1) < 0.001;
+    // 0.932 (B-135): при темпе %≠100 заранее готовим растянутый буфер.
+    if (!wantBuffer) ensureStretched(speed);
+    const stretched = wantBuffer ? null : getStretchedBuffer(speed);
     // Текущий путь уже умеет эту скорость — перезапуск не нужен. Без этой
     // проверки каждое движение ползунка обрывало бы запись.
     if (wantBuffer && playbackPath === 'buffer') return;
-    if (!wantBuffer && playbackPath === 'element') {
+    if (!wantBuffer && playbackPath === 'stretch' && stretched && Math.abs(stretchRate - speed) < 1e-4) return;
+    if (!wantBuffer && playbackPath === 'element' && !stretched) {
       if (Math.abs(rateApplied - speed) > 1e-4) {
         try { audio.playbackRate = speed; } catch (_) {}
         rateApplied = speed;
@@ -99214,7 +99376,8 @@ function gpExportModal(title, bodyHtml, label) {
     }
     const when = ctx.currentTime + 0.03;
     const target = audioZeroCtxTime === null ? audibleBackingTime() : Math.max(0, (when - audioZeroCtxTime) * speed);
-    if (bufferPathAvailable(ctx, speed)) startBufferPath(ctx, when, target, speed);
+    if (wantBuffer && bufferPathAvailable(ctx, speed)) startBufferPath(ctx, when, target, speed);
+    else if (stretched && startStretchPath(ctx, when, target, speed, stretched)) { /* растянутый буфер завёлся */ }
     else startElementPath(ctx, when, target, speed);
   }
   function stopAudio(){
@@ -99242,6 +99405,12 @@ function gpExportModal(title, bodyHtml, label) {
     const target=Math.max(0,targetOverride===undefined?tAtQ(q):targetOverride);
     const when=Number(launchAt)||ctx.currentTime;
     if(bufferPathAvailable(ctx,speed)&&startBufferPath(ctx,when,target,speed))return;
+    // 0.932 (B-135): %≠100 — растянутый буфер, если готов; рендер стартует в фоне.
+    if(Math.abs(speed-1)>=0.001){
+      ensureStretched(speed);
+      const stretched=getStretchedBuffer(speed);
+      if(stretched&&startStretchPath(ctx,when,target,speed,stretched))return;
+    }
     // Буфер не завёлся (контекст закрыт и т. п.) — без звука не остаёмся.
     startElementPath(ctx,when,target,speed);
   }
