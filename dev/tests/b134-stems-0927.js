@@ -171,21 +171,22 @@ setTimeout(async () => {
       assert(sw.includes("Cross-Origin-Embedder-Policy', 'credentialless'"), 'COEP credentialless');
       assert(sw.includes("Cross-Origin-Opener-Policy', 'same-origin'"), 'COOP same-origin');
       assert(sw.includes("event.request.mode === 'navigate'"), 'только документы, не все запросы');
-      assert(sw.includes("const CACHE_NAME = 'struchord-v929'"), 'кэш v929 парой с HTML');
+      assert(sw.includes("const CACHE_NAME = 'struchord-v930'"), 'кэш v930 парой с HTML');
       assert.strictEqual((sw.match(/withIsolationHeaders/g) || []).length >= 2, true, 'хелпер определён и вызван');
     });
 
-    check('0.929: Safari-профиль — одна сессия BSR, потоки WASM=1, ORT-скрипт с crossorigin', () => {
-      assert(html.includes('btStemsIsSafari'), 'детектор Safari есть');
+    check('0.930: поведение только по возможностям устройства, без привязки к браузеру/железу', () => {
+      assert(!html.includes('btStemsIsSafari') && !html.includes('isSafari'), 'Safari-веток нет вообще');
+      assert(html.includes('btStemsCanParallel'), 'параллель по deviceMemory');
+      assert(html.includes("navigator.deviceMemory >= 4"), 'порог памяти 4 ГБ');
+      assert(html.includes('if (useGpu && btStemsCanParallel())'), 'вторая сессия только при запасе памяти');
       assert(html.includes("s.crossOrigin = 'anonymous'"), 'скрипт ORT грузится в CORS-режиме (COEP)');
-      assert(html.includes('if (gpuApi && !isSafari)'), 'пробы графа пропущены в Safari');
-      assert(html.includes("providerLabel = 'GPU (WebGPU, Safari · одна сессия)'"), 'Safari: одна сессия disabled');
-      assert(html.includes('if (useGpu && !isSafari)'), 'второй параллельной сессии в Safari нет');
-      assert(html.includes('numWorkers: isSafari ? 1 : btStemsWorkerCount()'), 'STFT-воркер в Safari один');
-      assert(html.includes('(window.crossOriginIsolated && !btStemsIsSafari())'), 'потоки WASM в Safari принудительно 1');
       assert(html.includes('WebGPU-сессия не создалась'), 'запасной WASM при падении WebGPU-создания');
+      assert(html.includes('ort.env.wasm.numThreads = 1'), 'повтор WASM в 1 поток при падении');
+      assert(html.includes("btStemsInitWasmModule('https://unpkg.com/onnxruntime-web@1.21.0/dist/ort.wasm.min.mjs', true)"), 'свежий рантайм HT6 всегда в 1 поток');
+      assert(html.includes('Math.min(4, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2)))'), 'воркеры по числу ядер');
       const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-      assert(sw.includes("const CACHE_NAME = 'struchord-v929'"), 'кэш v929 парой с HTML');
+      assert(sw.includes("const CACHE_NAME = 'struchord-v930'"), 'кэш v930 парой с HTML');
     });
 
     await sleep(50);
