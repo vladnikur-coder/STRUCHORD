@@ -140,6 +140,17 @@ function extractFn(name) {
     HTML.includes('barRemap.timeX(m.node)') && HTML.includes('barRemap.timeX(a.start)'),
     'счёт в сетке и Ленте — по общей функции времени timeX (0.942)',
   );
+  // Критерий владельца: глифы цифр только сдвигаются — конвейер миниатюры
+  // не трогает кегль текста (глобальный страж transform="scale( — в
+  // timeline-тесте).
+  {
+    const thumbRegion = HTML.slice(
+      HTML.indexOf('function tabThumbSvgForCell('),
+      HTML.indexOf('function tabThumbRulerHtml('),
+    );
+    assert(!thumbRegion.includes('font-size') && !thumbRegion.includes('fontSize'),
+      'конвейер миниатюры не меняет кегль глифов (только сдвиг)');
+  }
 
   assert(
     HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap)"),
