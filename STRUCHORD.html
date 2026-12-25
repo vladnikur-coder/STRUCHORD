@@ -17110,7 +17110,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.938</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.939</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27075,7 +27075,9 @@ async function tabThumbRenderPayload(spec, width) {
     for (const a of anchors) {
       if (seenBars.has(a.bar)) continue;
       seenBars.add(a.bar);
-      const bx = Number.isFinite(a.barX) ? a.barX : a.x0;
+      // 0.939: у первого такта позиция «1» — под первой цифрой (onX), как в сетке.
+      const bx = seenBars.size === 1 && Number.isFinite(a.onX) ? a.onX
+        : (Number.isFinite(a.barX) ? a.barX : a.x0);
       bars.push({ start: a.start, frac: Math.round(Math.min(1, Math.max(0, (bx - offB) / spanB)) * 1e6) / 1e6 });
     }
   }
@@ -27158,7 +27160,12 @@ function tabThumbRulerMarks(anchors, totalBeats, stepsPerBeat, beatsPerBar) {
         seg = {
           bar: a.bar,
           startBeat: a.start,
-          x0: Number.isFinite(a.barX) ? a.barX : a.x0,
+          // 0.939: у первого такта «1» — под первой цифрой (onX): его barX
+          // лежит в обрезанной служебной зоне слева от кадра, и подпись
+          // уезжала за край карточки вместе со сдвигом всего такта.
+          x0: byBar.size === 0
+            ? (Number.isFinite(a.onX) ? a.onX : a.x0)
+            : (Number.isFinite(a.barX) ? a.barX : a.x0),
           x1: a.x1,
           endBeat: totalBeats,
         };
@@ -27249,7 +27256,10 @@ function tabThumbRulerHtml(built, spec, width, offsetLeft) {
     .map((m) => {
       const cls = 'chord-count' + (m.isBeat ? ' is-beat' : '') +
         (m.label === '1' ? ' is-downbeat' : '') + (m.x - off < 10 ? ' is-edge' : '');
-      return `<span class="${cls}" style="left:${(m.frac * 100).toFixed(4)}%">${m.label}</span>`;
+      // 0.939: крайние подписи вжимаем на 12 px от кромок — иначе скругление
+      // карточки срезает первую «1» и последнюю дробь.
+      const pxC = Math.min(Math.max(m.x - off, 12), Math.max(12, span - 12));
+      return `<span class="${cls}" style="left:${((pxC / span) * 100).toFixed(4)}%">${m.label}</span>`;
     })
     .join('');
   return {
