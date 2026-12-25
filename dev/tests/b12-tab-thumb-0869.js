@@ -136,6 +136,10 @@ function extractFn(name) {
     HTML.includes('let tabBarPts = null;'),
     'линейка Ленты ставит счёт по чертам стана (0.938)',
   );
+  assert(
+    HTML.includes('barRemap.timeX(m.node)') && HTML.includes('barRemap.timeX(a.start)'),
+    'счёт в сетке и Ленте — по общей функции времени timeX (0.942)',
+  );
 
   assert(
     HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap)"),
@@ -390,7 +394,7 @@ const oneBar = [
   const html = api.tabThumbRulerHtml({}, { b: 12, t: '4/4' }, 450, 20);
   const lefts = [...html.counts.matchAll(/left:([\d.]+)%/g)].map((m) => Number(m[1]));
   assert(lefts.length === 12, 'подписи всех 12 долей на месте');
-  assert(Math.abs(lefts[0] - 11.1111) < 0.01, '«1» первого такта — под первой цифрой после перераспределения');
+  assert(Math.abs(lefts[0] - 2.7907) < 0.01, '«1» первого такта при d=0 прижата на 12 px от кромки (0.942)');
   assert(Math.abs(lefts[4] - 33.3333) < 0.01, '«1» второго такта — на границе слота 1/3 пролёта viewBox (0.941)');
   assert(Math.abs(lefts[8] - 66.6667) < 0.01, '«1» третьего такта — на границе слота 2/3 пролёта viewBox (0.941)');
 
@@ -410,12 +414,33 @@ const oneBar = [
     'поля карточки компенсированы отрицательными отступами (0.941)');
 
   const F = (v) => 20 + remap.apply(v - 20);
+  // 0.942: единая функция времени. Отступ d — медиана «первая цифра −
+  // черта» по тактам, кроме первого; якорь доли (onX) отображается
+  // ровно в timeX(старт доли), черта — на границе слота.
+  const anchorsD = [
+    { start: 0, dur: 1, x0: 30, x1: 60, onX: 30, barX: 0, bar: 0, placeholder: false },
+    { start: 1, dur: 1, x0: 60, x1: 90, onX: 60, barX: 0, bar: 0, placeholder: false },
+    { start: 2, dur: 1, x0: 90, x1: 120, onX: 90, barX: 0, bar: 0, placeholder: false },
+    { start: 3, dur: 1, x0: 120, x1: 150, onX: 120, barX: 0, bar: 0, placeholder: false },
+    { start: 4, dur: 1, x0: 170, x1: 220, onX: 170, barX: 150, bar: 1, placeholder: false },
+    { start: 5, dur: 1, x0: 220, x1: 270, onX: 220, barX: 150, bar: 1, placeholder: false },
+    { start: 6, dur: 1, x0: 270, x1: 320, onX: 270, barX: 150, bar: 1, placeholder: false },
+    { start: 7, dur: 1, x0: 320, x1: 370, onX: 320, barX: 150, bar: 1, placeholder: false },
+  ];
+  const remapD = api.tabThumbBarRemap(anchorsD, 0, 8, 370);
+  assert(remapD && Math.abs(remapD.dRatio - 20 / 220) < 1e-9, 'd — доля слота от inset такта (кроме первого)');
+  assert(Math.abs(remapD.timeX(0) - 185 * (20 / 220)) < 1e-6, '«1» первого такта на отступе d от левого края');
+  assert(Math.abs(remapD.timeX(4) - (185 + 185 * (20 / 220))) < 1e-6, '«1» второго такта на отступе d от его черты');
+  assert(Math.abs(remapD.timeX(2) - (185 * (20 / 220) + 0.5 * (185 - 185 * (20 / 220)))) < 1e-6, 'середина такта — по линейной функции времени');
+  assert(Math.abs(remapD.apply(170) - remapD.timeX(4)) < 1e-6, 'цифра первой доли едет ровно в timeX своей доли');
+  assert(Math.abs(remapD.apply(150) - 185) < 1e-9, 'черта второго такта — на границе слота, а не на timeX');
+
   assert(
     api.tabThumbRemapPathD('M30 5L210 5H410V430', F) === 'M 20 5 L 156.67 5 H 293.33 V 430',
     'путь черты и линии стана переписывается по точкам через отображение',
   );
   assert(api.tabThumbRemapPathD('m10 5l20 0', F) === null, 'относительный путь не переписывается (сдвиг целиком)');
-  ok('0.940: тактовые черты на границах тактовых слотов, линейка едет за ними');
+  ok('0.940/0.941/0.942: черты на границах слотов; цифры, счёт и засечки — по одной функции времени');
 }
 
 console.log('\nитого: ' + passed + ' групп OK');

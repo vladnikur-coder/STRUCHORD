@@ -17120,7 +17120,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.941</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.942</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -26992,12 +26992,16 @@ function tabThumbBarRemap(anchors, off, totalBeats, spanW) {
         bar: a.bar,
         startBeat: a.start,
         barX: Number.isFinite(a.barX) ? a.barX : a.x0,
+        firstOnX: Number.isFinite(a.onX) ? a.onX : a.x0,
         anyReal: false,
         x1: -Infinity,
       };
       byBar.set(a.bar, seg);
     }
-    if (a.start < seg.startBeat) seg.startBeat = a.start;
+    if (a.start < seg.startBeat) {
+      seg.startBeat = a.start;
+      seg.firstOnX = Number.isFinite(a.onX) ? a.onX : a.x0;
+    }
     if (!a.placeholder) {
       seg.anyReal = true;
       if (a.x1 > seg.x1) seg.x1 = a.x1;
@@ -27025,18 +27029,78 @@ function tabThumbBarRemap(anchors, off, totalBeats, spanW) {
     if (!(to > from) || !(tTo > tFrom)) return null;
     segs.push({ from, to, tFrom, tTo });
   }
+  // 0.942: единая функция «время — позиция»: x = левый край слота + d +
+  // доля_в_такте * (ширина_слота - d). Черта стана при этом остаётся на
+  // левой границе слота, а «1» и первая цифра такта — на отступе d
+  // правее неё. Отступ — доля слота: медиана по тактам, кроме первого
+  // (там в inset входит обрезанная служебная зона ключа и размера).
+  const ratios = [];
+  for (let i = 1; i < bars.length; i++) {
+    const segW = (i + 1 < bars.length ? bars[i + 1].barX : lastEnd) - bars[i].barX;
+    const inset = bars[i].firstOnX - bars[i].barX;
+    if (segW > 0 && inset >= 0) ratios.push(Math.min(0.5, inset / segW));
+  }
+  if (!ratios.length) {
+    const segW0 = (bars.length > 1 ? bars[1].barX : lastEnd) - bars[0].barX;
+    const inset0 = bars[0].firstOnX - bars[0].barX;
+    if (segW0 > 0 && inset0 >= 0) ratios.push(Math.min(0.5, inset0 / segW0));
+  }
+  ratios.sort((a, b) => a - b);
+  const dRatio = ratios.length
+    ? (ratios.length % 2 ? ratios[(ratios.length - 1) / 2] : (ratios[ratios.length / 2 - 1] + ratios[ratios.length / 2]) / 2)
+    : 0;
+  const barParams = bars.map((b, i) => {
+    const slotLeft = segs[i].tFrom;
+    const slotWidth = segs[i].tTo - segs[i].tFrom;
+    const endBeat = i + 1 < bars.length ? bars[i + 1].startBeat : Number(totalBeats);
+    return { bar: b.bar, startBeat: b.startBeat, endBeat, slotLeft, slotWidth, d: dRatio * slotWidth };
+  });
+  const barByKey = new Map(barParams.map((p) => [p.bar, p]));
+  function timeX(t) {
+    if (!Number.isFinite(t)) return t;
+    let p = barParams[barParams.length - 1];
+    for (const bp of barParams) {
+      if (t < bp.endBeat) { p = bp; break; }
+    }
+    const span = Math.max(1e-9, p.endBeat - p.startBeat);
+    const frac = Math.min(1, Math.max(0, (t - p.startBeat) / span));
+    return p.slotLeft + p.d + frac * (p.slotWidth - p.d);
+  }
+  // Контрольные точки отображения картинки: тактовые черты (barX) — на
+  // границах слотов, якоря долей (onX) — на функцию времени; между
+  // точками линейно. Цифры, техника и пути едут через те же точки.
+  const pts = [];
+  for (let i = 0; i < bars.length; i++) pts.push([bars[i].barX - offN, segs[i].tFrom]);
+  for (const a of list) {
+    if (!barByKey.has(a.bar)) continue;
+    const ax = (Number.isFinite(a.onX) ? a.onX : a.x0) - offN;
+    pts.push([ax, timeX(a.start)]);
+  }
+  pts.push([spanC, spanT]);
+  pts.sort((p, q) => p[0] - q[0]);
+  const ctrl = [];
+  for (const pt of pts) {
+    const prev = ctrl[ctrl.length - 1];
+    if (prev && !(pt[0] > prev[0] && pt[1] >= prev[1])) continue;
+    ctrl.push(pt);
+  }
+  if (ctrl.length < 2) return null;
   function apply(x) {
     if (!Number.isFinite(x)) return x;
-    let s = segs[segs.length - 1];
-    for (const sg of segs) {
-      if (x < sg.to) { s = sg; break; }
+    let i = ctrl.length - 2;
+    if (x < ctrl[0][0]) i = 0;
+    else {
+      for (let k = 0; k + 1 < ctrl.length; k++) {
+        if (x < ctrl[k + 1][0]) { i = k; break; }
+      }
     }
-    const y = s.tFrom + ((x - s.from) / (s.to - s.from)) * (s.tTo - s.tFrom);
+    const p0 = ctrl[i], p1 = ctrl[i + 1];
+    const y = p0[1] + ((x - p0[0]) / (p1[0] - p0[0])) * (p1[1] - p0[1]);
     // Дальше правого края пролёта не уезжаем (финальная черта за
     // последней долей): иначе её срежет краем viewBox.
     return y > spanT ? spanT : y;
   }
-  return { off: offN, segs, span: spanC, apply };
+  return { off: offN, segs, span: spanC, apply, timeX, dRatio, bars: barParams };
 }
 
 // Перепись x-координат абсолютного пути через функцию F: точки едут на
@@ -27361,7 +27425,10 @@ async function tabThumbRenderPayload(spec, width) {
       // черта у линейки Ленты окажется ровно на черте стана в новом виде.
       let bx = seenBars.size === 1 && Number.isFinite(a.onX) ? a.onX
         : (Number.isFinite(a.barX) ? a.barX : a.x0);
-      if (barRemap) bx = offB + barRemap.apply(bx - offB);
+      // 0.942: точка «1» — по общей функции времени (левый край слота + d),
+      // как цифры на картинке; без отображения — прежняя позиция.
+      if (barRemap && typeof barRemap.timeX === 'function') bx = offB + barRemap.timeX(a.start);
+      else if (barRemap) bx = offB + barRemap.apply(bx - offB);
       bars.push({ start: a.start, frac: Math.round(Math.min(1, Math.max(0, (bx - offB) / spanB)) * 1e6) / 1e6 });
     }
   }
@@ -27538,7 +27605,11 @@ function tabThumbRulerHtml(built, spec, width, offsetLeft) {
   const barRemap = tabThumbBarRemap(anchors, off, totalBeats, span);
   const marks = tabThumbRulerMarks(anchors, totalBeats, steps, beatsPerBar)
     .map((m) => {
-      if (barRemap) m.x = off + barRemap.apply(m.x - off);
+      // 0.942: счёт и засечки — по общей функции времени узла, ровно как
+      // цифры на картинке (раньше метки ехали аффинно по такту и внутри
+      // такта расходились с цифрами).
+      if (barRemap && typeof barRemap.timeX === 'function') m.x = off + barRemap.timeX(m.node);
+      else if (barRemap) m.x = off + barRemap.apply(m.x - off);
       return Object.assign(m, { frac: Math.min(1, Math.max(0, (m.x - off) / span)) });
     });
   const counts = marks
