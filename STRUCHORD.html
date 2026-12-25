@@ -17129,7 +17129,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.956</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.957</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27340,7 +27340,7 @@ function tabThumbRemapSvgX(clone, remap) {
   });
 }
 
-function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0) {
+function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false) {
   if (!svgEl) return '';
   const clone = svgEl.cloneNode(true);
   // 0.936: глифы служебной зоны (ключ TAB и размер) убираем из картинки по
@@ -27377,6 +27377,65 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
       const code = txt && txt.textContent ? txt.textContent.charCodeAt(0) : 0;
       if (code === 57453 || code === 57454 || (code >= 57472 && code <= 57483)) gel.remove();
     });
+  }
+  // 0.957: закрывающая черта фрагмента. alphaTab рисует финальную
+  // LightHeavy (тонкий + толстый rect у правого края) в конце каждого
+  // фрагмента — для него фрагмент отдельная партитура. Если таб не
+  // кончается песней, толстый штрих убираем: остаётся обычная черта,
+  // линии стана подрезаем до неё. Диапазон стана и правый край — от
+  // самых длинных горизонтальных rect'ов (линий стана).
+  if (!songEnd) {
+    const rects = Array.from(clone.querySelectorAll('rect'));
+    const geom = (r) => ({
+      x: parseFloat(r.getAttribute('x')),
+      y: parseFloat(r.getAttribute('y')),
+      w: parseFloat(r.getAttribute('width')),
+      h: parseFloat(r.getAttribute('height')),
+    });
+    let staffW = 0;
+    rects.forEach((r) => {
+      const g = geom(r);
+      if (Number.isFinite(g.w) && g.h > 0 && g.w > g.h * 10) staffW = Math.max(staffW, g.w);
+    });
+    let staffTop = Infinity, staffBottom = -Infinity, staffRight = -Infinity;
+    if (staffW > 0) rects.forEach((r) => {
+      const g = geom(r);
+      if (Number.isFinite(g.x) && Number.isFinite(g.y) && Number.isFinite(g.w) && Number.isFinite(g.h)
+        && g.w >= staffW * 0.9 && g.h > 0 && g.h < g.w / 10) {
+        staffTop = Math.min(staffTop, g.y);
+        staffBottom = Math.max(staffBottom, g.y + g.h);
+        staffRight = Math.max(staffRight, g.x + g.w);
+      }
+    });
+    const staffSpan = staffBottom - staffTop;
+    if (Number.isFinite(staffSpan) && staffSpan > 8 && Number.isFinite(staffRight)) {
+      let thick = null, thickRight = -Infinity, thin = null, thinRight = -Infinity;
+      rects.forEach((r) => {
+        if (r.getAttribute('transform') || r.getAttribute('stroke')) return;
+        const g = geom(r);
+        if (!Number.isFinite(g.x) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
+        if (g.w <= 0 || g.w > 10 || g.h < staffSpan * 0.9) return;
+        const right = g.x + g.w;
+        if (right < staffRight - 14 || right > staffRight + 1.5) return;
+        if (right > thickRight) { thin = thick; thinRight = thickRight; thick = { el: r, g }; thickRight = right; }
+        else if (right > thinRight) { thin = { el: r, g }; thinRight = right; }
+      });
+      if (thick) {
+        thick.el.remove();
+        // Линии стана заканчивались у толстого штриха — подрезаем до
+        // тонкого, чтобы обычная черта была кромкой стана.
+        if (thin && Number.isFinite(thin.g.x + thin.g.w)) {
+          const endX = thin.g.x + thin.g.w;
+          rects.forEach((r) => {
+            const g = geom(r);
+            if (!Number.isFinite(g.x) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
+            if (g.w >= staffW * 0.9 && g.h > 0 && g.h < g.w / 10 && Math.abs(g.x + g.w - thickRight) < 1.5) {
+              r.setAttribute('width', String(Math.max(0, endX - g.x)));
+            }
+          });
+        }
+      }
+    }
   }
   // 0.940: такты перераспределяются по слотам карточки — тактовые черты
   // встают на границы ховера (.tab-bar-slot), а не на места раскладки
@@ -27498,7 +27557,7 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
   // дефолтных местах alphaTab, карточка вписывает картинку целиком.
   const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
-  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0);
+  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end));
   if (!svg) return null;
   // 0.949: сетке (spec.dur) своя линейка не нужна — ритм читается по
   // нотам; счёт и засечки остаются превью редактора (Ленте их рисует
@@ -27852,7 +27911,7 @@ function tabThumbScan(root) {
     const width = Math.max(120, Math.round(measured / 8) * 8);
     // 0.949: nat/dur в ключе — сетка и Лента с одними нотами печатаются
     // по-разному (естественная раскладка, ритм) и не делят запись кэша.
-    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, JSON.stringify(spec.n)].join('|');
+    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, JSON.stringify(spec.n)].join('|');
     const cached = TAB_THUMB_CACHE.get(key);
     if (cached) {
       tabThumbApply(el, cached);
@@ -29309,6 +29368,28 @@ function tabDigitsScheduleFit() {
   else setTimeout(run, 16);
 }
 
+// 0.957: таб кончается песней — последняя секция, последний квадрат
+// в ней, а для ячейки — последнее событие квадрата. По этому признаку
+// миниатюра сохраняет закрывающую тактовую черту alphaTab; иначе
+// финальная черта рисуется в конце каждого фрагмента.
+function tabInsertEndsSong(sec, sq, isCell, ei) {
+  try {
+    const secs = typeof sections !== 'undefined' && Array.isArray(sections) ? sections : null;
+    if (!secs || !secs.length || !sec || !sq) return false;
+    const lastSec = secs[secs.length - 1];
+    if (lastSec !== sec && lastSec.id !== sec.id) return false;
+    const sqs = Array.isArray(lastSec.squares) ? lastSec.squares : [];
+    if (!sqs.length) return false;
+    const lastSq = sqs[sqs.length - 1];
+    if (lastSq !== sq && lastSq.id !== sq.id) return false;
+    if (isCell) {
+      const evs = Array.isArray(sq.events) ? sq.events : [];
+      return ei === evs.length - 1;
+    }
+    return true;
+  } catch (_) { return false; }
+}
+
 function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = null) {
   const ev = cellOpts && (cellOpts.ev || cellOpts.event) ? (cellOpts.ev || cellOpts.event) : null;
   const isCell = !!ev;
@@ -29354,6 +29435,9 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // пока идут прежними путями (полоса Ленты — следующий шаг).
   const thumbSpecObj = tabThumbSpecFrom(notes, beats, effTs, domain);
   if (!inTimeline && !editorEngine) { thumbSpecObj.nat = 1; thumbSpecObj.dur = 1; }
+  // 0.957: закрывающая черта — только если таб кончается песней; в
+  // превью окна редактора вид alphaTab не трогаем.
+  if (editorEngine || tabInsertEndsSong(sec, sq, isCell, ei)) thumbSpecObj.end = 1;
   const thumbSpec = notes.length ? encodeURIComponent(JSON.stringify(thumbSpecObj)) : '';
   // 0.869: своя линейка счёта — в строке редактора, в ячейке между аккордами
   // и в Ленте. Разметку строим заранее, а координаты чисел приходят вместе с

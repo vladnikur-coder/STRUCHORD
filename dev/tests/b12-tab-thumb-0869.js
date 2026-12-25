@@ -174,13 +174,20 @@ function extractFn(name) {
   );
 
   assert(
-    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0)"),
-    'пейлоад передаёт границу служебной зоны в кадрирование (0.936)',
+    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end))"),
+    'пейлоад передаёт границу служебной зоны и признак конца песни в кадрирование (0.936/0.957)',
+  );
+
+  assert(
+    HTML.includes('if (!songEnd)') && HTML.includes('spec.end ? 1 : 0')
+      && HTML.includes('function tabInsertEndsSong(')
+      && HTML.includes('tabInsertEndsSong(sec, sq, isCell, ei)'),
+    'финальная черта убирается, только если таб не кончается песней; end в ключе кэша (0.957)',
   );
 
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
-  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0)'),
-    'картинка кадрируется по offsetLeft и режет служебную зону (0.936)');
+  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false)'),
+    'картинка кадрируется по offsetLeft и режет служебную зону (0.936/0.957)');
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
   // вставкой теперь приходит из общей линейки (дробление — по самой мелкой
