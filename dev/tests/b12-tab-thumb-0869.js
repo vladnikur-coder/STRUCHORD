@@ -353,15 +353,16 @@ const oneBar = [
   const lefts = [...noCrop.counts.matchAll(/left:([\d.]+)%/g)].map((m) => Number(m[1]));
   assert.deepStrictEqual(
     plain(lefts.map((v) => Math.round((v / 100) * 320 * 10) / 10)),
-    plain([0, 1, 2, 3].map((i) => Math.round((67.1 + (i * (308.4 - 67.1)) / 4) * 10) / 10)),
-    'без кадрирования проценты соответствуют фиксированной сетке (0.937)',
+    plain([12, 80, 160, 240]),
+    'без кадрирования доли стоят по функции времени: четверти пролёта, первая прижата на 12 px (0.944)',
   );
   const cropped = api.tabThumbRulerHtml({}, { b: 4, t: '4/4' }, 320, 61.076);
   const cropLefts = [...cropped.counts.matchAll(/left:([\d.]+)%/g)].map((m) => Number(m[1]));
   assert(
-    cropLefts.every((v, i) => v < lefts[i]),
-    'после кадрирования левой служебной зоны все числа сдвигаются влево',
+    Math.abs(cropLefts[1] - lefts[1]) < 0.01 && Math.abs(cropLefts[2] - lefts[2]) < 0.01 && Math.abs(cropLefts[3] - lefts[3]) < 0.01,
+    'кадрирование не двигает четверти: позиции — доли пролёта viewBox (0.944)',
   );
+  assert(cropLefts[0] > lefts[0], 'первая подпись в обрезанном пролёте прижата сильнее (12 px от кромки)');
   assert(
     Math.round((cropLefts[0] / 100) * 320 * 10) / 10 === 14.8,
     'крайняя-левая подпись вжата на 12 px от кромки (0.939; было 7.4 — резалась скруглением)',
@@ -404,7 +405,25 @@ const oneBar = [
   assert(Math.abs(remap.apply(190) - 410 / 3) < 1e-6, 'черта второго такта переехала на слот 1/3');
   assert(Math.abs(remap.apply(390) - (2 * 410) / 3) < 1e-6, 'черта третьего такта переехала на слот 2/3');
   assert(Math.abs(remap.apply(410) - 410) < 1e-9, 'конец пролёта остаётся на месте');
-  assert(api.tabThumbBarRemap(oneBar, 0, 4) === null, 'один такт не перераспределяется');
+  // 0.944: один такт идёт по той же функции времени (Лента без этого не
+  // сходилась); null остался только для таба без настоящих нот.
+  assert(
+    api.tabThumbBarRemap([{ start: 0, dur: 1, x0: 0, x1: 10, bar: 0, placeholder: true }], 0, 4) === null,
+    'пустой (только placeholder) таб не перераспределяется',
+  );
+  {
+    const anchors1 = [
+      { start: 0, dur: 1, x0: 70, x1: 100, onX: 80, barX: 10, bar: 0, placeholder: false },
+      { start: 1, dur: 1, x0: 100, x1: 150, onX: 110, barX: 10, bar: 0, placeholder: false },
+      { start: 2, dur: 1, x0: 150, x1: 210, onX: 170, barX: 10, bar: 0, placeholder: false },
+      { start: 3, dur: 1, x0: 210, x1: 290, onX: 240, barX: 10, bar: 0, placeholder: false },
+    ];
+    const remap1 = api.tabThumbBarRemap(anchors1, 0, 4, 290);
+    assert(remap1 && Math.abs(remap1.dRatio - 0.25) < 1e-9, 'один такт: d — inset единственного такта');
+    assert(Math.abs(remap1.timeX(0) - 72.5) < 1e-6, 'один такт: «1» на отступе d от левого края');
+    assert(Math.abs(remap1.apply(80) - 72.5) < 1e-6, 'один такт: первая цифра едет ровно в timeX(0)');
+    assert(Math.abs(remap1.apply(10)) < 1e-9, 'один такт: черта — на левой границе');
+  }
 
   const html = api.tabThumbRulerHtml({}, { b: 12, t: '4/4' }, 450, 20);
   const lefts = [...html.counts.matchAll(/left:([\d.]+)%/g)].map((m) => Number(m[1]));
