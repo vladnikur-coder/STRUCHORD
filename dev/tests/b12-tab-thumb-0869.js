@@ -231,31 +231,33 @@ function extractFn(name) {
     'открывающая черта блока: сдвиг на растяжение падбокса в единицах viewBox (0.966)',
   );
 
-  // 0.967: зум квадратов меняет ширину сетки без DOM-мутаций — скан
-  // миниатюр после паузы жеста снимает метку готовности у картинок
-  // с заметно ушедшей шириной печати и перепечатывает их на новую
-  // ширину (стан до стыков, высота и цифры прежние).
+  // 0.972: перепечатки по зуму больше нет (0.967 отменён): сетка и
+  // блоки печатаются по базовой ширине (tabThumbGridBase), растяжение
+  // после жеста остаётся и снимается на 100%, ресайз окна
+  // пересчитывает от базовой ширины. thumbRefH остался (аспект
+  // блока в базовых единицах).
   assert(
-    HTML.includes('function scheduleTabThumbZoomRescan()')
-      && HTML.includes('function tabThumbZoomRescan()')
-      && HTML.includes("'.squares-list [data-tab-thumb][data-thumb-done=\"1\"]'")
-      && HTML.includes('printedW * 0.06')
-      && HTML.includes('scheduleTabThumbZoomRescan();')
+    !HTML.includes('function scheduleTabThumbZoomRescan()')
+      && !HTML.includes('function tabThumbZoomRescan()')
+      && HTML.includes('function tabThumbGridBase(spec, measuredRaw)')
+      && HTML.includes("addEventListener('resize', tabThumbOnResize)")
       && HTML.includes('thumbRefH'),
-    'зум квадратов: после паузы жеста сеточные миниатюры с ушедшей шириной печати перепечатываются; блоку аспект — от высоты первой печати (0.967)',
+    'зум без перепечатки: печать по базовой ширине, растяжение оседает, ресайз пересчитывает от базы (0.972)',
   );
 
   // 0.968: на время жеста зума сеточные картинки растягиваются
   // только по горизонтали (высота зафиксирована, none, текст и
-  // вертикали компенсируются k), в конце жеста всё снимается.
+  // вертикали компенсируются k).
   // 0.969: текст компенсируется только атрибутным transform
   // вокруг центра из getBBox — без CSS transform/transform-box
   // (Safari на SVG <text> их не гарантирует, цифры уезжали).
   // 0.970: разрывы струн пересчитываются по сегментам, концы балок
   // на краях штилей — через tabThumbRemapPathD (z срезается).
+  // 0.972: после жеста растяжение оседает (цикл сам останавливается,
+  // атрибуты не снимаются); снятие — только на 100%.
   const stretchSrc = HTML.slice(
     HTML.indexOf('function tabThumbStretchSnapshot'),
-    HTML.indexOf('function tabThumbZoomRescan'),
+    HTML.indexOf('function tabThumbZoomFactor'),
   );
   assert(
     HTML.includes('function ensureTabThumbZoomStretch()')
@@ -270,9 +272,9 @@ function extractFn(name) {
       && !stretchSrc.includes('style.transform')
       && !stretchSrc.includes('scaleX(')
       && HTML.includes('function teardownTabThumbZoomStretch()')
-      && HTML.includes('gestureLive')
+      && stretchSrc.includes('const gesturing =')
       && HTML.includes('tabThumbStretchAfterPrint'),
-    'жест зума: горизонтальное растяжение картинок сетки с компенсацией текста и вертикалей, снятие в конце жеста (0.968/0.969/0.970)',
+    'жест зума: горизонтальное растяжение картинок сетки с компенсацией текста и вертикалей; после жеста оседает, снятие на 100% (0.968/0.969/0.970/0.972)',
   );
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
@@ -651,7 +653,7 @@ const oneBar = [
 // готовую картинку с чужой шириной печати перепечатываем.
 // =====================================================================
 {
-  const scanCode = [extractFn('tabThumbScan'), extractFn('tabThumbApply')].join('\n');
+  const scanCode = [extractFn('tabThumbScan'), extractFn('tabThumbApply'), extractFn('tabThumbZoomFactor'), extractFn('tabThumbGridBase')].join('\n');
   const mkEl = (clientWidth, extra) => Object.assign({
     dataset: { tabThumb: encodeURIComponent(JSON.stringify({ n: [{ fret: 1 }], b: 4, t: '4/4', th: 'light' })) },
     clientWidth,
@@ -715,41 +717,97 @@ const oneBar = [
 }
 
 // =====================================================================
-// 6. 0.967: зум квадратов — протухание по ширине печати.
+// 6. 0.972: зум без перепечатки — печать по базовой ширине, растяжение
+// остаётся после жеста, снимается на 100%; ресайз окна пересчитывает
+// от базовой ширины.
 // =====================================================================
 {
-  const zoomCode = extractFn('tabThumbZoomRescan');
-  const mkZoomEl = (clientWidth, thumbW) => ({
-    dataset: { thumbDone: '1', thumbW: String(thumbW) },
+  const scanCode972 = [
+    extractFn('tabThumbScan'),
+    extractFn('tabThumbApply'),
+    extractFn('tabThumbZoomFactor'),
+    extractFn('tabThumbGridBase'),
+  ].join('\n');
+  const mkEl972 = (clientWidth, specObj, extra) => Object.assign({
+    dataset: { tabThumb: encodeURIComponent(JSON.stringify(specObj)) },
     clientWidth,
     parentElement: null,
-  });
-  const zoomed = mkZoomEl(800, 320);
-  const same = mkZoomEl(820, 800);
-  const small = mkZoomEl(340, 320);
-  const tiny = mkZoomEl(330, 320);
-  const hiddenEl = mkZoomEl(0, 320);
-  let scheduled = 0;
-  const sandbox = {
+    isConnected: true,
+    hasAttribute: () => false,
+    closest: () => null,
+    querySelector: () => null,
+    classList: { add() {} },
+    innerHTML: '',
+  }, extra || {});
+  const blockSpec = { n: [{ fret: 1 }], b: 4, t: '4/4', th: 'light', nat: 1, dur: 1 };
+  const cellSpec = { n: [{ fret: 1 }], b: 4, t: '4/4', th: 'light', nat: 1, dur: 1, cell: 1 };
+  const lentaSpec = { n: [{ fret: 1 }], b: 4, t: '4/4', th: 'light' };
+  const sandbox972 = {
     console,
-    document: {
-      querySelectorAll: (sel) => {
-        assert.strictEqual(sel, '.squares-list [data-tab-thumb][data-thumb-done="1"]');
-        return [zoomed, same, small, tiny, hiddenEl];
-      },
-    },
-    tabThumbScheduleScan: () => { scheduled++; },
+    squareZoom: 2.5,
+    TAB_THUMB_QUEUE: [],
+    TAB_THUMB_PENDING: new Map(),
+    TAB_THUMB_CACHE: new Map(),
+    tabThumbFlush: () => {},
   };
-  vm.createContext(sandbox);
-  vm.runInContext(zoomCode + '\nglobalThis.__zoomRescan = tabThumbZoomRescan;', sandbox);
-  sandbox.__zoomRescan();
-  assert(!zoomed.dataset.thumbDone && !zoomed.dataset.thumbW, 'зум 320->800: метка и ширина печати сняты');
-  assert.strictEqual(same.dataset.thumbDone, '1', 'ширина та же: готовая картинка остаётся');
-  assert(!small.dataset.thumbDone, '320->340 (больше порога 6%): метка снята');
-  assert.strictEqual(tiny.dataset.thumbDone, '1', '320->330 (в пределах порога): без перепечатки');
-  assert.strictEqual(hiddenEl.dataset.thumbDone, '1', 'не измерилась (0): не трогаем — доберёт конец жеста');
-  assert.strictEqual(scheduled, 1, 'скан запланирован после зума');
-  ok('Зум квадратов: миниатюры с заметно ушедшей шириной печати протухают и перепечатываются сканом (0.967)');
+  vm.createContext(sandbox972);
+  vm.runInContext(scanCode972 + '\nglobalThis.__scan972 = { tabThumbScan, tabThumbGridBase, tabThumbZoomFactor };', sandbox972);
+  const api972 = sandbox972.__scan972;
+
+  assert.strictEqual(api972.tabThumbZoomFactor(), 2.5, '0.972: фактор зума из squareZoom');
+  assert.strictEqual(api972.tabThumbGridBase(blockSpec, 2000), 800, '0.972: блок при 250% печатается по базовой 800');
+  assert.strictEqual(api972.tabThumbGridBase(cellSpec, 2000), 800, '0.972: ячейка при 250% — базовая 800');
+  assert.strictEqual(api972.tabThumbGridBase(lentaSpec, 2000), 2000, '0.972: Лента — живая ширина без деления');
+  assert.strictEqual(api972.tabThumbGridBase(null, 2000), 2000, '0.972: без спеки — живая ширина');
+
+  const blk = mkEl972(2000, blockSpec);
+  api972.tabThumbScan({ querySelectorAll: () => [blk] });
+  assert(
+    sandbox972.TAB_THUMB_QUEUE.some((j) => j.els.includes(blk) && j.width === 800),
+    '0.972: задание блока в очереди с базовой шириной 800 (живая 2000 при 250%)',
+  );
+  const cel = mkEl972(2000, cellSpec);
+  api972.tabThumbScan({ querySelectorAll: () => [cel] });
+  assert(
+    sandbox972.TAB_THUMB_QUEUE.some((j) => j.els.includes(cel) && j.width === 800),
+    '0.972: задание ячейки — базовая 800',
+  );
+  const len = mkEl972(2000, lentaSpec);
+  api972.tabThumbScan({ querySelectorAll: () => [len] });
+  assert(
+    sandbox972.TAB_THUMB_QUEUE.some((j) => j.els.includes(len) && j.width === 2000),
+    '0.972: Лента печатается по живой ширине 2000 (без изменений)',
+  );
+
+  const doneBlk = mkEl972(2000, blockSpec, { dataset: { tabThumb: encodeURIComponent(JSON.stringify(blockSpec)), thumbDone: '1', thumbW: '800' } });
+  const jobsBefore = sandbox972.TAB_THUMB_QUEUE.length;
+  api972.tabThumbScan({ querySelectorAll: () => [doneBlk] });
+  assert.strictEqual(doneBlk.dataset.thumbDone, '1', '0.972: зум вырос, базовая та же — готовая картинка не протухает');
+  assert.strictEqual(sandbox972.TAB_THUMB_QUEUE.length, jobsBefore, '0.972: перепечатки по зуму нет');
+
+  const staleBlk = mkEl972(4000, blockSpec, { dataset: { tabThumb: encodeURIComponent(JSON.stringify(blockSpec)), thumbDone: '1', thumbW: '800' } });
+  api972.tabThumbScan({ querySelectorAll: () => [staleBlk] });
+  assert(!staleBlk.dataset.thumbDone, '0.972: базовая ширина ушла (800->1600) — метка снята, перепечатка по новой базе');
+  assert(
+    sandbox972.TAB_THUMB_QUEUE.some((j) => j.els.includes(staleBlk) && j.width === 1600),
+    '0.972: перепечатка по новой базовой ширине 1600',
+  );
+
+  sandbox972.squareZoom = 1;
+  assert.strictEqual(api972.tabThumbZoomFactor(), 1, '0.972: фактор на 100% — единица');
+  assert.strictEqual(api972.tabThumbGridBase(blockSpec, 800), 800, '0.972: на 100% базовая равна живой');
+  const blk1 = mkEl972(800, blockSpec);
+  api972.tabThumbScan({ querySelectorAll: () => [blk1] });
+  assert(
+    sandbox972.TAB_THUMB_QUEUE.some((j) => j.els.includes(blk1) && j.width === 800),
+    '0.972: на 100% блок печатается по живой 800',
+  );
+
+  assert(!HTML.includes('tabThumbZoomRescan'), '0.972: перепечатки по зуму в коде нет');
+  assert(!HTML.includes('scheduleTabThumbZoomRescan'), '0.972: планировщика перепечатки по зуму нет');
+  const afterPrintSrc = sliceBetween('function tabThumbStretchAfterPrint(el)', '\nfunction tabThumbZoomFactor', 'afterPrint 0.972');
+  assert(afterPrintSrc.includes('tabThumbZoomFactor() <= 1.001'), '0.972: новая печать при зуме растягивается сразу (AfterPrint по факту зума)');
+  ok('Зум без перепечатки: печать по базовой ширине, протухания по зуму нет, Лента без изменений (0.972)');
 }
 
 // =====================================================================
@@ -765,6 +823,7 @@ const oneBar = [
     extractFn('tabThumbStretchUpdateOne'),
     extractFn('teardownTabThumbZoomStretch'),
     extractFn('tabThumbStretchAfterPrint'),
+    extractFn('tabThumbZoomFactor'),
     extractFn('tabThumbRemapPathD'),
   ].join('\n');
   const mkRect = (x, w, h) => {

@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.971</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.972</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -24593,8 +24593,8 @@ function makeZoomBadge() {
 let zoomingOffTimer = 0;
 let isZoomingNow = false;
 function markZooming() {
-  // 0.968: снимок геометрии картинок для растяжения по горизонтали
-  // на время жеста — до включения content-visibility ниже (иначе
+  // 0.968/0.972: снимок геометрии картинок для горизонтального
+  // растяжения — до включения content-visibility ниже (иначе
   // внеэкранные квадраты не измерить).
   if (typeof ensureTabThumbZoomStretch === 'function') ensureTabThumbZoomStretch();
   // Класс переключает content-visibility у всех .square, а это полный
@@ -24614,9 +24614,8 @@ function markZooming() {
     zoomingOffTimer = 0;
     isZoomingNow = false;
     document.body.classList.remove('is-zooming');
-    // 0.967: жест окончен, content-visibility снята — миниатюры,
-    // не измерившиеся во время жеста, получат перепечать теперь.
-    if (typeof scheduleTabThumbZoomRescan === 'function') scheduleTabThumbZoomRescan();
+    // 0.972: жест окончен — растяжение остаётся на месте (цикл
+    // остановится сам в tabThumbStretchLoop), перепечатки нет.
   }, 600);
 }
 
@@ -24660,32 +24659,10 @@ function syncZoomVar(deferred) {
   if (zoomVarSyncTimer) clearTimeout(zoomVarSyncTimer);
   zoomVarSyncTimer = setTimeout(write, 120);
 }
-// 0.967: зум квадратов меняет ширину ячеек без DOM-мутаций, поэтому
-// скан миниатюр сам не запускается и таб-картинки остаются печатью
-// стопроцентной ширины (прижаты к краю meet-вписывания, пустота по
-// другую сторону, балки под нижней границей). После паузы жеста
-// помечаем протухшие по ширине миниатюры сетки и пересканируем:
-// alphaTab перепечатывает стан на новую ширину — высота и цифры
-// прежние, края у стыков ячеек. Дебаунс — чтобы не печатать на
-// каждом кадре щипка.
-let tabThumbZoomTimer = 0;
-function scheduleTabThumbZoomRescan() {
-  if (typeof tabThumbZoomRescan !== 'function') return;
-  if (tabThumbZoomTimer) clearTimeout(tabThumbZoomTimer);
-  tabThumbZoomTimer = setTimeout(() => {
-    tabThumbZoomTimer = 0;
-    try {
-      // 0.968: жест ещё идёт (markZooming) — временное растяжение не
-      // снимаем: перепечатанные по ходу картинки подхватит
-      // tabThumbStretchAfterPrint. Снятие — когда жест окончен:
-      // все временные стили/атрибуты уходят, прежний вид и
-      // перепечать 0.967 дальше своим путём.
-      const gestureLive = typeof isZoomingNow !== 'undefined' && isZoomingNow;
-      if (!gestureLive && typeof teardownTabThumbZoomStretch === 'function') teardownTabThumbZoomStretch();
-      tabThumbZoomRescan();
-    } catch (_) {}
-  }, 220);
-}
+// 0.972: зум больше НЕ перепечатывает таб-картинки (перепечать 0.967
+// отменена): печать всегда по базовой (100%-й) ширине, масштаб —
+// только горизонтальное растяжение tabThumbStretch*, которое после
+// жеста остаётся на месте и снимается лишь на 100%.
 function applySquareZoom(immediate) {
   // Ширину пишем ПРЯМО в .squares-list, а не через переменную на :root.
   //
@@ -24698,9 +24675,10 @@ function applySquareZoom(immediate) {
   // Переменную оставляем в CSS как значение по умолчанию — на неё
   // опирается мобильный min-width и сброс масштаба.
   const zoomPercent = (100 * squareZoom).toFixed(3) + '%';
-  // 0.968: до изменения ширины — снимок картинок для горизонтального
-  // растяжения на время жеста (все пути зума идут через эту функцию).
-  if (typeof ensureTabThumbZoomStretch === 'function') ensureTabThumbZoomStretch();
+  // 0.968/0.972: до изменения ширины — снимок картинок для
+  // горизонтального растяжения (все пути зума идут через эту
+  // функцию). На 100% растяжение снимаем после записи ширины.
+  if (squareZoom > 1.001 && typeof ensureTabThumbZoomStretch === 'function') ensureTabThumbZoomStretch();
   document.querySelectorAll('.squares-list').forEach((el) => {
     if (el.style.width !== zoomPercent) el.style.width = zoomPercent;
   });
@@ -24724,8 +24702,9 @@ function applySquareZoom(immediate) {
   // протухал после зума, и хиттест вооружения кнопок промахивался.
   // Помечаем пересчёт — флаг, чтение ленивое, на жесте это бесплатно.
   if (typeof invalidateChordWrapperRects === 'function') invalidateChordWrapperRects();
-  // 0.967: миниатюры сетки перепечатаются под новую ширину после паузы.
-  if (typeof scheduleTabThumbZoomRescan === 'function') scheduleTabThumbZoomRescan();
+  // 0.972: на 100% растяжение больше не нужно — снимаем (картинка
+  // уже базовая печать, перепечатывать нечего).
+  if (squareZoom <= 1.001 && typeof teardownTabThumbZoomStretch === 'function') teardownTabThumbZoomStretch();
 
   // Подсечки шага: одна переменная на весь документ — плотность меток
   // внутри доли. Шаг 1/2 -> 2 деления, 1/4 -> 4. Перерисовки разметки не
@@ -28017,8 +27996,8 @@ function tabThumbApply(el, payload) {
   delete el.dataset.thumbWait;
   el.dataset.thumbW = String(payload.w || '');
   el.innerHTML = `<div class="tab-thumb">${payload.svg}</div>`;
-  // 0.968: перепечаталась посреди жеста зума — растяжение по
-  // горизонтали применяется к новой картинке.
+  // 0.968/0.972: картинка напечатана по базовой ширине — при
+  // масштабе не 100% растяжение по горизонтали применяется сразу.
   try { if (typeof tabThumbStretchAfterPrint === 'function') tabThumbStretchAfterPrint(el); } catch (_) {}
   // Линейка — сосед картинки внутри карточки, а не её часть: картинка
   // перерисовывается целиком, линейка обновляется рядом.
@@ -28131,6 +28110,14 @@ function tabThumbStretchSnapshot(svg) {
   const cw = svg.clientWidth || 0;
   const ch = svg.clientHeight || 0;
   if (!(cw > 0) || !(ch > 0)) return null;
+  // 0.972: снимок свежей печати при не-100% масштабе — живая высота
+  // уже пропорциональна растянутой ширине (height:auto у meet), и
+  // sy от неё даёт цифрам двойную высоту. Норма снимка — высота
+  // при базовой ширине: делим на масштаб. Снимок в начале жеста
+  // (масштаб ещё прежний, обычно 100%) этим не затронут; уже
+  // растянутую svg (есть inline-высота) не трогаем.
+  const zSnap = tabThumbZoomFactor();
+  const baseCh = (zSnap > 1.001 && !(svg.style && svg.style.height)) ? ch / zSnap : ch;
   // Отступы в px при текущем meet-вписывании — из геометрии
   // viewBox и выравнивания, без чтения раскладки по элементам.
   const s0 = Math.min(cw / vbW, ch / vbH);
@@ -28225,7 +28212,7 @@ function tabThumbStretchSnapshot(svg) {
   // лиги/бенды не трогаем (у них нет хвостового z — см. UpdateOne).
   const paths = Array.from(svg.querySelectorAll('path')).map((el) => ({ el, origD: el.getAttribute('d') }));
   const rec = {
-    svg, vbX: vb.x, vbW, vbH, heightPx: ch, sy: ch / vbH,
+    svg, vbX: vb.x, vbW, vbH, heightPx: baseCh, sy: baseCh / vbH,
     origPAR: svg.getAttribute('preserveAspectRatio'),
     origHeight: svg.style ? svg.style.height : '',
     rects: tall.map((tt) => ({
@@ -28236,7 +28223,7 @@ function tabThumbStretchSnapshot(svg) {
     })),
     leftInsetPx, rightInsetPx, texts, hGroups, paths, lastK: null,
   };
-  if (svg.style) svg.style.height = ch + 'px';
+  if (svg.style) svg.style.height = baseCh + 'px';
   svg.setAttribute('preserveAspectRatio', 'none');
   // 0.969: CSS-трансформы текста здесь не ставим (Safari на SVG
   // <text> их не гарантирует) — только атрибут в UpdateOne.
@@ -28321,26 +28308,52 @@ function tabThumbStretchLoop() {
   tabThumbStretchRAF = 0;
   if (!tabThumbStretchActive) return;
   tabThumbStretchRecords = tabThumbStretchRecords.filter((rec) => tabThumbStretchUpdateOne(rec));
-  if (tabThumbStretchActive && typeof requestAnimationFrame === 'function') {
+  // 0.972: жест идёт — цикл продолжается; жест окончен — цикл
+  // останавливаем, растяжение НЕ снимаем: вид при этом масштабе —
+  // базовая печать плюс это растяжение. Снятие — только на 100%
+  // (applySquareZoom) и перед перепечаткой по ресайзу окна.
+  const gesturing = typeof isZoomingNow !== 'undefined' && isZoomingNow;
+  if (gesturing && typeof requestAnimationFrame === 'function') {
     tabThumbStretchRAF = requestAnimationFrame(tabThumbStretchLoop);
+    return;
   }
+  if (tabThumbZoomFactor() <= 1.001 && typeof teardownTabThumbZoomStretch === 'function') teardownTabThumbZoomStretch();
 }
 function ensureTabThumbZoomStretch() {
-  if (tabThumbStretchActive) return;
-  if (typeof document === 'undefined' || !document.querySelectorAll) return;
-  const svgs = document.querySelectorAll('.squares-list .tab-thumb svg');
-  if (!svgs.length) return;
-  const recs = [];
-  Array.from(svgs).forEach((svg) => {
-    let rec = null;
-    try { rec = tabThumbStretchSnapshot(svg); } catch (_) {}
-    if (rec) recs.push(rec);
-  });
-  if (!recs.length) return;
-  tabThumbStretchRecords = recs;
-  tabThumbStretchActive = true;
-  recs.forEach((rec) => { try { tabThumbStretchUpdateOne(rec); } catch (_) {} });
-  if (typeof requestAnimationFrame === 'function') tabThumbStretchRAF = requestAnimationFrame(tabThumbStretchLoop);
+  if (!tabThumbStretchActive) {
+    if (typeof document === 'undefined' || !document.querySelectorAll) return;
+    const svgs = document.querySelectorAll('.squares-list .tab-thumb svg');
+    if (!svgs.length) return;
+    const recs = [];
+    Array.from(svgs).forEach((svg) => {
+      let rec = null;
+      try { rec = tabThumbStretchSnapshot(svg); } catch (_) {}
+      if (rec) recs.push(rec);
+    });
+    if (!recs.length) return;
+    tabThumbStretchRecords = recs;
+    tabThumbStretchActive = true;
+    recs.forEach((rec) => { try { tabThumbStretchUpdateOne(rec); } catch (_) {} });
+  }
+  // 0.972: растяжение осевшее (цикл остановлен после жеста) —
+  // новый жест/зум просто перезапускает цикл по тем же снимкам.
+  if (!tabThumbStretchRAF && typeof requestAnimationFrame === 'function') tabThumbStretchRAF = requestAnimationFrame(tabThumbStretchLoop);
+  // 0.972: дозабор недостающих — svg, у которых во время жеста не
+  // было размера (content-visibility вне экрана), снимка не получили
+  // и остались бы meet-картинкой. Снимок свежей/не растянутой svg
+  // при зуме>100% сам делит высоту на масштаб (см. Snapshot).
+  if (tabThumbStretchActive && tabThumbZoomFactor() > 1.001 && typeof document !== 'undefined' && document.querySelectorAll) {
+    const have = new Set(tabThumbStretchRecords.map((r) => r.svg));
+    document.querySelectorAll('.squares-list .tab-thumb svg').forEach((svg) => {
+      if (have.has(svg)) return;
+      let rec = null;
+      try { rec = tabThumbStretchSnapshot(svg); } catch (_) {}
+      if (rec) {
+        tabThumbStretchRecords.push(rec);
+        try { tabThumbStretchUpdateOne(rec); } catch (_) {}
+      }
+    });
+  }
 }
 function teardownTabThumbZoomStretch() {
   if (tabThumbStretchRAF && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(tabThumbStretchRAF);
@@ -28378,25 +28391,69 @@ function teardownTabThumbZoomStretch() {
 // 0.968: картинка перепечаталась посреди жеста — применить
 // растяжение к новой с её текущей геометрии.
 function tabThumbStretchAfterPrint(el) {
-  if (!tabThumbStretchActive || !el || !el.querySelector) return;
+  if (!el || !el.querySelector) return;
+  // 0.972: картинка печатается по базовой ширине; при масштабе не
+  // 100% растягиваем её сразу — в том числе когда снимка жеста ещё
+  // не было (открытие в уже установленном зуме, правка, тема).
+  if (tabThumbZoomFactor() <= 1.001) return;
   const svg = el.querySelector('.tab-thumb svg');
   if (!svg || (svg.closest && !svg.closest('.squares-list'))) return;
   const rec = tabThumbStretchSnapshot(svg);
   if (!rec) return;
+  tabThumbStretchRecords = tabThumbStretchRecords.filter((r) => r.svg && r.svg.isConnected);
   tabThumbStretchRecords.push(rec);
+  tabThumbStretchActive = true;
   tabThumbStretchUpdateOne(rec);
 }
-function tabThumbZoomRescan() {
-  if (typeof document === 'undefined' || !document.querySelectorAll) return;
-  document.querySelectorAll('.squares-list [data-tab-thumb][data-thumb-done="1"]').forEach((el) => {
-    const printedW = Number(el.dataset.thumbW) || 0;
-    const measured = el.clientWidth || (el.parentElement && el.parentElement.clientWidth) || 0;
-    if (printedW > 0 && measured > 0 && Math.abs(measured - printedW) > Math.max(16, printedW * 0.06)) {
-      delete el.dataset.thumbDone;
-      delete el.dataset.thumbW;
-    }
-  });
-  if (typeof tabThumbScheduleScan === 'function') tabThumbScheduleScan();
+function tabThumbZoomFactor() {
+  return (typeof squareZoom === 'number' && squareZoom > 0) ? squareZoom : 1;
+}
+// 0.972: сетка и блоки печатаются по БАЗОВОЙ (100%-й) ширине — вид
+// при любом масштабе = эта печать + горизонтальное растяжение
+// (tabThumbStretch*), перепечатки по зуму больше нет. Лента и окно
+// редактора масштаба квадратов не имеют: живой замер как есть.
+function tabThumbGridBase(spec, measuredRaw) {
+  if (!spec || !(spec.cell || spec.nat)) return measuredRaw;
+  const z = tabThumbZoomFactor();
+  return z > 1.001 ? measuredRaw / z : measuredRaw;
+}
+let tabThumbResizeTimer = 0;
+function tabThumbOnResize() {
+  // 0.972: окно изменилось (в т.ч. поворот экрана) — базовая ширина
+  // ячеек другая: снимки растяжения и метки печати протухли.
+  // Помечаем изменившиеся по базовой ширине миниатюры на перепечать,
+  // снимаем растяжение и пересканируем; новые картинки при зуме
+  // растянутся в tabThumbStretchAfterPrint, уцелевшие — снимем заново.
+  if (tabThumbResizeTimer) clearTimeout(tabThumbResizeTimer);
+  tabThumbResizeTimer = setTimeout(() => {
+    tabThumbResizeTimer = 0;
+    try {
+      const zF = tabThumbZoomFactor();
+      let anyCleared = false;
+      if (typeof document !== 'undefined' && document.querySelectorAll) {
+        document.querySelectorAll('.squares-list [data-tab-thumb][data-thumb-done="1"]').forEach((el) => {
+          let spec = null;
+          try { spec = JSON.parse(decodeURIComponent(el.dataset.tabThumb)); } catch (_) {}
+          if (!spec || !(spec.cell || spec.nat)) return;
+          const base = (el.clientWidth || 0) / (zF > 1.001 ? zF : 1);
+          const printedW = Number(el.dataset.thumbW) || 0;
+          if (printedW > 0 && base > 0 && Math.abs(base - printedW) > 8) {
+            delete el.dataset.thumbDone;
+            delete el.dataset.thumbW;
+            delete el.dataset.thumbRefH;
+            anyCleared = true;
+          }
+        });
+      }
+      if (anyCleared && tabThumbStretchActive && typeof teardownTabThumbZoomStretch === 'function') teardownTabThumbZoomStretch();
+      if (typeof tabThumbScheduleScan === 'function') tabThumbScheduleScan();
+      if (anyCleared && zF > 1.001 && typeof ensureTabThumbZoomStretch === 'function') ensureTabThumbZoomStretch();
+    } catch (_) {}
+  }, 250);
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('resize', tabThumbOnResize);
+  window.addEventListener('orientationchange', tabThumbOnResize);
 }
 function tabThumbScan(root) {
   const scope = root && root.querySelectorAll ? root : document;
@@ -28421,28 +28478,31 @@ function tabThumbScan(root) {
       el.dataset.tabRowL = rowL;
       if (el.dataset.thumbDone === '1') { delete el.dataset.thumbDone; delete el.dataset.thumbW; }
     }
+    let spec = null;
+    try {
+      spec = JSON.parse(decodeURIComponent(el.dataset.tabThumb));
+    } catch (_) {
+      if (!el.dataset.thumbDone) el.dataset.thumbDone = 'bad';
+      return;
+    }
+    if (!spec || !Array.isArray(spec.n) || !spec.n.length) {
+      if (!el.dataset.thumbDone) el.dataset.thumbDone = 'bad';
+      return;
+    }
     if (el.dataset.thumbDone) {
       // 0.947: картинка могла быть напечатана по неверной ширине (первый
       // вход в песню — клетка ещё без раскладки, печаталась по запасу):
       // живая ширина сильно расходится с шириной печати — снимем метку
       // и напечатаем заново ниже. Прочие готовые («bad»/«fail») не трогаем.
+      // 0.972: сравниваем БАЗОВЫЕ ширины — зум сам по себе протуханием
+      // не считается и перепечатки не вызывает.
       const printedW = Number(el.dataset.thumbW) || 0;
-      const stale = el.dataset.thumbDone === '1' && printedW > 0 && measuredRaw >= 120
-        && Math.abs(measuredRaw - printedW) > Math.max(32, printedW * 0.35);
+      const baseMeas = tabThumbGridBase(spec, measuredRaw);
+      const stale = el.dataset.thumbDone === '1' && printedW > 0 && baseMeas >= 120
+        && Math.abs(baseMeas - printedW) > Math.max(32, printedW * 0.35);
       if (!stale) return;
       delete el.dataset.thumbDone;
       delete el.dataset.thumbW;
-    }
-    let spec = null;
-    try {
-      spec = JSON.parse(decodeURIComponent(el.dataset.tabThumb));
-    } catch (_) {
-      el.dataset.thumbDone = 'bad';
-      return;
-    }
-    if (!spec || !Array.isArray(spec.n) || !spec.n.length) {
-      el.dataset.thumbDone = 'bad';
-      return;
     }
     if (rowL) spec.rowL = rowL;
     if ((rowL || spec.cell) && el.clientHeight) {
@@ -28453,13 +28513,18 @@ function tabThumbScan(root) {
       // не-ячейки берём высоту первой печати (до неё высоту задаёт
       // карточка) и помним её на элементе: при зуме высота и цифры
       // прежние, при возврате на 100% — исходный аспект и кэш.
+      // 0.972: ширина — в базовых (100%-х) единицах (делим на масштаб:
+      // зум меняет только ширину списка). Высоту НЕ делим: высота ряда
+      // фиксирована (grid-auto-rows), от зума не зависит — с ней делили
+      // бы аспект первой печати в зуме (ext уезжал в разы).
+      const zDiv = tabThumbZoomFactor() > 1.001 ? tabThumbZoomFactor() : 1;
       let refH = el.clientHeight;
       if (!spec.cell) {
         const storedRefH = Number(el.dataset.thumbRefH) || 0;
         if (storedRefH > 0) refH = storedRefH;
         else el.dataset.thumbRefH = String(Math.round(refH));
       }
-      spec.ar = +(measuredRaw / refH).toFixed(3);
+      spec.ar = +(measuredRaw / zDiv / refH).toFixed(3);
     }
     // 0.966/0.971: блокам (nat без cell) — отступ растяжения падбокса
     // (0.625rem) в px для сдвига левого края в единицах viewBox
@@ -28476,7 +28541,9 @@ function tabThumbScan(root) {
       return;
     }
     delete el.dataset.thumbWait;
-    const measured = measuredRaw;
+    // 0.972: сетка/блоки печатаются по базовой ширине (100%);
+    // Лента и окно редактора — по живой (гейт в tabThumbGridBase).
+    const measured = tabThumbGridBase(spec, measuredRaw);
     const width = Math.max(120, Math.round(measured / 8) * 8);
     // 0.949: nat/dur в ключе — сетка и Лента с одними нотами печатаются
     // по-разному (естественная раскладка, ритм) и не делят запись кэша.
