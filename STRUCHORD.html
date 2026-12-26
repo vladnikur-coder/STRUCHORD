@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.963</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.964</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27469,12 +27469,12 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
         else mkRect(lx, thinW);
       }
       // 0.963: широкий бокс (зум/широкое окно) при meet по высоте даёт
-      // letterbox справа — линии row-first карточки обрываются
+      // letterbox справа — линии карточки обрываются
       // посреди ячейки, стык с соседом рвётся. Расширяем viewBox точно
       // под аспект бокса: масштаб картинки не меняется, последние
       // сегменты линий стана и правая черта уходят на новый правый
       // край — левая черта у левого края, линии доходят до стыка.
-      if (leftBar && fitAspect > 0 && !barRemap) {
+      if (fitAspect > 0 && !barRemap) {
         const svgWExt = parseFloat(svgEl.getAttribute('width')) || 0;
         const svgHExt = parseFloat(svgEl.getAttribute('height')) || 0;
         const x0Ext = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWExt - 24)));
@@ -27489,6 +27489,20 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
             if (Math.abs(g.x + g.w - staffRight) > 2) return;
             r.setAttribute('width', String(g.w + ext));
           });
+          if (thin && thin.el) {
+            const cx = parseFloat(thin.el.getAttribute('x'));
+            if (Number.isFinite(cx)) thin.el.setAttribute('x', String(cx + ext));
+          }
+          if (songEnd && thick && thick.el) {
+            const cx = parseFloat(thick.el.getAttribute('x'));
+            if (Number.isFinite(cx)) thick.el.setAttribute('x', String(cx + ext));
+          }
+        } else if (ext < -2) {
+          // 0.964: картинка шире бокса при масштабе по высоте (узкая
+          // ячейка): сужаем viewBox до аспекта бокса — масштаб
+          // выравнивается по ряду, правая черта уезжает на новый
+          // правый край (в середине ряда — к обрезке оболочкой).
+          viewBoxExtraW = ext;
           if (thin && thin.el) {
             const cx = parseFloat(thin.el.getAttribute('x'));
             if (Number.isFinite(cx)) thin.el.setAttribute('x', String(cx + ext));
@@ -27624,7 +27638,7 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
   // дефолтных местах alphaTab, карточка вписывает картинку целиком.
   const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
-  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (spec && spec.rowL) ? (Number(spec.ar) || 0) : 0);
+  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0));
   if (!svg) return null;
   // 0.949: сетке (spec.dur) своя линейка не нужна — ритм читается по
   // нотам; счёт и засечки остаются превью редактора (Ленте их рисует
@@ -28010,7 +28024,7 @@ function tabThumbScan(root) {
       return;
     }
     if (rowL) spec.rowL = rowL;
-    if (rowL && el.clientHeight) spec.ar = +(measuredRaw / el.clientHeight).toFixed(3);
+    if ((rowL || spec.cell) && el.clientHeight) spec.ar = +(measuredRaw / el.clientHeight).toFixed(3);
     // 0.947/0.948: клетка ещё без раскладки (вход в песню, скрытый экран)
     // по запасу не печатается. Откладываем только нулевую ширину: узкая
     // живая клетка (~100 px, снимок владельца) печатается от 120 px —
@@ -28026,7 +28040,7 @@ function tabThumbScan(root) {
     const width = Math.max(120, Math.round(measured / 8) * 8);
     // 0.949: nat/dur в ключе — сетка и Лента с одними нотами печатаются
     // по-разному (естественная раскладка, ритм) и не делят запись кэша.
-    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, spec.rowL || '', spec.rowL ? Math.round((spec.ar || 0) * 100) : 0, JSON.stringify(spec.n)].join('|');
+    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, spec.rowL || '', spec.ar ? Math.round(spec.ar * 100) : 0, JSON.stringify(spec.n)].join('|');
     const cached = TAB_THUMB_CACHE.get(key);
     if (cached) {
       tabThumbApply(el, cached);

@@ -174,7 +174,7 @@ function extractFn(name) {
   );
 
   assert(
-    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (spec && spec.rowL) ? (Number(spec.ar) || 0) : 0)"),
+    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0));"),
     'пейлоад передаёт границу служебной зоны, признак конца песни, выравнивание ячейки, левую черту ряда и аспект бокса в кадрирование (0.936/0.957/0.961/0.963)',
   );
 
@@ -209,6 +209,16 @@ function extractFn(name) {
       && HTML.includes('spec.ar')
       && HTML.includes('.tab-row-last') && HTML.includes('margin-right: 0'),
     'ряды-системы: разметка крайних ячеек, открывающая черта начала песни, расширение viewBox под аспект, CSS краёв ряда (0.963)',
+  );
+
+  // 0.964: масштаб стана един во всех сеточных ячейках: fitAspect
+  // получают все сеточные миниатюры (spec.cell), расширение viewBox
+  // работает в обе стороны (узкая ячейка — сужение до аспекта бокса).
+  assert(
+    HTML.includes('(rowL || spec.cell)')
+      && HTML.includes('ext < -2')
+      && HTML.includes('viewBoxExtraW = ext'),
+    'единый масштаб: аспект бокса всем сеточным ячейкам, отрицательный ext сужает viewBox (0.964)',
   );
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
