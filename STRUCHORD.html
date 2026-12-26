@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.969</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.970</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28074,7 +28074,7 @@ function tabThumbStretchSnapshot(svg) {
     const center = g.x + g.w / 2;
     // Rect за пределами viewBox не учитываем (служебная зона слева).
     if (center < vb.x || center > vb.x + vbW) return;
-    tall.push({ el: r, x: g.x, right: g.x + g.w, center, h: g.h, origTransform: r.getAttribute('transform') });
+    tall.push({ el: r, x: g.x, right: g.x + g.w, center, h: g.h, w: g.w, origTransform: r.getAttribute('transform') });
   });
   tall.sort((a, b) => a.x - b.x);
   // Крайние группы — только тактовые черты: двойная черта
@@ -28128,6 +28128,28 @@ function tabThumbStretchSnapshot(svg) {
     } catch (_) {}
     return { el, cx, origTransform };
   });
+  // 0.970: горизонтальные отрезки струн по строкам (y) — разрывы
+  // вокруг цифр пересчитываются в UpdateOne от исходных x/width.
+  const hGroupMap = new Map();
+  Array.from(svg.querySelectorAll('rect')).forEach((r) => {
+    const g = {
+      x: parseFloat(r.getAttribute('x')), y: parseFloat(r.getAttribute('y')),
+      w: parseFloat(r.getAttribute('width')), h: parseFloat(r.getAttribute('height')),
+    };
+    if (!Number.isFinite(g.x) || !Number.isFinite(g.y) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
+    if (!(g.h > 0) || !(g.w > 3 * g.h)) return;
+    const key = String(Math.round(g.y * 10000) / 10000);
+    if (!hGroupMap.has(key)) hGroupMap.set(key, []);
+    hGroupMap.get(key).push({
+      el: r, x0: g.x, w0: g.w, right0: g.x + g.w,
+      origX: r.getAttribute('x'), origW: r.getAttribute('width'),
+    });
+  });
+  const hGroups = Array.from(hGroupMap.values());
+  hGroups.forEach((segs) => segs.sort((a, b) => a.x0 - b.x0));
+  // 0.970: пути (балки) — концы на краях штилей двигает UpdateOne;
+  // лиги/бенды не трогаем (у них нет хвостового z — см. UpdateOne).
+  const paths = Array.from(svg.querySelectorAll('path')).map((el) => ({ el, origD: el.getAttribute('d') }));
   const rec = {
     svg, vbX: vb.x, vbW, vbH, heightPx: ch, sy: ch / vbH,
     origPAR: svg.getAttribute('preserveAspectRatio'),
@@ -28136,9 +28158,9 @@ function tabThumbStretchSnapshot(svg) {
       el: tt.el, origTransform: tt.origTransform,
       side: leftSet.has(tt) ? 'left' : rightSet.has(tt) ? 'right' : 'mid',
       from: leftSet.has(tt) ? leftGroup[0].x : rightSet.has(tt) ? rightEdgeX : tt.center,
-      center: tt.center,
+      center: tt.center, w: tt.w,
     })),
-    leftInsetPx, rightInsetPx, texts, lastK: null,
+    leftInsetPx, rightInsetPx, texts, hGroups, paths, lastK: null,
   };
   if (svg.style) svg.style.height = ch + 'px';
   svg.setAttribute('preserveAspectRatio', 'none');
@@ -28168,6 +28190,57 @@ function tabThumbStretchUpdateOne(rec) {
     const to = r.side === 'left' ? leftTo : r.side === 'right' ? rightTo : r.center;
     r.el.setAttribute('transform', 'translate(' + fmt(to) + ' 0) scale(' + fmt(k) + ' 1) translate(' + fmt(-r.from) + ' 0)');
   });
+  // 0.970: разрывы струн вокруг цифр — всегда от исходных
+  // отрезков: середина разрыва неподвижна, полуширина — на k.
+  rec.hGroups.forEach((segs) => {
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      let nl = s.x0, nr = s.right0;
+      if (i > 0) {
+        const p = segs[i - 1];
+        const gap = s.x0 - p.right0;
+        if (gap > 0) nl = (p.right0 + s.x0) / 2 + (gap / 2) * k;
+      }
+      if (i < segs.length - 1) {
+        const n = segs[i + 1];
+        const gap = n.x0 - s.right0;
+        if (gap > 0) nr = (s.right0 + n.x0) / 2 - (gap / 2) * k;
+      }
+      s.el.setAttribute('x', fmt(nl));
+      s.el.setAttribute('width', fmt(Math.max(0, nr - nl)));
+    }
+  });
+  // 0.970: концы балок на краях штилей — к рендерной кромке штиля
+  // (центр ∓ (width/2)*k). Только замкнутые пути (балки; z в
+  // конце): лиги/бенды без хвостового z не трогаем. Хвостовой z
+  // срезаем перед переписью и добавляем Z после; null не пишем.
+  if (rec.paths.length && typeof tabThumbRemapPathD === 'function') {
+    const edges = [];
+    rec.rects.forEach((r) => {
+      if (r.side !== 'mid') return;
+      const hw = (r.w || 0) / 2;
+      edges.push({ x: r.center - hw, nx: r.center - hw * k });
+      edges.push({ x: r.center + hw, nx: r.center + hw * k });
+    });
+    if (edges.length) {
+      const mapX = (x) => {
+        for (let i = 0; i < edges.length; i++) {
+          if (Math.abs(x - edges[i].x) <= 0.3) return edges[i].nx;
+        }
+        return x;
+      };
+      rec.paths.forEach((p) => {
+        if (!p.origD || !/z\s*$/i.test(p.origD)) return;
+        // Только балки-полигоны: пути с кривыми/дугами (лиги)
+        // не трогаем вовсе, даже если замкнуты хвостовым z.
+        if (/[CSTQA]/i.test(p.origD)) return;
+        const stripped = p.origD.replace(/\s*z\s*$/i, '');
+        let nd = null;
+        try { nd = tabThumbRemapPathD(stripped, mapX); } catch (_) {}
+        if (nd !== null && nd !== undefined) p.el.setAttribute('d', nd + ' Z');
+      });
+    }
+  }
   return true;
 }
 function tabThumbStretchLoop() {
@@ -28213,6 +28286,16 @@ function teardownTabThumbZoomStretch() {
     rec.rects.forEach((r) => {
       if (r.origTransform === null) r.el.removeAttribute('transform');
       else r.el.setAttribute('transform', r.origTransform);
+    });
+    // 0.970: исходные x/width отрезков струн и d путей.
+    rec.hGroups.forEach((segs) => {
+      segs.forEach((s) => {
+        if (s.origX === null) s.el.removeAttribute('x'); else s.el.setAttribute('x', s.origX);
+        if (s.origW === null) s.el.removeAttribute('width'); else s.el.setAttribute('width', s.origW);
+      });
+    });
+    rec.paths.forEach((p) => {
+      if (p.origD === null) p.el.removeAttribute('d'); else p.el.setAttribute('d', p.origD);
     });
   });
   tabThumbStretchRecords = [];

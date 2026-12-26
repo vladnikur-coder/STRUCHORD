@@ -251,6 +251,8 @@ function extractFn(name) {
   // 0.969: текст компенсируется только атрибутным transform
   // вокруг центра из getBBox — без CSS transform/transform-box
   // (Safari на SVG <text> их не гарантирует, цифры уезжали).
+  // 0.970: разрывы струн пересчитываются по сегментам, концы балок
+  // на краях штилей — через tabThumbRemapPathD (z срезается).
   const stretchSrc = HTML.slice(
     HTML.indexOf('function tabThumbStretchSnapshot'),
     HTML.indexOf('function tabThumbZoomRescan'),
@@ -261,13 +263,16 @@ function extractFn(name) {
       && HTML.includes("setAttribute('preserveAspectRatio', 'none')")
       && stretchSrc.includes('getBBox()')
       && stretchSrc.includes("setAttribute('transform'")
+      && stretchSrc.includes('tabThumbRemapPathD')
+      && stretchSrc.includes('hGroups')
+      && stretchSrc.includes("setAttribute('d'")
       && !stretchSrc.includes('transformBox')
       && !stretchSrc.includes('style.transform')
       && !stretchSrc.includes('scaleX(')
       && HTML.includes('function teardownTabThumbZoomStretch()')
       && HTML.includes('gestureLive')
       && HTML.includes('tabThumbStretchAfterPrint'),
-    'жест зума: горизонтальное растяжение картинок сетки с компенсацией текста и вертикалей, снятие в конце жеста (0.968/0.969)',
+    'жест зума: горизонтальное растяжение картинок сетки с компенсацией текста и вертикалей, снятие в конце жеста (0.968/0.969/0.970)',
   );
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
@@ -747,9 +752,11 @@ const oneBar = [
 }
 
 // =====================================================================
-// 7. 0.968/0.969: растяжение по горизонтали на время жеста — снимок,
+// 7. 0.968/0.969/0.970: растяжение по горизонтали на время жеста — снимок,
 // компенсация при растяжении и сжатии, полное снятие; текст —
-// атрибутным transform вокруг центра из getBBox, без CSS путей.
+// атрибутным transform вокруг центра из getBBox, без CSS путей;
+// разрывы струн — от исходных отрезков; концы балок на краях штилей
+// — через tabThumbRemapPathD со срезом z (лиги/бенды не трогаем).
 // =====================================================================
 {
   const stretchCode = [
@@ -757,6 +764,7 @@ const oneBar = [
     extractFn('tabThumbStretchUpdateOne'),
     extractFn('teardownTabThumbZoomStretch'),
     extractFn('tabThumbStretchAfterPrint'),
+    extractFn('tabThumbRemapPathD'),
   ].join('\n');
   const mkRect = (x, w, h) => {
     const attrs = { x: String(x), y: '10', width: String(w), height: String(h) };
@@ -868,7 +876,91 @@ const oneBar = [
   };
   const rec2 = api.tabThumbStretchSnapshot(svg2);
   assert.strictEqual(rec2.rects.map((r) => r.side).join(','), 'mid,mid,right', 'без левой черты первый штиль не край, а середина');
-  ok('Жест зума: снимок, компенсация текста/вертикалей при растяжении и сжатии, полное снятие (0.968/0.969)');
+
+  // 0.970: компактные фейки для сценариев разрывов и балок.
+  const mkSvgFake = (rectsArr, textsArr, pathsArr) => ({
+    viewBox: { baseVal: { x: 0, y: 0, width: 200, height: 131 } },
+    clientWidth: 200, clientHeight: 131,
+    style: { height: '' },
+    isConnected: true,
+    _par: 'xMinYMid meet',
+    getAttribute(n) { return n === 'preserveAspectRatio' ? this._par : null; },
+    setAttribute(n, v) { if (n === 'preserveAspectRatio') this._par = v; },
+    removeAttribute(n) { if (n === 'preserveAspectRatio') this._par = null; },
+    querySelectorAll(sel) { return sel === 'rect' ? rectsArr : sel === 'text' ? textsArr : sel === 'path' ? pathsArr : []; },
+    closest() { return {}; },
+  });
+  const mkSeg = (x, w, y) => {
+    const attrs = { x: String(x), y: String(y), width: String(w), height: '1.5' };
+    return {
+      getAttribute: (n) => (n in attrs ? attrs[n] : null),
+      setAttribute: (n, v) => { attrs[n] = String(v); },
+      removeAttribute: (n) => { delete attrs[n]; },
+    };
+  };
+  const mkPath = (d) => {
+    const attrs = { d };
+    return {
+      getAttribute: (n) => (n in attrs ? attrs[n] : null),
+      setAttribute: (n, v) => { attrs[n] = String(v); },
+      removeAttribute: (n) => { delete attrs[n]; },
+    };
+  };
+
+  // 0.970: разрывы струн — от исходных отрезков одной строки:
+  // [0..50] [70..120] [130..170], разрывы 50..70 (m=60) и 120..130 (m=125).
+  const segs = [mkSeg(0, 50, 20), mkSeg(70, 50, 20), mkSeg(130, 40, 20)];
+  const svg3 = mkSvgFake(segs, [], []);
+  const rec3 = api.tabThumbStretchSnapshot(svg3);
+  assert.strictEqual(rec3.hGroups.length, 1, 'разрывы: одна строка');
+  assert.strictEqual(rec3.hGroups[0].length, 3, 'разрывы: три сегмента в строке');
+  svg3.clientWidth = 100; // sx=0.5, k=2
+  api.tabThumbStretchUpdateOne(rec3);
+  assert.strictEqual(segs[0].getAttribute('width'), '40', 'разрыв k=2: левый отрезок ужат (55->40 граница)');
+  assert.strictEqual(segs[1].getAttribute('x'), '80', 'разрыв k=2: начало после середины +half*k');
+  assert.strictEqual(segs[1].getAttribute('width'), '35', 'разрыв k=2: средний между двумя разрывами');
+  assert.strictEqual(segs[2].getAttribute('x'), '135', 'разрыв k=2: начало правого отрезка');
+  assert.strictEqual(segs[2].getAttribute('width'), '35', 'разрыв k=2: правый отрезок');
+  svg3.clientWidth = 400; // k=0.5 — всегда от исходных, не от кадра k=2
+  api.tabThumbStretchUpdateOne(rec3);
+  assert.strictEqual(segs[0].getAttribute('width'), '55', 'разрыв k=0.5: левый отрезок от исходных');
+  assert.strictEqual(segs[1].getAttribute('x'), '65', 'разрыв k=0.5: начало правого');
+  assert.strictEqual(segs[1].getAttribute('width'), '57.5', 'разрыв k=0.5: средний');
+  assert.strictEqual(segs[2].getAttribute('x'), '127.5', 'разрыв k=0.5: правый');
+  svg3.clientWidth = 20; // k=10 — кламп ширины в 0
+  api.tabThumbStretchUpdateOne(rec3);
+  assert.strictEqual(segs[0].getAttribute('width'), '0', 'разрыв k=10: ширина не меньше 0 (левый)');
+  assert.strictEqual(segs[1].getAttribute('width'), '0', 'разрыв k=10: ширина не меньше 0 (средний)');
+  assert.strictEqual(segs[2].getAttribute('width'), '0', 'разрыв k=10: ширина не меньше 0 (правый)');
+  api.setRecs([rec3]);
+  api.teardownTabThumbZoomStretch();
+  assert.strictEqual(segs[1].getAttribute('x'), '70', 'снятие: исходный x отрезка возвращён');
+  assert.strictEqual(segs[1].getAttribute('width'), '50', 'снятие: исходная width отрезка возвращена');
+
+  // 0.970: балки — концы на краях штилей к center ∓ (w/2)*k; z срезан
+  // перед переписью и возвращён как Z; лига без z и стрелка бенда
+  // в 0.36 от края не тронуты; путь с относительной командой — null.
+  const beamPath = mkPath('M 11.36 100 L 111.36 100 L 111.36 104 L 11.36 104 z');
+  const tiePath = mkPath('M 11.36 50 C 20 55, 30 55, 40 50');
+  const tieZPath = mkPath('M 11.36 50 C 20 55, 30 55, 40 50 z');
+  const arrowPath = mkPath('M 174.41 10 L 164.07 20 L 174.41 20 z');
+  const relPath = mkPath('M 11.36 100 l 5 0 z');
+  const svg4 = mkSvgFake(
+    [mkRect(0, 1.8, 83), mkRect(10, 1.36, 56), mkRect(110, 1.36, 56), mkRect(172.69, 1.36, 56), mkRect(198, 1.8, 83)],
+    [], [beamPath, tiePath, tieZPath, arrowPath, relPath],
+  );
+  const rec4 = api.tabThumbStretchSnapshot(svg4);
+  svg4.clientWidth = 100; // k=2
+  api.tabThumbStretchUpdateOne(rec4);
+  assert.strictEqual(beamPath.getAttribute('d'), 'M 12.04 100 L 112.04 100 L 112.04 104 L 12.04 104 Z', 'балка: концы на center+(w/2)*k, z возвращён как Z');
+  assert.strictEqual(tiePath.getAttribute('d'), 'M 11.36 50 C 20 55, 30 55, 40 50', 'лига без z не тронута');
+  assert.strictEqual(tieZPath.getAttribute('d'), 'M 11.36 50 C 20 55, 30 55, 40 50 z', 'замкнутая лига с кривыми не тронута');
+  assert.ok(arrowPath.getAttribute('d').includes('174.41') && !arrowPath.getAttribute('d').includes('174.73'), 'стрелка бенда в 0.36 от края штиля не двинута');
+  assert.strictEqual(relPath.getAttribute('d'), 'M 11.36 100 l 5 0 z', 'относительная команда: null в d не записан');
+  api.setRecs([rec4]);
+  api.teardownTabThumbZoomStretch();
+  assert.strictEqual(beamPath.getAttribute('d'), 'M 11.36 100 L 111.36 100 L 111.36 104 L 11.36 104 z', 'снятие: исходный d балки возвращён');
+  ok('Жест зума: снимок, компенсация текста/вертикалей при растяжении и сжатии, полное снятие (0.968/0.969/0.970)');
 }
 
 console.log('\nитого: ' + passed + ' групп OK');
