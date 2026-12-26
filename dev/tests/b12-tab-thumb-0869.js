@@ -245,6 +245,21 @@ function extractFn(name) {
     'зум квадратов: после паузы жеста сеточные миниатюры с ушедшей шириной печати перепечатываются; блоку аспект — от высоты первой печати (0.967)',
   );
 
+  // 0.968: на время жеста зума сеточные картинки растягиваются
+  // только по горизонтали (высота зафиксирована, none, текст и
+  // вертикали компенсируются k), в конце жеста всё снимается.
+  assert(
+    HTML.includes('function ensureTabThumbZoomStretch()')
+      && HTML.includes("'.squares-list .tab-thumb svg'")
+      && HTML.includes("setAttribute('preserveAspectRatio', 'none')")
+      && HTML.includes("transformBox = 'fill-box'")
+      && HTML.includes('scaleX(')
+      && HTML.includes('function teardownTabThumbZoomStretch()')
+      && HTML.includes('gestureLive')
+      && HTML.includes('tabThumbStretchAfterPrint'),
+    'жест зума: горизонтальное растяжение картинок сетки с компенсацией текста и вертикалей, снятие в конце жеста (0.968)',
+  );
+
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
   // вставкой теперь приходит из общей линейки (дробление — по самой мелкой
   // ноте вставки, см. tabTimelineRulerSteps).
@@ -719,6 +734,84 @@ const oneBar = [
   assert.strictEqual(hiddenEl.dataset.thumbDone, '1', 'не измерилась (0): не трогаем — доберёт конец жеста');
   assert.strictEqual(scheduled, 1, 'скан запланирован после зума');
   ok('Зум квадратов: миниатюры с заметно ушедшей шириной печати протухают и перепечатываются сканом (0.967)');
+}
+
+// =====================================================================
+// 7. 0.968: растяжение по горизонтали на время жеста — снимок,
+// компенсация при растяжении и сжатии, полное снятие.
+// =====================================================================
+{
+  const stretchCode = [
+    extractFn('tabThumbStretchSnapshot'),
+    extractFn('tabThumbStretchUpdateOne'),
+    extractFn('teardownTabThumbZoomStretch'),
+    extractFn('tabThumbStretchAfterPrint'),
+  ].join('\n');
+  const mkRect = (x, w, h) => {
+    const attrs = { x: String(x), y: '10', width: String(w), height: String(h) };
+    return {
+      getAttribute: (n) => (n in attrs ? attrs[n] : null),
+      setAttribute: (n, v) => { attrs[n] = String(v); },
+      removeAttribute: (n) => { delete attrs[n]; },
+    };
+  };
+  // viewBox x=76 w=200 h=131; слева пара (тонкий 76+2, толстый 82+6),
+  // штиль в середине, справа пара (260+2, 266+6, край 272);
+  // служебный rect левее viewBox и горизонтальная балка — мимо.
+  const rects = [mkRect(10, 3, 100), mkRect(76, 2, 100), mkRect(82, 6, 100), mkRect(150, 2, 80), mkRect(260, 2, 100), mkRect(266, 6, 100), mkRect(100, 40, 4)];
+  const texts = [{ style: {}, textContent: '3' }, { style: {}, textContent: '0' }];
+  const svg = {
+    viewBox: { baseVal: { x: 76, y: 0, width: 200, height: 131 } },
+    clientWidth: 200, clientHeight: 131,
+    style: { height: '' },
+    isConnected: true,
+    _par: 'xMaxYMid meet',
+    getAttribute(n) { return n === 'preserveAspectRatio' ? this._par : null; },
+    setAttribute(n, v) { if (n === 'preserveAspectRatio') this._par = v; },
+    removeAttribute(n) { if (n === 'preserveAspectRatio') this._par = null; },
+    querySelectorAll(sel) { return sel === 'rect' ? rects : sel === 'text' ? texts : []; },
+    closest() { return {}; },
+  };
+  const sandbox = { console };
+  vm.createContext(sandbox);
+  vm.runInContext(
+    'let tabThumbStretchActive = false; let tabThumbStretchRecords = []; let tabThumbStretchRAF = 0;\n'
+    + stretchCode
+    + '\nglobalThis.__api = { tabThumbStretchSnapshot, tabThumbStretchUpdateOne, teardownTabThumbZoomStretch, tabThumbStretchAfterPrint,'
+    + ' setRecs: (r) => { tabThumbStretchRecords = r; tabThumbStretchActive = true; }, getActive: () => tabThumbStretchActive };',
+    sandbox,
+  );
+  const api = sandbox.__api;
+  const rec = api.tabThumbStretchSnapshot(svg);
+  assert(rec, 'снимок сделан');
+  assert.strictEqual(svg.style.height, '131px', 'высота зафиксирована в px снимка');
+  assert.strictEqual(svg._par, 'none', 'preserveAspectRatio=none на время жеста');
+  assert.strictEqual(rec.rects.length, 5, 'вертикали внутри viewBox: пара слева, штиль, пара справа; служебный и балка исключены');
+  assert.strictEqual(rec.rects.map((r) => r.side).join(','), 'left,left,mid,right,right', 'группы крайних черт и середина');
+  assert.strictEqual(rec.leftInsetPx, 0, 'левая черта у края svg: отступ 0');
+  assert.strictEqual(rec.rightInsetPx, 4, 'правая группа: отступ от края 272 при vb=76..276 -> 4px');
+
+  svg.clientWidth = 400; // зум x2: sx=2, sy=1, k=0.5
+  api.tabThumbStretchUpdateOne(rec);
+  assert.strictEqual(texts[0].style.transform, 'scaleX(0.5)', 'цифра: scaleX(k) при растяжении вдвое');
+  assert.strictEqual(texts[0].style.transformBox, 'fill-box', 'цифра: transform-box fill-box');
+  assert.strictEqual(rects[1].getAttribute('transform'), 'translate(76 0) scale(0.5 1) translate(-76 0)', 'левая черта держит отступ 0');
+  assert.strictEqual(rects[3].getAttribute('transform'), 'translate(151 0) scale(0.5 1) translate(-151 0)', 'средний штиль: якорь в центре');
+  assert.strictEqual(rects[5].getAttribute('transform'), 'translate(274 0) scale(0.5 1) translate(-272 0)', 'правая черта держит отступ 4px: to=274 при sx=2');
+
+  svg.clientWidth = 100; // сжатие x0.5: sx=0.5, k=2
+  api.tabThumbStretchUpdateOne(rec);
+  assert.strictEqual(texts[0].style.transform, 'scaleX(2)', 'цифра: scaleX(k) при сжатии вдвое');
+  assert.strictEqual(rects[5].getAttribute('transform'), 'translate(268 0) scale(2 1) translate(-272 0)', 'правая черта при сжатии: отступ 4px/sx=8');
+
+  api.setRecs([rec]);
+  api.teardownTabThumbZoomStretch();
+  assert.strictEqual(svg._par, 'xMaxYMid meet', 'снятие: исходный preserveAspectRatio возвращён');
+  assert.strictEqual(svg.style.height, '', 'снятие: высота отпущена');
+  assert.strictEqual(texts[0].style.transform, '', 'снятие: трансформ цифры убран');
+  assert.strictEqual(rects[1].getAttribute('transform'), null, 'снятие: трансформ черты убран');
+  assert.strictEqual(api.getActive(), false, 'снятие: растяжение неактивно');
+  ok('Жест зума: снимок, компенсация текста/вертикалей при растяжении и сжатии, полное снятие (0.968)');
 }
 
 console.log('\nитого: ' + passed + ' групп OK');
