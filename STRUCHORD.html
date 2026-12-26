@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.966</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.967</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -24610,6 +24610,9 @@ function markZooming() {
     zoomingOffTimer = 0;
     isZoomingNow = false;
     document.body.classList.remove('is-zooming');
+    // 0.967: жест окончен, content-visibility снята — миниатюры,
+    // не измерившиеся во время жеста, получат перепечать теперь.
+    if (typeof scheduleTabThumbZoomRescan === 'function') scheduleTabThumbZoomRescan();
   }, 600);
 }
 
@@ -24653,6 +24656,23 @@ function syncZoomVar(deferred) {
   if (zoomVarSyncTimer) clearTimeout(zoomVarSyncTimer);
   zoomVarSyncTimer = setTimeout(write, 120);
 }
+// 0.967: зум квадратов меняет ширину ячеек без DOM-мутаций, поэтому
+// скан миниатюр сам не запускается и таб-картинки остаются печатью
+// стопроцентной ширины (прижаты к краю meet-вписывания, пустота по
+// другую сторону, балки под нижней границей). После паузы жеста
+// помечаем протухшие по ширине миниатюры сетки и пересканируем:
+// alphaTab перепечатывает стан на новую ширину — высота и цифры
+// прежние, края у стыков ячеек. Дебаунс — чтобы не печатать на
+// каждом кадре щипка.
+let tabThumbZoomTimer = 0;
+function scheduleTabThumbZoomRescan() {
+  if (typeof tabThumbZoomRescan !== 'function') return;
+  if (tabThumbZoomTimer) clearTimeout(tabThumbZoomTimer);
+  tabThumbZoomTimer = setTimeout(() => {
+    tabThumbZoomTimer = 0;
+    try { tabThumbZoomRescan(); } catch (_) {}
+  }, 220);
+}
 function applySquareZoom(immediate) {
   // Ширину пишем ПРЯМО в .squares-list, а не через переменную на :root.
   //
@@ -24688,6 +24708,8 @@ function applySquareZoom(immediate) {
   // протухал после зума, и хиттест вооружения кнопок промахивался.
   // Помечаем пересчёт — флаг, чтение ленивое, на жесте это бесплатно.
   if (typeof invalidateChordWrapperRects === 'function') invalidateChordWrapperRects();
+  // 0.967: миниатюры сетки перепечатаются под новую ширину после паузы.
+  if (typeof scheduleTabThumbZoomRescan === 'function') scheduleTabThumbZoomRescan();
 
   // Подсечки шага: одна переменная на весь документ — плотность меток
   // внутри доли. Шаг 1/2 -> 2 деления, 1/4 -> 4. Перерисовки разметки не
@@ -27989,6 +28011,23 @@ function tabThumbMarkRows() {
     });
   });
 }
+// 0.967: протухание миниатюр сетки после зума квадратов. Снимаем
+// метку готовности у тех, чья живая ширина заметно ушла от ширины
+// печати (thumbW): скан перепечатает их под новую ширину (ключ
+// кэша включает ширину и аспект бокса). Лента и превью редактора
+// не в .squares-list и зумом квадратов не затрагиваются.
+function tabThumbZoomRescan() {
+  if (typeof document === 'undefined' || !document.querySelectorAll) return;
+  document.querySelectorAll('.squares-list [data-tab-thumb][data-thumb-done="1"]').forEach((el) => {
+    const printedW = Number(el.dataset.thumbW) || 0;
+    const measured = el.clientWidth || (el.parentElement && el.parentElement.clientWidth) || 0;
+    if (printedW > 0 && measured > 0 && Math.abs(measured - printedW) > Math.max(16, printedW * 0.06)) {
+      delete el.dataset.thumbDone;
+      delete el.dataset.thumbW;
+    }
+  });
+  if (typeof tabThumbScheduleScan === 'function') tabThumbScheduleScan();
+}
 function tabThumbScan(root) {
   const scope = root && root.querySelectorAll ? root : document;
   const list = scope.querySelectorAll('[data-tab-thumb]');
@@ -28036,7 +28075,22 @@ function tabThumbScan(root) {
       return;
     }
     if (rowL) spec.rowL = rowL;
-    if ((rowL || spec.cell) && el.clientHeight) spec.ar = +(measuredRaw / el.clientHeight).toFixed(3);
+    if ((rowL || spec.cell) && el.clientHeight) {
+      // 0.967: блоку высота тела — производное от самой картинки
+      // (height:auto): живая высота в момент зума уже растянута
+      // старой печатью, и аспект от неё фиксирует растянутую
+      // высоту как норму (неподвижная точка fitAspect). Для
+      // не-ячейки берём высоту первой печати (до неё высоту задаёт
+      // карточка) и помним её на элементе: при зуме высота и цифры
+      // прежние, при возврате на 100% — исходный аспект и кэш.
+      let refH = el.clientHeight;
+      if (!spec.cell) {
+        const storedRefH = Number(el.dataset.thumbRefH) || 0;
+        if (storedRefH > 0) refH = storedRefH;
+        else el.dataset.thumbRefH = String(Math.round(refH));
+      }
+      spec.ar = +(measuredRaw / refH).toFixed(3);
+    }
     // 0.966: блокам — отступ растяжения падбокса (0.625rem) в px для
     // сдвига открывающей черты в единицах viewBox (см. SvgForCell).
     if (!spec.cell) spec.bp = +(0.625 * ((typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 16) || 16)).toFixed(2);

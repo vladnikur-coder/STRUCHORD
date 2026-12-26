@@ -231,6 +231,20 @@ function extractFn(name) {
     'открывающая черта блока: сдвиг на растяжение падбокса в единицах viewBox (0.966)',
   );
 
+  // 0.967: зум квадратов меняет ширину сетки без DOM-мутаций — скан
+  // миниатюр после паузы жеста снимает метку готовности у картинок
+  // с заметно ушедшей шириной печати и перепечатывает их на новую
+  // ширину (стан до стыков, высота и цифры прежние).
+  assert(
+    HTML.includes('function scheduleTabThumbZoomRescan()')
+      && HTML.includes('function tabThumbZoomRescan()')
+      && HTML.includes("'.squares-list [data-tab-thumb][data-thumb-done=\"1\"]'")
+      && HTML.includes('printedW * 0.06')
+      && HTML.includes('scheduleTabThumbZoomRescan();')
+      && HTML.includes('thumbRefH'),
+    'зум квадратов: после паузы жеста сеточные миниатюры с ушедшей шириной печати перепечатываются; блоку аспект — от высоты первой печати (0.967)',
+  );
+
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
   // вставкой теперь приходит из общей линейки (дробление — по самой мелкой
   // ноте вставки, см. tabTimelineRulerSteps).
@@ -667,6 +681,44 @@ const oneBar = [
   assert.strictEqual(applied.dataset.thumbW, '800', 'apply запоминает ширину печати на элементе');
   assert.strictEqual(applied.dataset.thumbWait, undefined, 'apply сбрасывает счётчик повторов');
   ok('Гонка ширины печати: без раскладки — отложить, с чужой шириной — перепечатать (0.947/0.948)');
+}
+
+// =====================================================================
+// 6. 0.967: зум квадратов — протухание по ширине печати.
+// =====================================================================
+{
+  const zoomCode = extractFn('tabThumbZoomRescan');
+  const mkZoomEl = (clientWidth, thumbW) => ({
+    dataset: { thumbDone: '1', thumbW: String(thumbW) },
+    clientWidth,
+    parentElement: null,
+  });
+  const zoomed = mkZoomEl(800, 320);
+  const same = mkZoomEl(820, 800);
+  const small = mkZoomEl(340, 320);
+  const tiny = mkZoomEl(330, 320);
+  const hiddenEl = mkZoomEl(0, 320);
+  let scheduled = 0;
+  const sandbox = {
+    console,
+    document: {
+      querySelectorAll: (sel) => {
+        assert.strictEqual(sel, '.squares-list [data-tab-thumb][data-thumb-done="1"]');
+        return [zoomed, same, small, tiny, hiddenEl];
+      },
+    },
+    tabThumbScheduleScan: () => { scheduled++; },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(zoomCode + '\nglobalThis.__zoomRescan = tabThumbZoomRescan;', sandbox);
+  sandbox.__zoomRescan();
+  assert(!zoomed.dataset.thumbDone && !zoomed.dataset.thumbW, 'зум 320->800: метка и ширина печати сняты');
+  assert.strictEqual(same.dataset.thumbDone, '1', 'ширина та же: готовая картинка остаётся');
+  assert(!small.dataset.thumbDone, '320->340 (больше порога 6%): метка снята');
+  assert.strictEqual(tiny.dataset.thumbDone, '1', '320->330 (в пределах порога): без перепечатки');
+  assert.strictEqual(hiddenEl.dataset.thumbDone, '1', 'не измерилась (0): не трогаем — доберёт конец жеста');
+  assert.strictEqual(scheduled, 1, 'скан запланирован после зума');
+  ok('Зум квадратов: миниатюры с заметно ушедшей шириной печати протухают и перепечатываются сканом (0.967)');
 }
 
 console.log('\nитого: ' + passed + ' групп OK');
