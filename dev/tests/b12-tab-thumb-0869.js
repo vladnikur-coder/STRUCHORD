@@ -131,7 +131,7 @@ function extractFn(name) {
     'балки у нижней кромки viewBox не режутся: overflow visible у картинки (0.951)',
   );
   assert(HTML.includes('spec && spec.dur ? 12 : 0'), 'сетке нижний запас системы под штили/балки (0.953)');
-  assert(HTML.includes('serviceRight - 14'), 'кромка кадрирования — от центра первой ноты: «4/4» не остаётся в узкой клетке (0.954)');
+  assert(HTML.includes('serviceRight - marginL') && HTML.includes('Math.max(14, Math.min(48,'), 'кромка кадрирования — от центра первой ноты; блоку запас — медиана отступов после внутренних черт, не меньше 14 (0.954/0.973)');
   assert(HTML.includes('code === 57453') && HTML.includes('code >= 57472'), 'глифы ключа/размера удаляются группами g.at по кодам SMuFL левее первого бита (0.955/0.956)');
 
   // 0.938: тактовые черты — ровно на «1»: якоря несут barX, счёт кусочно-линеен
@@ -306,6 +306,7 @@ const rulerCode = [
   extractFn('tabThumbSvgPlacementCx'),
   extractFn('tabThumbRulerHtml'),
   extractFn('tabThumbBlockEdgeRemap'),
+  extractFn('tabThumbLastBarSpread'),
 ].join('\n');
 
 function makeRuler(anchorsOverride) {
@@ -335,7 +336,7 @@ function makeRuler(anchorsOverride) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml, tabThumbBarRemap, tabThumbBarPoints, tabThumbRemapPathD, tabThumbPathXs, tabThumbPathCenterX, tabThumbSvgPlacementCx, tabThumbBlockEdgeRemap };',
+    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml, tabThumbBarRemap, tabThumbBarPoints, tabThumbRemapPathD, tabThumbPathXs, tabThumbPathCenterX, tabThumbSvgPlacementCx, tabThumbBlockEdgeRemap, tabThumbLastBarSpread };',
     sandbox,
   );
   return sandbox.__api;
@@ -1053,6 +1054,44 @@ const oneBar = [
     '0.971: синтетическая черта помечена для снятия на время ремапа',
   );
   ok('Левый край блока: резиновая лента (полный сдвиг у кромки, ноль к концу такта) (0.971)');
+}
+
+{
+  // 0.973: длинный блок заполняет ширину карточки: последний такт
+  // равномерно раздвигается по своей коробке (тождество вне такта),
+  // отступ первой ноты — по внутренним тактовым чертам, штили и
+  // балки приглушены до 50%. Всё — только сеточным блокам (nat без
+  // cell; гейт bp в tabThumbSvgForCell): ячейки, Лента и окно
+  // редактора без изменений.
+  const api = makeRuler(oneBar);
+  const spread = api.tabThumbLastBarSpread;
+  assert.strictEqual(typeof spread, 'function', '0.973: tabThumbLastBarSpread есть');
+  assert.strictEqual(spread(600, 890, 892), null, '0.973: цель не правее staffRight+2 — без раздвижения');
+  assert.strictEqual(spread(885, 890, 996), null, '0.973: остаток такта <=10 — без раздвижения');
+  assert.strictEqual(spread(0, 1000, 1005), null, '0.973: k<=1.01 — без раздвижения');
+  const r = spread(600, 890, 996);
+  assert(r && r.ancestorTx === true, '0.973: раздвижение помечает ancestorTx (глифы в g[translate])');
+  assert(Math.abs(r.apply(600) - 600) < 1e-9, '0.973: у предыдущей черты — тождество');
+  assert(Math.abs(r.apply(890) - 890) < 1e-9, '0.973: у staffRight — тождество (финальная черта уже на новом крае)');
+  assert(Math.abs(r.apply(950) - 950) < 1e-9, '0.973: правее staffRight — тождество');
+  assert(Math.abs(r.apply(745) - 798) < 1e-6, '0.973: середина такта — масштаб (996-600)/(890-600)');
+  assert(
+    HTML.includes('blockPadPx > 0 && thumbWPx > 0 && !alignRight && !barRemap && viewBoxExtraW > 2'),
+    '0.973: раздвижение — только блокам при расширении viewBox (ячейки/Лента/редактор исключены гейтами)',
+  );
+  assert(
+    HTML.includes("r.setAttribute('opacity', '0.5')") && HTML.includes("p.setAttribute('opacity', '0.5')"),
+    '0.973: штили и балки приглушены до 50%',
+  );
+  assert(
+    HTML.includes('if (blockPadPx > 0 && !alignRight && !barRemap) {'),
+    '0.973: приглушение — только блокам (тот же гейт bp)',
+  );
+  assert(
+    HTML.includes('spec.nat && !spec.cell') && HTML.includes('indentsL[Math.floor(indentsL.length / 2)]'),
+    '0.973: отступ первой ноты блока — медиана отступов после внутренних черт',
+  );
+  ok('Длинный блок: последний такт заполняет ширину, отступ первой ноты по внутренним чертам, штили/балки приглушены (0.973)');
 }
 
 console.log('\nитого: ' + passed + ' групп OK');
