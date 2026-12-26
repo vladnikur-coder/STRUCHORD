@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.964</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.966</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27349,7 +27349,7 @@ function tabThumbRemapSvgX(clone, remap) {
   });
 }
 
-function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false, leftBar = '', fitAspect = 0) {
+function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false, leftBar = '', fitAspect = 0, blockPadPx = 0, thumbWPx = 0) {
   if (!svgEl) return '';
   const clone = svgEl.cloneNode(true);
   // 0.936: глифы служебной зоны (ключ TAB и размер) убираем из картинки по
@@ -27455,7 +27455,19 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
         const thickW = thick && thick.g.w > 0 ? thick.g.w : 5.67;
         const sep = thick && thin ? Math.max(0, thick.g.x - (thin.g.x + thin.g.w)) : 4.54;
         const fill = (thick && thick.el.getAttribute('fill')) || (thin && thin.el.getAttribute('fill')) || '#000000';
-        const lx = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, (parseFloat(svgEl.getAttribute('width')) || 0) - 24)));
+        const lx0 = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, (parseFloat(svgEl.getAttribute('width')) || 0) - 24)));
+        // 0.965/0.966: блоку svg растянут на падбокс карточки (0.941:
+        // width calc(100% + 1.25rem), margin-left -0.625rem) — край
+        // viewBox на 0.625rem левее тела и черта там режется overflow
+        // квадрата. Блоку (alignRight=false) сдвигаем черту вправо
+        // ровно на этот отступ в единицах viewBox: на экране она у
+        // границы тела карточки. Масштаб растянутого svg по ширине.
+        let lx = lx0;
+        if (!alignRight && blockPadPx > 0 && thumbWPx > 0) {
+          const vbWNow = Math.max(1, (parseFloat(svgEl.getAttribute('width')) || 0) - lx0);
+          const svgCssW = thumbWPx + blockPadPx * 2;
+          lx = lx0 + (blockPadPx * vbWNow) / svgCssW;
+        }
         const mkRect = (x, wdt) => {
           const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
           r.setAttribute('x', String(x));
@@ -27638,7 +27650,7 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
   // дефолтных местах alphaTab, карточка вписывает картинку целиком.
   const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
-  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0));
+  const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0), Number(spec && spec.bp) || 0, width);
   if (!svg) return null;
   // 0.949: сетке (spec.dur) своя линейка не нужна — ритм читается по
   // нотам; счёт и засечки остаются превью редактора (Ленте их рисует
@@ -28025,6 +28037,9 @@ function tabThumbScan(root) {
     }
     if (rowL) spec.rowL = rowL;
     if ((rowL || spec.cell) && el.clientHeight) spec.ar = +(measuredRaw / el.clientHeight).toFixed(3);
+    // 0.966: блокам — отступ растяжения падбокса (0.625rem) в px для
+    // сдвига открывающей черты в единицах viewBox (см. SvgForCell).
+    if (!spec.cell) spec.bp = +(0.625 * ((typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 16) || 16)).toFixed(2);
     // 0.947/0.948: клетка ещё без раскладки (вход в песню, скрытый экран)
     // по запасу не печатается. Откладываем только нулевую ширину: узкая
     // живая клетка (~100 px, снимок владельца) печатается от 120 px —

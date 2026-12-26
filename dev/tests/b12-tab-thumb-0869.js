@@ -174,7 +174,7 @@ function extractFn(name) {
   );
 
   assert(
-    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0));"),
+    HTML.includes("tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0), Number(spec && spec.bp) || 0, width);"),
     'пейлоад передаёт границу служебной зоны, признак конца песни, выравнивание ячейки, левую черту ряда и аспект бокса в кадрирование (0.936/0.957/0.961/0.963)',
   );
 
@@ -190,7 +190,7 @@ function extractFn(name) {
   );
 
   // Ключ TAB и размер слева кадрируются — иначе первая нота уезжает под 2–3-ю долю.
-  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false, leftBar = \'\', fitAspect = 0)'),
+  assert(HTML.includes('function tabThumbSvgForCell(svgEl, outFretList = \'\', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false, leftBar = \'\', fitAspect = 0, blockPadPx = 0, thumbWPx = 0)'),
     'картинка кадрируется по offsetLeft и режет служебную зону (0.936/0.957/0.961/0.963)');
 
   // 0.963: логика «рядов-систем» по снимку владельца с копиями таба:
@@ -219,6 +219,16 @@ function extractFn(name) {
       && HTML.includes('ext < -2')
       && HTML.includes('viewBoxExtraW = ext'),
     'единый масштаб: аспект бокса всем сеточным ячейкам, отрицательный ext сужает viewBox (0.964)',
+  );
+
+  // 0.966: открывающая черта блока не режется overflow квадрата:
+  // svg блока растянут на падбокс (0.941), черту сдвигаем на
+  // 0.625rem в единицах viewBox.
+  assert(
+    HTML.includes('blockPadPx')
+      && HTML.includes('thumbWPx')
+      && HTML.includes('spec.bp') && HTML.includes('0.625 * ((typeof getComputedStyle'),
+    'открывающая черта блока: сдвиг на растяжение падбокса в единицах viewBox (0.966)',
   );
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
