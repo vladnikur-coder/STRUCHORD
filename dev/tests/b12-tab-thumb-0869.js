@@ -303,6 +303,7 @@ const rulerCode = [
   extractFn('tabThumbPathCenterX'),
   extractFn('tabThumbSvgPlacementCx'),
   extractFn('tabThumbRulerHtml'),
+  extractFn('tabThumbBlockEdgeRemap'),
 ].join('\n');
 
 function makeRuler(anchorsOverride) {
@@ -332,7 +333,7 @@ function makeRuler(anchorsOverride) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml, tabThumbBarRemap, tabThumbBarPoints, tabThumbRemapPathD, tabThumbPathXs, tabThumbPathCenterX, tabThumbSvgPlacementCx };',
+    rulerCode + '\nglobalThis.__api = { tabThumbRulerMarks, tabThumbRulerSteps, tabThumbRulerHtml, tabThumbBarRemap, tabThumbBarPoints, tabThumbRemapPathD, tabThumbPathXs, tabThumbPathCenterX, tabThumbSvgPlacementCx, tabThumbBlockEdgeRemap };',
     sandbox,
   );
   return sandbox.__api;
@@ -961,6 +962,38 @@ const oneBar = [
   api.teardownTabThumbZoomStretch();
   assert.strictEqual(beamPath.getAttribute('d'), 'M 11.36 100 L 111.36 100 L 111.36 104 L 11.36 104 z', 'снятие: исходный d балки возвращён');
   ok('Жест зума: снимок, компенсация текста/вертикалей при растяжении и сжатии, полное снятие (0.968/0.969/0.970)');
+}
+
+{
+  // 0.971: «резиновая лента» левого края блока — полный сдвиг у кромки
+  // viewBox, ноль к концу первого такта и правее; без сдвига (ячейки,
+  // Лента, окно редактора) ремапа нет. Гейт bp в скане — только nat без cell.
+  const api = makeRuler(oneBar);
+  const edge = api.tabThumbBlockEdgeRemap;
+  assert.strictEqual(typeof edge, 'function', '0.971: tabThumbBlockEdgeRemap есть');
+  assert.strictEqual(edge(76, 200, 0), null, '0.971: du=0 — ремапа нет');
+  assert.strictEqual(edge(76, 80, 10), null, '0.971: слишком короткий первый такт — ремапа нет');
+  const r = edge(76, 200, 12);
+  assert.strictEqual(r.off, 0, '0.971: off=0 (абсолютные координаты)');
+  assert.strictEqual(r.ancestorTx, true, '0.971: лента помечает ancestorTx (глифы в g[translate])');
+  assert(
+    HTML.includes('remap.ancestorTx === true'),
+    '0.971: tabThumbRemapSvgX учитывает translate предков только с флагом ленты',
+  );
+  assert(Math.abs(r.apply(76) - 88) < 1e-9, '0.971: у левого края сдвиг полный');
+  assert(Math.abs(r.apply(60) - 72) < 1e-9, '0.971: левее кромки сдвиг полный');
+  assert(Math.abs(r.apply(138) - 144) < 1e-9, '0.971: середина ленты — половина сдвига');
+  assert(Math.abs(r.apply(200) - 200) < 1e-9, '0.971: конец ленты — без сдвига');
+  assert(Math.abs(r.apply(500) - 500) < 1e-9, '0.971: правее ленты — без сдвига');
+  assert(
+    HTML.includes('if (!spec.cell && spec.nat) spec.bp'),
+    '0.971: bp в скане только блокам (nat без cell); Лента и окно редактора без падбокса',
+  );
+  assert(
+    HTML.includes("r.setAttribute('class', 'tab-open-bar')"),
+    '0.971: синтетическая черта помечена для снятия на время ремапа',
+  );
+  ok('Левый край блока: резиновая лента (полный сдвиг у кромки, ноль к концу такта) (0.971)');
 }
 
 console.log('\nитого: ' + passed + ' групп OK');

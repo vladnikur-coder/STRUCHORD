@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.970</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.971</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27322,13 +27322,45 @@ function tabThumbSvgPlacementCx(el, localCx) {
 // переписываются по точкам (линии стана, тактовые черты, дуги и бенды
 // сохраняют форму и стыковку); элементы с transform и относительные
 // пути сдвигаются целиком на величину своего центра.
+// 0.971: «резиновая лента» левого края блока (см. tabThumbSvgForCell):
+// полный сдвиг du у левого края viewBox, линейно сходит на нет к a2.
+function tabThumbBlockEdgeRemap(x0, a2, du) {
+  if (!(du > 0.05) || !(a2 > x0 + 8)) return null;
+  return {
+    off: 0,
+    ancestorTx: true,
+    apply: (v) => (v <= x0 ? v + du : v >= a2 ? v : v + (du * (a2 - v)) / (a2 - x0)),
+  };
+}
+
 function tabThumbRemapSvgX(clone, remap) {
   if (!clone || !clone.querySelectorAll || !remap || typeof remap.apply !== 'function') return;
   const off = Number(remap.off) || 0;
   const fmt = (v) => String(Math.round(v * 100) / 100);
   const F = (v) => off + remap.apply(v - off);
+  // 0.971: глифы alphaTab лежат в g[transform=translate(...)] с
+  // локальными координатами (у текста паузы атрибута x нет).
+  // Только ремап с флагом ancestorTx (левый край блока) считает
+  // сдвиг в глобальных координатах; у тактового перераспределения
+  // ячеек флага нет — прежнее поведение.
+  const useTx = remap.ancestorTx === true;
+  const ancTx = (el) => {
+    if (!useTx) return 0;
+    let tx = 0;
+    let n = el.parentNode;
+    while (n && n !== clone) {
+      const t = n.getAttribute ? n.getAttribute('transform') : '';
+      if (t) {
+        if (/scale|rotate|matrix|skew/.test(t)) return 0;
+        const m = t.match(/translate\(\s*(-?[\d.]+)/);
+        if (m) tx += parseFloat(m[1]);
+      }
+      n = n.parentNode;
+    }
+    return tx;
+  };
   const shiftEl = (el, localCx) => {
-    const cx = tabThumbSvgPlacementCx(el, localCx);
+    const cx = tabThumbSvgPlacementCx(el, localCx) + ancTx(el);
     if (!Number.isFinite(cx)) return;
     const dx = F(cx) - cx;
     if (Math.abs(dx) < 0.01) return;
@@ -27347,41 +27379,44 @@ function tabThumbRemapSvgX(clone, remap) {
       const tag = String(el.localName || el.tagName || '').toLowerCase();
       const hasT = !!el.getAttribute('transform');
       const num = (name) => parseFloat(el.getAttribute(name));
+      const Tx = ancTx(el);
+      const FT = Tx ? (v) => F(v + Tx) - Tx : F;
       if (tag === 'path') {
         const dAttr = el.getAttribute('d');
         const centerX = tabThumbPathCenterX(dAttr);
         if (hasT) { shiftEl(el, Number.isFinite(centerX) ? centerX : bboxCx(el)); return; }
-        const nd = tabThumbRemapPathD(dAttr, F);
+        const nd = tabThumbRemapPathD(dAttr, FT);
         if (nd === null) shiftEl(el, Number.isFinite(centerX) ? centerX : bboxCx(el));
         else el.setAttribute('d', nd);
       } else if (tag === 'text' || tag === 'use') {
         if (hasT) { shiftEl(el, num('x')); return; }
         const x = num('x');
-        if (Number.isFinite(x)) el.setAttribute('x', fmt(F(x)));
+        if (Number.isFinite(x)) el.setAttribute('x', fmt(FT(x)));
+        else if (Tx) el.setAttribute('x', fmt(FT(0)));
       } else if (tag === 'rect') {
         if (hasT) { shiftEl(el, num('x') + (Number.isFinite(num('width')) ? num('width') : 0) / 2); return; }
         const x = num('x');
         const w = num('width');
         if (Number.isFinite(x)) {
-          el.setAttribute('x', fmt(F(x)));
-          if (Number.isFinite(w) && w >= 0) el.setAttribute('width', fmt(Math.max(0, F(x + w) - F(x))));
+          el.setAttribute('x', fmt(FT(x)));
+          if (Number.isFinite(w) && w >= 0) el.setAttribute('width', fmt(Math.max(0, FT(x + w) - FT(x))));
         }
       } else if (tag === 'line') {
         if (hasT) { shiftEl(el, bboxCx(el)); return; }
         const x1 = num('x1');
         const x2 = num('x2');
-        if (Number.isFinite(x1)) el.setAttribute('x1', fmt(F(x1)));
-        if (Number.isFinite(x2)) el.setAttribute('x2', fmt(F(x2)));
+        if (Number.isFinite(x1)) el.setAttribute('x1', fmt(FT(x1)));
+        if (Number.isFinite(x2)) el.setAttribute('x2', fmt(FT(x2)));
       } else if (tag === 'circle' || tag === 'ellipse') {
         if (hasT) { shiftEl(el, num('cx')); return; }
         const cx = num('cx');
-        if (Number.isFinite(cx)) el.setAttribute('cx', fmt(F(cx)));
+        if (Number.isFinite(cx)) el.setAttribute('cx', fmt(FT(cx)));
       } else if (tag === 'polygon' || tag === 'polyline') {
         if (hasT) { shiftEl(el, bboxCx(el)); return; }
         const pts = el.getAttribute('points');
         if (!pts) return;
         const nums = pts.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) || [];
-        el.setAttribute('points', nums.map((tok, i) => (i % 2 === 0 ? fmt(F(parseFloat(tok))) : tok)).join(' '));
+        el.setAttribute('points', nums.map((tok, i) => (i % 2 === 0 ? fmt(FT(parseFloat(tok))) : tok)).join(' '));
       }
     } catch (_) { /* один элемент не ломает картинку целиком */ }
   });
@@ -27513,6 +27548,7 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
           r.setAttribute('width', String(wdt));
           r.setAttribute('height', String(staffBottom - staffTop));
           r.setAttribute('fill', fill);
+          r.setAttribute('class', 'tab-open-bar');
           clone.appendChild(r);
         };
         if (leftBar === 'open') { mkRect(lx, thickW); mkRect(lx + thickW + sep, thinW); }
@@ -27561,6 +27597,44 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
             const cx = parseFloat(thick.el.getAttribute('x'));
             if (Number.isFinite(cx)) thick.el.setAttribute('x', String(cx + ext));
           }
+        }
+      }
+      // 0.971: карточке начала ряда первая цифра и прочие элементы у
+      // левого края обрезаются телом карточки: svg растянут падбоксом
+      // на 0.625rem влево (0.941), а сдвиг 0.966 двигал только
+      // синтетическую открывающую черту. «Резиновая лента» от кромки
+      // viewBox (только leftBar — ровно те карточки, где padding-left
+      // срезан и резать есть что): полный сдвиг у кромки, ноль — к
+      // концу первого такта; середина и правый край не двигаются.
+      // Синтетическую черту на время ремапа снимаем (она уже стоит на
+      // границе тела) и возвращаем с поправкой на расширение viewBox
+      // из fitAspect выше — lx считался без него.
+      if (blockPadPx > 0 && thumbWPx > 0 && !alignRight && !barRemap && (leftBar === 'single' || leftBar === 'open')) {
+        const svgWR = parseFloat(svgEl.getAttribute('width')) || 0;
+        const x0R = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWR - 24)));
+        const vbWR = Math.max(1, svgWR - x0R + viewBoxExtraW);
+        const svgCssWR = thumbWPx + blockPadPx * 2;
+        const duR = (blockPadPx * vbWR) / svgCssWR;
+        let a2R = staffRight;
+        rects.forEach((r) => {
+          const g = geom(r);
+          if (!Number.isFinite(g.x) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
+          if (g.w <= 0 || g.w > 10 || g.h < staffSpan * 0.9) return;
+          if (g.x <= x0R + 24 || g.x >= staffRight - 24) return;
+          a2R = Math.min(a2R, g.x);
+        });
+        a2R = Math.max(a2R, Math.min(staffRight, x0R + 0.3 * vbWR));
+        const edgeRemap = tabThumbBlockEdgeRemap(x0R, a2R, duR);
+        const synthR = Array.from(clone.querySelectorAll('rect.tab-open-bar'));
+        synthR.forEach((r) => r.remove());
+        if (edgeRemap) tabThumbRemapSvgX(clone, edgeRemap);
+        if (synthR.length) {
+          const dSynth = svgCssWR > 0 ? (blockPadPx * viewBoxExtraW) / svgCssWR : 0;
+          synthR.forEach((r) => {
+            const cx = parseFloat(r.getAttribute('x'));
+            if (Number.isFinite(cx) && dSynth) r.setAttribute('x', String(cx + dSynth));
+            clone.appendChild(r);
+          });
         }
       }
     }
@@ -28387,9 +28461,10 @@ function tabThumbScan(root) {
       }
       spec.ar = +(measuredRaw / refH).toFixed(3);
     }
-    // 0.966: блокам — отступ растяжения падбокса (0.625rem) в px для
-    // сдвига открывающей черты в единицах viewBox (см. SvgForCell).
-    if (!spec.cell) spec.bp = +(0.625 * ((typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 16) || 16)).toFixed(2);
+    // 0.966/0.971: блокам (nat без cell) — отступ растяжения падбокса
+    // (0.625rem) в px для сдвига левого края в единицах viewBox
+    // (см. SvgForCell). Лента и окно редактора падбокс не растягивают.
+    if (!spec.cell && spec.nat) spec.bp = +(0.625 * ((typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 16) || 16)).toFixed(2);
     // 0.947/0.948: клетка ещё без раскладки (вход в песню, скрытый экран)
     // по запасу не печатается. Откладываем только нулевую ширину: узкая
     // живая клетка (~100 px, снимок владельца) печатается от 120 px —
