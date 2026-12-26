@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.968</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.969</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28040,7 +28040,9 @@ function tabThumbMarkRows() {
 // ширину; при зуме меняется только ширина svg, а перепечать идёт
 // лишь после паузы (0.967). До неё: высота зафиксирована,
 // preserveAspectRatio="none" (горизонтали тянутся сами), текст
-// компенсируется scaleX(k) вокруг центра, вертикальные rect'ы —
+// компенсируется атрибутным transform вокруг центра из getBBox
+// (0.969: CSS transform/transform-box на SVG<text> в Safari
+// ненадёжны — цифры уезжали от штилей), вертикальные rect'ы —
 // трансформом scale(k) вокруг якоря (крайние черты держат
 // сохранённый отступ в px, средние и штили — свой центр):
 // толщина черт и размер цифр на экране не меняются.
@@ -28072,22 +28074,32 @@ function tabThumbStretchSnapshot(svg) {
     const center = g.x + g.w / 2;
     // Rect за пределами viewBox не учитываем (служебная зона слева).
     if (center < vb.x || center > vb.x + vbW) return;
-    tall.push({ el: r, x: g.x, right: g.x + g.w, center, origTransform: r.getAttribute('transform') });
+    tall.push({ el: r, x: g.x, right: g.x + g.w, center, h: g.h, origTransform: r.getAttribute('transform') });
   });
   tall.sort((a, b) => a.x - b.x);
-  // Крайние группы: двойная черта (толстая + тонкая) — одна группа
-  // с общими from/to; зазор внутри пары — единицы viewBox.
+  // Крайние группы — только тактовые черты: двойная черта
+  // (толстая + тонкая) — одна группа с общими from/to; зазор
+  // внутри пары — единицы viewBox. У черты высота стана, у штиля
+  // меньше (0.9 от максимума в снимке): иначе в ячейках без левой
+  // черты крайним «краем» становился первый штиль, якорился по
+  // отступу в px — и первая цифра уезжала от него при зуме.
   let leftGroup = [], rightGroup = [];
   if (tall.length) {
-    leftGroup = [tall[0]];
-    for (let i = 1; i < tall.length; i++) {
-      const prev = leftGroup[leftGroup.length - 1];
-      if (tall[i].x - prev.right <= 7) leftGroup.push(tall[i]); else break;
+    const maxTallH = Math.max(...tall.map((tt) => tt.h));
+    const isBar = (tt) => tt.h >= 0.9 * maxTallH;
+    if (isBar(tall[0])) {
+      leftGroup = [tall[0]];
+      for (let i = 1; i < tall.length; i++) {
+        const prev = leftGroup[leftGroup.length - 1];
+        if (isBar(tall[i]) && tall[i].x - prev.right <= 7) leftGroup.push(tall[i]); else break;
+      }
     }
-    rightGroup = [tall[tall.length - 1]];
-    for (let i = tall.length - 2; i >= 0; i--) {
-      const next = rightGroup[0];
-      if (next.x - tall[i].right <= 7) rightGroup.unshift(tall[i]); else break;
+    if (isBar(tall[tall.length - 1])) {
+      rightGroup = [tall[tall.length - 1]];
+      for (let i = tall.length - 2; i >= 0; i--) {
+        const next = rightGroup[0];
+        if (isBar(tall[i]) && next.x - tall[i].right <= 7) rightGroup.unshift(tall[i]); else break;
+      }
     }
     // Осталась одна группа на всю картинку — краями её не считаем.
     if (leftGroup.length === tall.length && rightGroup.length === tall.length) { leftGroup = []; rightGroup = []; }
@@ -28097,7 +28109,25 @@ function tabThumbStretchSnapshot(svg) {
   const leftInsetPx = leftGroup.length ? offX + (leftGroup[0].x - vb.x) * s0 : 0;
   const rightEdgeX = rightGroup.length ? rightGroup[rightGroup.length - 1].right : 0;
   const rightInsetPx = rightGroup.length ? cw - (offX + (rightEdgeX - vb.x) * s0) : 0;
-  const texts = Array.from(svg.querySelectorAll('text')).map((el) => ({ el }));
+  // 0.969: центр каждого текста — один раз в снимке, до изменения
+  // картинки. getBBox даёт локальные единицы текста (без его
+  // собственного transform); свой transform пересчитывает центр
+  // в пространство родителя через матрицу — компенсация в
+  // UpdateOne встанет поверх исходного атрибута.
+  const texts = Array.from(svg.querySelectorAll('text')).map((el) => {
+    const origTransform = el.getAttribute ? el.getAttribute('transform') : null;
+    let cx = NaN;
+    try {
+      const bb = el.getBBox();
+      cx = bb.x + bb.width / 2;
+      if (origTransform && el.transform && el.transform.baseVal && el.transform.baseVal.consolidate) {
+        const cons = el.transform.baseVal.consolidate();
+        const m = cons && cons.matrix;
+        if (m) cx = m.a * cx + m.c * (bb.y + bb.height / 2) + m.e;
+      }
+    } catch (_) {}
+    return { el, cx, origTransform };
+  });
   const rec = {
     svg, vbX: vb.x, vbW, vbH, heightPx: ch, sy: ch / vbH,
     origPAR: svg.getAttribute('preserveAspectRatio'),
@@ -28112,11 +28142,8 @@ function tabThumbStretchSnapshot(svg) {
   };
   if (svg.style) svg.style.height = ch + 'px';
   svg.setAttribute('preserveAspectRatio', 'none');
-  texts.forEach((tx) => {
-    if (!tx.el.style) return;
-    tx.el.style.transformBox = 'fill-box';
-    tx.el.style.transformOrigin = 'center';
-  });
+  // 0.969: CSS-трансформы текста здесь не ставим (Safari на SVG
+  // <text> их не гарантирует) — только атрибут в UpdateOne.
   return rec;
 }
 function tabThumbStretchUpdateOne(rec) {
@@ -28130,7 +28157,11 @@ function tabThumbStretchUpdateOne(rec) {
   if (rec.lastK !== null && Math.abs(k - rec.lastK) < 0.0005) return true;
   rec.lastK = k;
   const fmt = (v) => String(Math.round(v * 10000) / 10000);
-  rec.texts.forEach((tx) => { if (tx.el.style) tx.el.style.transform = 'scaleX(' + fmt(k) + ')'; });
+  rec.texts.forEach((tx) => {
+    if (!tx.el.setAttribute || !Number.isFinite(tx.cx)) return;
+    const mine = 'translate(' + fmt(tx.cx) + ' 0) scale(' + fmt(k) + ' 1) translate(' + fmt(-tx.cx) + ' 0)';
+    tx.el.setAttribute('transform', tx.origTransform ? mine + ' ' + tx.origTransform : mine);
+  });
   const leftTo = rec.vbX + rec.leftInsetPx / sx;
   const rightTo = rec.vbX + rec.vbW - rec.rightInsetPx / sx;
   rec.rects.forEach((r) => {
@@ -28175,10 +28206,9 @@ function teardownTabThumbZoomStretch() {
       else svg.setAttribute('preserveAspectRatio', rec.origPAR);
     }
     rec.texts.forEach((tx) => {
-      if (!tx.el.style) return;
-      tx.el.style.transform = '';
-      tx.el.style.transformOrigin = '';
-      tx.el.style.transformBox = '';
+      if (!tx.el.removeAttribute) return;
+      if (tx.origTransform === null) tx.el.removeAttribute('transform');
+      else tx.el.setAttribute('transform', tx.origTransform);
     });
     rec.rects.forEach((r) => {
       if (r.origTransform === null) r.el.removeAttribute('transform');

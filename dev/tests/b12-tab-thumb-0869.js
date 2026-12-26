@@ -248,16 +248,26 @@ function extractFn(name) {
   // 0.968: на время жеста зума сеточные картинки растягиваются
   // только по горизонтали (высота зафиксирована, none, текст и
   // вертикали компенсируются k), в конце жеста всё снимается.
+  // 0.969: текст компенсируется только атрибутным transform
+  // вокруг центра из getBBox — без CSS transform/transform-box
+  // (Safari на SVG <text> их не гарантирует, цифры уезжали).
+  const stretchSrc = HTML.slice(
+    HTML.indexOf('function tabThumbStretchSnapshot'),
+    HTML.indexOf('function tabThumbZoomRescan'),
+  );
   assert(
     HTML.includes('function ensureTabThumbZoomStretch()')
       && HTML.includes("'.squares-list .tab-thumb svg'")
       && HTML.includes("setAttribute('preserveAspectRatio', 'none')")
-      && HTML.includes("transformBox = 'fill-box'")
-      && HTML.includes('scaleX(')
+      && stretchSrc.includes('getBBox()')
+      && stretchSrc.includes("setAttribute('transform'")
+      && !stretchSrc.includes('transformBox')
+      && !stretchSrc.includes('style.transform')
+      && !stretchSrc.includes('scaleX(')
       && HTML.includes('function teardownTabThumbZoomStretch()')
       && HTML.includes('gestureLive')
       && HTML.includes('tabThumbStretchAfterPrint'),
-    'жест зума: горизонтальное растяжение картинок сетки с компенсацией текста и вертикалей, снятие в конце жеста (0.968)',
+    'жест зума: горизонтальное растяжение картинок сетки с компенсацией текста и вертикалей, снятие в конце жеста (0.968/0.969)',
   );
 
   // 0.880: таб-клетка БОЛЬШЕ НЕ пропускает общий счёт — наоборот, счёт под
@@ -737,8 +747,9 @@ const oneBar = [
 }
 
 // =====================================================================
-// 7. 0.968: растяжение по горизонтали на время жеста — снимок,
-// компенсация при растяжении и сжатии, полное снятие.
+// 7. 0.968/0.969: растяжение по горизонтали на время жеста — снимок,
+// компенсация при растяжении и сжатии, полное снятие; текст —
+// атрибутным transform вокруг центра из getBBox, без CSS путей.
 // =====================================================================
 {
   const stretchCode = [
@@ -759,7 +770,26 @@ const oneBar = [
   // штиль в середине, справа пара (260+2, 266+6, край 272);
   // служебный rect левее viewBox и горизонтальная балка — мимо.
   const rects = [mkRect(10, 3, 100), mkRect(76, 2, 100), mkRect(82, 6, 100), mkRect(150, 2, 80), mkRect(260, 2, 100), mkRect(266, 6, 100), mkRect(100, 40, 4)];
-  const texts = [{ style: {}, textContent: '3' }, { style: {}, textContent: '0' }];
+  // 0.969: тексты с getBBox и атрибутом transform; второй несёт
+  // собственный transform translate(3 0) (матрица e=3).
+  const mkText = (bb, orig, mtx) => {
+    const attrs = {};
+    if (orig !== null) attrs.transform = orig;
+    const t = {
+      style: {},
+      textContent: '3',
+      getAttribute: (n) => (n in attrs ? attrs[n] : null),
+      setAttribute: (n, v) => { attrs[n] = String(v); },
+      removeAttribute: (n) => { delete attrs[n]; },
+      getBBox: () => ({ x: bb.x, y: bb.y, width: bb.width, height: bb.height }),
+    };
+    if (mtx) t.transform = { baseVal: { consolidate: () => ({ matrix: mtx }) } };
+    return t;
+  };
+  const texts = [
+    mkText({ x: 148, y: 20, width: 14, height: 22 }, null, null),
+    mkText({ x: 100, y: 20, width: 20, height: 22 }, 'translate(3 0)', { a: 1, b: 0, c: 0, d: 1, e: 3, f: 0 }),
+  ];
   const svg = {
     viewBox: { baseVal: { x: 76, y: 0, width: 200, height: 131 } },
     clientWidth: 200, clientHeight: 131,
@@ -790,28 +820,55 @@ const oneBar = [
   assert.strictEqual(rec.rects.map((r) => r.side).join(','), 'left,left,mid,right,right', 'группы крайних черт и середина');
   assert.strictEqual(rec.leftInsetPx, 0, 'левая черта у края svg: отступ 0');
   assert.strictEqual(rec.rightInsetPx, 4, 'правая группа: отступ от края 272 при vb=76..276 -> 4px');
+  assert.strictEqual(rec.texts[0].cx, 155, 'текст: центр из getBBox в снимке (148+14/2)');
+  assert.strictEqual(rec.texts[1].cx, 113, 'текст со своим transform: центр в пространстве родителя (110+3)');
+  assert.strictEqual(rec.texts[1].origTransform, 'translate(3 0)', 'текст: исходный transform запомнен в снимке');
 
   svg.clientWidth = 400; // зум x2: sx=2, sy=1, k=0.5
   api.tabThumbStretchUpdateOne(rec);
-  assert.strictEqual(texts[0].style.transform, 'scaleX(0.5)', 'цифра: scaleX(k) при растяжении вдвое');
-  assert.strictEqual(texts[0].style.transformBox, 'fill-box', 'цифра: transform-box fill-box');
+  assert.strictEqual(texts[0].getAttribute('transform'), 'translate(155 0) scale(0.5 1) translate(-155 0)', 'цифра: атрибутный transform вокруг своего центра при растяжении вдвое');
+  assert.strictEqual(texts[1].getAttribute('transform'), 'translate(113 0) scale(0.5 1) translate(-113 0) translate(3 0)', 'цифра со своим transform: компенсация поверх исходного');
+  assert.strictEqual(texts[0].style.transform, undefined, 'цифра: CSS transform не используется (0.969)');
+  assert.strictEqual(texts[0].style.transformBox, undefined, 'цифра: CSS transform-box не используется (0.969)');
   assert.strictEqual(rects[1].getAttribute('transform'), 'translate(76 0) scale(0.5 1) translate(-76 0)', 'левая черта держит отступ 0');
   assert.strictEqual(rects[3].getAttribute('transform'), 'translate(151 0) scale(0.5 1) translate(-151 0)', 'средний штиль: якорь в центре');
   assert.strictEqual(rects[5].getAttribute('transform'), 'translate(274 0) scale(0.5 1) translate(-272 0)', 'правая черта держит отступ 4px: to=274 при sx=2');
 
   svg.clientWidth = 100; // сжатие x0.5: sx=0.5, k=2
   api.tabThumbStretchUpdateOne(rec);
-  assert.strictEqual(texts[0].style.transform, 'scaleX(2)', 'цифра: scaleX(k) при сжатии вдвое');
+  assert.strictEqual(texts[0].getAttribute('transform'), 'translate(155 0) scale(2 1) translate(-155 0)', 'цифра: атрибутный transform при сжатии вдвое');
   assert.strictEqual(rects[5].getAttribute('transform'), 'translate(268 0) scale(2 1) translate(-272 0)', 'правая черта при сжатии: отступ 4px/sx=8');
 
   api.setRecs([rec]);
   api.teardownTabThumbZoomStretch();
   assert.strictEqual(svg._par, 'xMaxYMid meet', 'снятие: исходный preserveAspectRatio возвращён');
   assert.strictEqual(svg.style.height, '', 'снятие: высота отпущена');
-  assert.strictEqual(texts[0].style.transform, '', 'снятие: трансформ цифры убран');
+  assert.strictEqual(texts[0].getAttribute('transform'), null, 'снятие: атрибут цифры убран');
+  assert.strictEqual(texts[1].getAttribute('transform'), 'translate(3 0)', 'снятие: исходный transform цифры возвращён');
   assert.strictEqual(rects[1].getAttribute('transform'), null, 'снятие: трансформ черты убран');
   assert.strictEqual(api.getActive(), false, 'снятие: растяжение неактивно');
-  ok('Жест зума: снимок, компенсация текста/вертикалей при растяжении и сжатии, полное снятие (0.968)');
+
+  // 0.969: крайними группами бывают только тактовые черты (высота
+  // стана); штиль у края без черты — середина с якорем в центре,
+  // иначе первая цифра уезжает от своего штиля при зуме.
+  const svg2 = {
+    viewBox: { baseVal: { x: 0, y: 0, width: 200, height: 131 } },
+    clientWidth: 200, clientHeight: 131,
+    style: { height: '' },
+    isConnected: true,
+    _par: 'xMinYMid meet',
+    getAttribute(n) { return n === 'preserveAspectRatio' ? this._par : null; },
+    setAttribute(n, v) { if (n === 'preserveAspectRatio') this._par = v; },
+    removeAttribute(n) { if (n === 'preserveAspectRatio') this._par = null; },
+    querySelectorAll(sel) {
+      if (sel === 'rect') return [mkRect(20, 1.4, 56), mkRect(100, 1.4, 56), mkRect(198, 1.8, 83)];
+      return [];
+    },
+    closest() { return {}; },
+  };
+  const rec2 = api.tabThumbStretchSnapshot(svg2);
+  assert.strictEqual(rec2.rects.map((r) => r.side).join(','), 'mid,mid,right', 'без левой черты первый штиль не край, а середина');
+  ok('Жест зума: снимок, компенсация текста/вертикалей при растяжении и сжатии, полное снятие (0.968/0.969)');
 }
 
 console.log('\nитого: ' + passed + ' групп OK');
