@@ -1055,4 +1055,89 @@ const oneBar = [
   ok('Левый край блока: резиновая лента (полный сдвиг у кромки, ноль к концу такта) (0.971)');
 }
 
+{
+  // 0.975: длинный блок печатается сразу в вычисленную ширину
+  // (offsetLeft + ar*H, вверх до 8), чтобы alphaTab сам распределил
+  // ноты и расширение viewBox стало ~0. Только nat без cell; ячейка,
+  // Лента и окно редактора — прежний путь. Вычисленная ширина (rw) —
+  // часть ключа кэша (TAB_THUMB_RW + суффикс '|rw<w>').
+  const wideCode = extractFn('tabThumbWidePrintWidth');
+  const sandboxW = {};
+  vm.createContext(sandboxW);
+  vm.runInContext(wideCode + '\nglobalThis.__w = { tabThumbWidePrintWidth };', sandboxW);
+  const wideW = sandboxW.__w.tabThumbWidePrintWidth;
+  assert.strictEqual(typeof wideW, 'function', '0.975: tabThumbWidePrintWidth есть');
+  assert.strictEqual(
+    wideW({ nat: 1, ar: 8.218 }, 1064, 153, 82), 1344,
+    '0.975: соло — обрезка слева + ar*H вверх до 8 (82 + 8.218*153 -> 1344)',
+  );
+  assert.strictEqual(wideW({ nat: 1, ar: 1 }, 500, 100, 50), 0, '0.975: содержимому хватает напечатанного — второй печати нет');
+  assert.strictEqual(wideW({ nat: 1, ar: 4.58 }, 500, 100, 50), 0, '0.975: недобор ровно в шаг округления (8) — без перепечатки');
+  assert.strictEqual(wideW({ nat: 1, ar: 4.59 }, 500, 100, 50), 512, '0.975: недобор больше шага — ширина по формуле вверх до 8');
+  assert.strictEqual(wideW({ nat: 1, cell: 1, ar: 8 }, 1064, 153, 82), 0, '0.975: ячейка — без широкой печати');
+  assert.strictEqual(wideW({ ar: 8 }, 1064, 153, 82), 0, '0.975: без nat (Лента/редактор) — без широкой печати');
+  assert.strictEqual(wideW({ nat: 1 }, 1064, 153, 82), 0, '0.975: без аспекта — без широкой печати');
+  assert.strictEqual(wideW(null, 1064, 153, 82), 0, '0.975: без спеки — 0');
+  assert.strictEqual(wideW({ nat: 1, ar: 2 }, 100, 50, 999), 176, '0.975: обрезка слева клампится в ширину картинки');
+  assert(
+    HTML.includes('const wideW = tabThumbWidePrintWidth(spec, svgW0, svgH0, offsetLeft);')
+      && HTML.includes('tabThumbEnsureApi(wideW);')
+      && HTML.includes('rw: widePrintW || 0'),
+    '0.975: пейлоад перепечатывает в вычисленную ширину и отдаёт rw',
+  );
+  assert(
+    HTML.includes('const TAB_THUMB_RW = new Map();')
+      && HTML.includes("TAB_THUMB_CACHE.set(job.key + '|rw' + rwPrint, payload);")
+      && HTML.includes('TAB_THUMB_RW.set(job.key, rwPrint)')
+      && HTML.includes('TAB_THUMB_RW.get(baseKey)')
+      && HTML.includes("baseKey + '|rw' + rwKnown"),
+    '0.975: вычисленная ширина в ключе кэша (TAB_THUMB_RW + суффикс |rw<w>)',
+  );
+  // Поведенчески: скан находит каноническую запись '|rw<w>' по реестру.
+  const scanCode975 = [
+    extractFn('tabThumbScan'),
+    extractFn('tabThumbApply'),
+    extractFn('tabThumbZoomFactor'),
+    extractFn('tabThumbGridBase'),
+  ].join('\n');
+  const mkEl975 = (clientWidth) => ({
+    dataset: { tabThumb: encodeURIComponent(JSON.stringify({ n: [{ fret: 1 }], b: 16, t: '4/4', th: 'light', nat: 1, dur: 1 })) },
+    clientWidth,
+    clientHeight: 110,
+    parentElement: null,
+    isConnected: true,
+    hasAttribute: () => false,
+    closest: () => null,
+    querySelector: () => null,
+    classList: { add() {} },
+    innerHTML: '',
+  });
+  const sandbox975 = {
+    console,
+    squareZoom: 1,
+    TAB_THUMB_QUEUE: [],
+    TAB_THUMB_PENDING: new Map(),
+    TAB_THUMB_CACHE: new Map(),
+    TAB_THUMB_RW: new Map(),
+    tabThumbFlush: () => {},
+  };
+  vm.createContext(sandbox975);
+  vm.runInContext(scanCode975 + '\nglobalThis.__scan975 = { tabThumbScan };', sandbox975);
+  const scan975 = sandbox975.__scan975.tabThumbScan;
+  const elFirst = mkEl975(776);
+  scan975({ querySelectorAll: () => [elFirst] });
+  assert.strictEqual(sandbox975.TAB_THUMB_QUEUE.length, 1, '0.975: первое попадание — задание в очереди');
+  const baseKey975 = sandbox975.TAB_THUMB_QUEUE[0].key;
+  sandbox975.TAB_THUMB_QUEUE.length = 0;
+  sandbox975.TAB_THUMB_PENDING.clear();
+  const payload975 = { svg: '<svg data-rw="1344"></svg>', w: 776, rw: 1344, bars: [], ticks: '', subticks: '', counts: '' };
+  sandbox975.TAB_THUMB_CACHE.set(baseKey975 + '|rw1344', payload975);
+  sandbox975.TAB_THUMB_RW.set(baseKey975, 1344);
+  const elSecond = mkEl975(776);
+  scan975({ querySelectorAll: () => [elSecond] });
+  assert.strictEqual(elSecond.dataset.thumbDone, '1', '0.975: скан по реестру rw находит картинку под ключом |rw<w>');
+  assert.strictEqual(sandbox975.TAB_THUMB_QUEUE.length, 0, '0.975: попадания по |rw<w> не создают задание');
+  ok('Широкая печать длинного блока: вычисленная ширина, только блоки, rw в ключе кэша (0.975)');
+}
+
 console.log('\nитого: ' + passed + ' групп OK');

@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.974</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.975</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -26853,6 +26853,9 @@ function tabInsertConvertEventMeter(ev, oldTs, newTs) {
 // чёрточки долей. Теперь ту же картинку отдаёт alphaTab — тот же движок, что
 // и в редакторе вставки: настоящий стан, ритм, штили и знаки приёмов.
 const TAB_THUMB_CACHE = new Map();
+// 0.975: вычисленная ширина широкой печати блока по базовому ключу —
+// входит в ключ кэша суффиксом '|rw<w>' (см. tabThumbScan/tabThumbFlush).
+const TAB_THUMB_RW = new Map();
 const TAB_THUMB_QUEUE = [];
 const TAB_THUMB_PENDING = new Map();
 let tabThumbApi = null;
@@ -27639,6 +27642,26 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
   return clone.outerHTML;
 }
 
+// 0.975: ширина широкой печати длинного блока: зона обрезки слева
+// (offsetLeft по первой печати) плюс нужная ширина содержимого
+// (spec.ar x высота картинки), округлённая вверх до 8. Возвращает 0,
+// когда печатать шире не нужно: не сеточный блок (nat без cell), нет
+// аспекта, или содержимому хватает напечатанного с запасом до шага
+// округления. Ячейка, Лента и окно редактора сюда не попадают
+// (nat там нет либо стоит cell) и идут прежним путём.
+function tabThumbWidePrintWidth(spec, svgW, svgH, offsetLeft) {
+  if (!spec || !spec.nat || spec.cell) return 0;
+  const ar = Number(spec.ar) || 0;
+  const w = Number(svgW) || 0;
+  const h = Number(svgH) || 0;
+  if (!(ar > 0) || !(w > 0) || !(h > 0)) return 0;
+  const off = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, w - 24)));
+  const contentW = Math.max(1, w - off);
+  const neededContentW = ar * h;
+  if (neededContentW <= contentW + 8) return 0;
+  return Math.ceil((off + neededContentW) / 8) * 8;
+}
+
 async function tabThumbRenderPayload(spec, width) {
   // Печатаем в натуральную величину: alphaTab сам подгоняет такт под ширину
   // клетки, а поля по краям (35 px слева и справа) в маленькой клетке съедали
@@ -27655,7 +27678,7 @@ async function tabThumbRenderPayload(spec, width) {
   // остаётся в обрезанной зоне, а его ширину в раскладке компенсируем.
   const renderWidth = Math.round(width) + Math.min(160, Math.max(88, Math.round(width * 0.15)));
   const alphaTab = tabThumbEnsureApi(renderWidth);
-  const built = tabAtBuildScore(alphaTab, { notes: spec.n, beats: spec.b }, { timeSig: spec.t },
+  let built = tabAtBuildScore(alphaTab, { notes: spec.n, beats: spec.b }, { timeSig: spec.t },
     { tailPlaceholder: true, domain: tabInsertDomainFrom({ tabInstrument: spec.i, tabTuning: spec.g }) });
   tabThumbMarkOutFrets(alphaTab, built);
   if (tabThumbApi.settings) {
@@ -27707,14 +27730,14 @@ async function tabThumbRenderPayload(spec, width) {
       }
     }, 8000);
   });
-  const outList = built.gpOutFrets || [];
-  const svgEl = tabThumbBigSvg(tabThumbHost);
+  let outList = built.gpOutFrets || [];
+  let svgEl = tabThumbBigSvg(tabThumbHost);
   if (!svgEl) return null;
   tabThumbDropTailPlaceholders(svgEl, built);
   // 0.869: ключ TAB и обозначение размера занимают слева 60–70 px — в узкой
   // клетке это половина места, а в строке редактора первая нота уезжала под
   // 2–3-ю долю. Кадрируем служебную зону: стан начинается с первой доли.
-  const anchors = tabThumbBeatAnchors(built);
+  let anchors = tabThumbBeatAnchors(built);
   let offsetLeft = 0;
   let serviceRight = Infinity;
   let firstBeatX0 = 0;
@@ -27732,6 +27755,61 @@ async function tabThumbRenderPayload(spec, width) {
     // (снимок владельца). Запас 14 px — полуширина двухзначной цифры.
     if (Number.isFinite(serviceRight) && serviceRight > 14) offsetLeft = serviceRight - 14;
     else if (Number.isFinite(first) && first > 8) offsetLeft = first - 6;
+  }
+  // 0.975: длинный блок недозаполняет ширину — перепечатываем сразу в
+  // вычисленную ширину (tabThumbWidePrintWidth по первой печати), чтобы
+  // alphaTab сам распределил ноты, а расширение viewBox в
+  // tabThumbSvgForCell стало ~0. Якоря/обрезку после перепечатки
+  // считаем заново по свежей картинке; при неудаче остаёмся на первой.
+  let widePrintW = 0;
+  {
+    const svgW0 = parseFloat(svgEl.getAttribute('width')) || renderWidth;
+    const svgH0 = parseFloat(svgEl.getAttribute('height')) || svgEl.getBoundingClientRect().height || 0;
+    const wideW = tabThumbWidePrintWidth(spec, svgW0, svgH0, offsetLeft);
+    if (wideW > svgW0) {
+      try {
+        tabThumbEnsureApi(wideW);
+        const builtWide = tabAtBuildScore(alphaTab, { notes: spec.n, beats: spec.b }, { timeSig: spec.t },
+          { tailPlaceholder: true, domain: tabInsertDomainFrom({ tabInstrument: spec.i, tabTuning: spec.g }) });
+        tabThumbMarkOutFrets(alphaTab, builtWide);
+        if (tabThumbHost) tabThumbHost.querySelectorAll('svg').forEach((el) => el.remove());
+        await new Promise((resolve) => {
+          tabThumbResolve = resolve;
+          tabThumbApi.load(builtWide.score);
+          setTimeout(() => {
+            if (tabThumbResolve === resolve) {
+              tabThumbResolve = null;
+              resolve();
+            }
+          }, 8000);
+        });
+        const svgElWide = tabThumbBigSvg(tabThumbHost);
+        if (svgElWide) {
+          svgEl = svgElWide;
+          built = builtWide;
+          outList = built.gpOutFrets || [];
+          tabThumbDropTailPlaceholders(svgEl, built);
+          anchors = tabThumbBeatAnchors(built);
+          offsetLeft = 0;
+          serviceRight = Infinity;
+          firstBeatX0 = 0;
+          if (anchors.length) {
+            let first = Infinity;
+            for (const a of anchors) {
+              if (a.x0 < first) first = a.x0;
+              const onX = Number.isFinite(a.onX) ? a.onX : a.x0;
+              if (Number.isFinite(onX) && onX < serviceRight) serviceRight = onX;
+            }
+            firstBeatX0 = Number.isFinite(first) ? first : 0;
+            if (Number.isFinite(serviceRight) && serviceRight > 14) offsetLeft = serviceRight - 14;
+            else if (Number.isFinite(first) && first > 8) offsetLeft = first - 6;
+          }
+          widePrintW = wideW;
+        }
+      } catch (_) {
+        widePrintW = 0;
+      }
+    }
   }
   if (!Number.isFinite(serviceRight)) serviceRight = 0;
   const svgWidth = parseFloat(svgEl.getAttribute('width')) || width;
@@ -27753,7 +27831,7 @@ async function tabThumbRenderPayload(spec, width) {
   // функции времени (tabThumbBarPoints); без конечной точки счёт Ленты
   // расходился с цифрами внутри такта.
   const bars = tabThumbBarPoints(anchors, offB, spanB, barRemap);
-  return { svg, ticks: ruler.ticks, subticks: ruler.subticks, counts: ruler.counts, bars };
+  return { svg, ticks: ruler.ticks, subticks: ruler.subticks, counts: ruler.counts, bars, rw: widePrintW || 0 };
 }
 
 // 0.869: где alphaTab нарисовал каждую долю. Линейка миниатюры считается по
@@ -28034,6 +28112,14 @@ async function tabThumbFlush() {
       if (payload && payload.svg) {
         payload.w = job.width;
         TAB_THUMB_CACHE.set(job.key, payload);
+        // 0.975: вычисленная ширина широкой печати — часть ключа кэша:
+        // каноническая запись под ключом с суффиксом '|rw<w>', реестр по
+        // базовому ключу; базовая запись выше — алиас первому попаданию.
+        const rwPrint = Math.round(Number(payload.rw) || 0);
+        if (rwPrint > 0) {
+          TAB_THUMB_CACHE.set(job.key + '|rw' + rwPrint, payload);
+          if (typeof TAB_THUMB_RW !== 'undefined' && TAB_THUMB_RW) TAB_THUMB_RW.set(job.key, rwPrint);
+        }
         job.els.forEach((el) => tabThumbApply(el, payload));
       } else {
         job.els.forEach((el) => {
@@ -28547,16 +28633,19 @@ function tabThumbScan(root) {
     const width = Math.max(120, Math.round(measured / 8) * 8);
     // 0.949: nat/dur в ключе — сетка и Лента с одними нотами печатаются
     // по-разному (естественная раскладка, ритм) и не делят запись кэша.
-    const key = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, spec.rowL || '', spec.ar ? Math.round(spec.ar * 100) : 0, JSON.stringify(spec.n)].join('|');
-    const cached = TAB_THUMB_CACHE.get(key);
+    const baseKey = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, spec.rowL || '', spec.ar ? Math.round(spec.ar * 100) : 0, JSON.stringify(spec.n)].join('|');
+    // 0.975: вычисленная ширина широкой печати — часть ключа кэша.
+    const rwKnown = (typeof TAB_THUMB_RW !== 'undefined' && TAB_THUMB_RW && typeof TAB_THUMB_RW.get === 'function') ? (TAB_THUMB_RW.get(baseKey) || 0) : 0;
+    const key = rwKnown ? baseKey + '|rw' + rwKnown : baseKey;
+    const cached = TAB_THUMB_CACHE.get(key) || (rwKnown ? TAB_THUMB_CACHE.get(baseKey) : null);
     if (cached) {
       tabThumbApply(el, cached);
       return;
     }
-    let job = TAB_THUMB_PENDING.get(key);
+    let job = TAB_THUMB_PENDING.get(baseKey);
     if (!job) {
-      job = { key, spec, width, els: [] };
-      TAB_THUMB_PENDING.set(key, job);
+      job = { key: baseKey, spec, width, els: [], rw: rwKnown };
+      TAB_THUMB_PENDING.set(baseKey, job);
       TAB_THUMB_QUEUE.push(job);
       bumped = true;
     }
