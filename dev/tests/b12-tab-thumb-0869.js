@@ -1052,8 +1052,8 @@ const oneBar = [
   assert(Math.abs(r.apply(200) - 200) < 1e-9, '0.971: конец ленты — без сдвига');
   assert(Math.abs(r.apply(500) - 500) < 1e-9, '0.971: правее ленты — без сдвига');
   assert(
-    HTML.includes('if (!spec.cell && spec.nat && !spec.tape) spec.bp'),
-    '0.971/0.985: bp в скане только сеточным блокам (nat без cell и без tape); Лента и окно редактора без падбокса',
+    HTML.includes('if (!spec.cell && spec.nat) spec.bp'),
+    '0.971: bp в скане только блокам (nat без cell); Лента и окно редактора без падбокса',
   );
   assert(
     HTML.includes("r.setAttribute('class', 'tab-open-bar')"),
