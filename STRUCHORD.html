@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.984</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.985</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27942,7 +27942,7 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
 // округления. Ячейка, Лента и окно редактора сюда не попадают
 // (nat там нет либо стоит cell) и идут прежним путём.
 function tabThumbWidePrintWidth(spec, svgW, svgH, offsetLeft) {
-  if (!spec || !spec.nat || spec.cell) return 0;
+  if (!spec || !spec.nat || spec.cell || spec.tape) return 0;
   const ar = Number(spec.ar) || 0;
   const w = Number(svgW) || 0;
   const h = Number(svgH) || 0;
@@ -28110,6 +28110,9 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.940: перераспределение тактов по слотам карточки (см. tabThumbBarRemap).
   // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
   // дефолтных местах alphaTab, карточка вписывает картинку целиком.
+  // 0.985: Лента (spec.tape, тоже nat) — по той же естественной модели;
+  // слотовая перераспределёнка 0.940 осталась только превью окна
+  // редактора вставки.
   const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
   const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0), Number(spec && spec.bp) || 0, width);
   if (!svg) return null;
@@ -28878,8 +28881,10 @@ function tabThumbZoomFactor() {
 // при любом масштабе = эта печать + горизонтальное растяжение
 // (tabThumbStretch*), перепечатки по зуму больше нет. Лента и окно
 // редактора масштаба квадратов не имеют: живой замер как есть.
+// 0.985: у Ленты spec.nat=1 (естественная печать), но базовой
+// ширины у неё нет — флаг tape держит её на живом замере.
 function tabThumbGridBase(spec, measuredRaw) {
-  if (!spec || !(spec.cell || spec.nat)) return measuredRaw;
+  if (!spec || spec.tape || !(spec.cell || spec.nat)) return measuredRaw;
   const z = tabThumbZoomFactor();
   return z > 1.001 ? measuredRaw / z : measuredRaw;
 }
@@ -28976,7 +28981,7 @@ function tabThumbScan(root) {
       delete el.dataset.thumbW;
     }
     if (rowL) spec.rowL = rowL;
-    if ((rowL || spec.cell) && el.clientHeight) {
+    if (!spec.tape && (rowL || spec.cell) && el.clientHeight) {
       // 0.967: блоку высота тела — производное от самой картинки
       // (height:auto): живая высота в момент зума уже растянута
       // старой печатью, и аспект от неё фиксирует растянутую
@@ -29000,7 +29005,7 @@ function tabThumbScan(root) {
     // 0.966/0.971: блокам (nat без cell) — отступ растяжения падбокса
     // (0.625rem) в px для сдвига левого края в единицах viewBox
     // (см. SvgForCell). Лента и окно редактора падбокс не растягивают.
-    if (!spec.cell && spec.nat) spec.bp = +(0.625 * ((typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 16) || 16)).toFixed(2);
+    if (!spec.cell && spec.nat && !spec.tape) spec.bp = +(0.625 * ((typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 16) || 16)).toFixed(2);
     // 0.947/0.948: клетка ещё без раскладки (вход в песню, скрытый экран)
     // по запасу не печатается. Откладываем только нулевую ширину: узкая
     // живая клетка (~100 px, снимок владельца) печатается от 120 px —
@@ -30566,10 +30571,19 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // Своих линий, цифр и чёрточек больше нет: клетка просит картинку у alphaTab.
   const outFret = notes.some(n => !n.pause && !n.dead && (n.fret < 0 || n.fret > 24));
   // 0.946 (модель GP, решение владельца): сетке — естественная раскладка
-  // alphaTab без перераспределения (spec.nat); Лента и окно редактора
-  // пока идут прежними путями (полоса Ленты — следующий шаг).
+  // alphaTab без перераспределения (spec.nat). 0.985: Лента — та же
+  // модель (nat+tape, без dur); прежним слотовым путём осталось только
+  // окно редактора вставки.
   const thumbSpecObj = tabThumbSpecFrom(notes, beats, effTs, domain);
   if (!inTimeline && !editorEngine) { thumbSpecObj.nat = 1; thumbSpecObj.dur = 1; }
+  // 0.985: Лента — та же естественная модель, что сетка (0.946):
+  // печать без слотового перераспределения 0.940 (barRemap=null при
+  // nat), счёт общей линейки — по настоящим тактовым чертам
+  // картинки (точки tabBars без timeX). dur у Ленты остаётся 0:
+  // ритм Ленты читается линейкой, не штилями (0.937). Флаг tape
+  // держит Ленту вне сеточных гейтов nat (базовая ширина при зуме,
+  // широкая печать, падбокс bp, аспект ar).
+  if (inTimeline) { thumbSpecObj.nat = 1; thumbSpecObj.tape = 1; }
   // 0.961: только сеточной ячейке — картинка к правому краю (черта по
   // границе ячейки). Ленте нужна прежняя центровка (линейка по долям).
   if (isCell && !inTimeline && !editorEngine) thumbSpecObj.cell = 1;
