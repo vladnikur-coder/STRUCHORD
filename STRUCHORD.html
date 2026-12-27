@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.980</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.981</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27347,7 +27347,7 @@ function tabThumbBarlineCenters(geoms) {
   return groups;
 }
 
-// 0.978: приглушение длительностей SVG пейлоада alphaTab (opacity 0.2 с 0.979).
+// 0.978: приглушение длительностей SVG пейлоада alphaTab (opacity 0.5).
 // Штили — тонкие вертикальные rect, кроме тактовых черт (ровно от
 // верха до низа своей системы) и синтетики 0.963; балки — path без
 // кривых (прямоугольник/параллелограмм) целиком под нижней линией
@@ -27406,7 +27406,7 @@ function tabThumbDimOneSvgDurations(svgRoot) {
       if (!Number.isFinite(g.x) || !Number.isFinite(g.y) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
       if (g.w <= 0 || g.w > stemMaxW || g.h < 12) return;
       if (isBarlineDim(g)) return;
-      g.el.setAttribute('opacity', '0.2');
+      g.el.setAttribute('opacity', '0.5');
     });
     svgRoot.querySelectorAll('path').forEach((p) => {
       const d = p.getAttribute && p.getAttribute('d') ? p.getAttribute('d') : '';
@@ -27431,14 +27431,14 @@ function tabThumbDimOneSvgDurations(svgRoot) {
       const isFlag = curved && heightD >= Math.max(9, lineH * 5) && heightD <= Math.max(60, lineH * 40) && widthD < heightD * 2;
       if (!isBeam && !isFlag) return;
       if (valid.some((s) => minY >= s.top - 2 && maxY <= s.bottom + 2)) return;
-      p.setAttribute('opacity', '0.2');
+      p.setAttribute('opacity', '0.5');
     });
     // Флаги (ShowWithBeams) — SMuFL-глифы U+E240–U+E24F; точка
     // прибавления пунктирной ноты — U+E1E7 (0.980: на снимке владельца
     // она оставалась полной чёрной кляксой на фоне приглушённого ритма).
     svgRoot.querySelectorAll('text').forEach((t) => {
       const code = (String(t.textContent || '').trim()).codePointAt(0);
-      if ((code >= 0xe240 && code <= 0xe24f) || code === 0xe1e7) t.setAttribute('opacity', '0.2');
+      if ((code >= 0xe240 && code <= 0xe24f) || code === 0xe1e7) t.setAttribute('opacity', '0.5');
     });
   } catch (_) {}
 }
@@ -27851,7 +27851,7 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
           });
         }
       }
-      // 0.978: длительности приглушены (непрозрачность 20% с 0.979) у всех
+      // 0.978: длительности приглушены (непрозрачность 50% с 0.981) у всех
       // вставок — блоков, ячеек и Ленты (в 0.977 был гейт только на
       // блоки). Детект — в tabThumbDimSvgDurations; тот же помощник
       // работает в редакторе после рендера alphaTab.
@@ -28503,16 +28503,54 @@ function tabThumbStretchSnapshot(svg) {
   const texts = Array.from(svg.querySelectorAll('text')).map((el) => {
     const origTransform = el.getAttribute ? el.getAttribute('transform') : null;
     let cx = NaN;
+    let anchor = NaN;
     try {
       const bb = el.getBBox();
       cx = bb.x + bb.width / 2;
+      let lx = bb.x;
       if (origTransform && el.transform && el.transform.baseVal && el.transform.baseVal.consolidate) {
         const cons = el.transform.baseVal.consolidate();
         const m = cons && cons.matrix;
-        if (m) cx = m.a * cx + m.c * (bb.y + bb.height / 2) + m.e;
+        if (m) {
+          cx = m.a * cx + m.c * (bb.y + bb.height / 2) + m.e;
+          lx = m.a * lx + m.c * bb.y + m.e;
+        }
+      }
+      // 0.981: флажок и точка прибавления при зуме якорятся не на свой
+      // центр (он далеко от штиля — глиф отрывался/уезжал при k<1), а на
+      // центр ближайшего штиля слева. Координаты штилей — корневые,
+      // глиф — в пространстве родителя (g.at с translate): перевод через
+      // суммарный translate предков. Не-translate предок — прежний путь.
+      const codeT = (String(el.textContent || '').trim()).codePointAt(0);
+      const isFlagDot = (codeT >= 0xe240 && codeT <= 0xe24f) || codeT === 0xe1e7;
+      if (isFlagDot && Number.isFinite(cx) && Number.isFinite(lx)) {
+        let ancTx = 0;
+        let ancOk = true;
+        let node = el.parentElement;
+        while (node && node !== svg) {
+          const tr = node.getAttribute ? node.getAttribute('transform') : null;
+          if (tr) {
+            const segs = tr.match(/translate\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?\s*\)/g) || [];
+            const rest = tr.replace(/translate\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?\s*\)/g, '').replace(/[\s;]/g, '');
+            if (!segs.length || rest) { ancOk = false; break; }
+            segs.forEach((sg) => {
+              const mm2 = sg.match(/translate\(\s*(-?[\d.]+)/);
+              ancTx += mm2 ? (parseFloat(mm2[1]) || 0) : 0;
+            });
+          }
+          node = node.parentElement;
+        }
+        if (ancOk) {
+          const glyphLeftRoot = ancTx + lx;
+          let best = null;
+          tall.forEach((tt) => {
+            if (tt.center <= glyphLeftRoot + 2 && (!best || tt.center > best.center)) best = tt;
+          });
+          if (best) anchor = best.center - ancTx;
+        }
       }
     } catch (_) {}
-    return { el, cx, origTransform };
+    return { el, cx, anchor, origTransform };
   });
   // 0.970: горизонтальные отрезки струн по строкам (y) — разрывы
   // вокруг цифр пересчитываются в UpdateOne от исходных x/width.
@@ -28567,7 +28605,10 @@ function tabThumbStretchUpdateOne(rec) {
   const fmt = (v) => String(Math.round(v * 10000) / 10000);
   rec.texts.forEach((tx) => {
     if (!tx.el.setAttribute || !Number.isFinite(tx.cx)) return;
-    const mine = 'translate(' + fmt(tx.cx) + ' 0) scale(' + fmt(k) + ' 1) translate(' + fmt(-tx.cx) + ' 0)';
+    // 0.981: флажок/точка — вокруг якоря на штиле (см. снимок), цифры
+    // и паузы — как прежде, вокруг своего центра.
+    const axT = Number.isFinite(tx.anchor) ? tx.anchor : tx.cx;
+    const mine = 'translate(' + fmt(axT) + ' 0) scale(' + fmt(k) + ' 1) translate(' + fmt(-axT) + ' 0)';
     tx.el.setAttribute('transform', tx.origTransform ? mine + ' ' + tx.origTransform : mine);
   });
   const leftTo = rec.vbX + rec.leftInsetPx / sx;
