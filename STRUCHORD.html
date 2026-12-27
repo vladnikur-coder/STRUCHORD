@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.983</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.984</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -27535,6 +27535,26 @@ function tabThumbRemapSvgX(clone, remap) {
       return b ? b.x + b.width / 2 : NaN;
     } catch (_) { return NaN; }
   };
+  // 0.984: пары «исходная кромка -> новая кромка» вертикальных
+  // rect'ов — для снапа концов балок (ветка path ниже). Только
+  // rect'ы без transform (их ветка тоже сдвигает по центру);
+  // координаты глобальные — с тем же ancTx.
+  const stemEdgePairs = [];
+  clone.querySelectorAll('rect').forEach((el) => {
+    try {
+      if (el.closest && el.closest('defs')) return;
+      if (el.getAttribute('transform')) return;
+      const ex = parseFloat(el.getAttribute('x'));
+      const ew = parseFloat(el.getAttribute('width'));
+      const eh = parseFloat(el.getAttribute('height'));
+      if (!Number.isFinite(ex) || !Number.isFinite(ew) || !Number.isFinite(eh)) return;
+      if (!(ew > 0) || !(eh > 3 * ew) || !(eh > 6)) return;
+      const Txr = ancTx(el);
+      const FTr = Txr ? (v) => F(v + Txr) - Txr : F;
+      const newL = FTr(ex + ew / 2) - ew / 2;
+      stemEdgePairs.push({ o: Txr + ex, n: Txr + newL }, { o: Txr + ex + ew, n: Txr + newL + ew });
+    } catch (_) {}
+  });
   clone.querySelectorAll('path, text, rect, line, circle, ellipse, polygon, polyline, use').forEach((el) => {
     try {
       if (el.closest && el.closest('defs')) return;
@@ -27546,6 +27566,29 @@ function tabThumbRemapSvgX(clone, remap) {
       if (tag === 'path') {
         const dAttr = el.getAttribute('d');
         const centerX = tabThumbPathCenterX(dAttr);
+        // 0.984: балка-полигон — концы ровно по кромкам штилей.
+        // Часть балок alphaTab печатает с собственным translate(...)
+        // (координаты локальные), хвост z у remapPathD даёт null —
+        // путь лишь сдвигался целиком по центру и в taper-зонах
+        // концы уезжали от кромок. Снапим эффективные x (локальный
+        // + свой translate + ancTx) к ближайшей паре кромок.
+        const ownTxB = tabThumbPathOwnTx(el);
+        const beamLike = !!dAttr && /z\s*$/i.test(dAttr) && !/[CSTQA]/i.test(dAttr);
+        if (beamLike && stemEdgePairs.length && ownTxB !== null) {
+          const baseTx = Tx + ownTxB;
+          const mapBeam = (v) => {
+            const gv = v + baseTx;
+            let bestD = Infinity;
+            let bestN = null;
+            for (let i = 0; i < stemEdgePairs.length; i++) {
+              const dd = Math.abs(gv - stemEdgePairs[i].o);
+              if (dd <= 5 && dd < bestD) { bestD = dd; bestN = stemEdgePairs[i].n; }
+            }
+            return bestN === null ? F(gv) - baseTx : bestN - baseTx;
+          };
+          const ndB = tabThumbRemapPathD(dAttr.replace(/\s*z\s*$/i, ''), mapBeam);
+          if (ndB !== null) { el.setAttribute('d', ndB + ' Z'); return; }
+        }
         if (hasT) { shiftEl(el, Number.isFinite(centerX) ? centerX : bboxCx(el)); return; }
         const nd = tabThumbRemapPathD(dAttr, FT);
         if (nd === null) shiftEl(el, Number.isFinite(centerX) ? centerX : bboxCx(el));
@@ -27559,9 +27602,21 @@ function tabThumbRemapSvgX(clone, remap) {
         if (hasT) { shiftEl(el, num('x') + (Number.isFinite(num('width')) ? num('width') : 0) / 2); return; }
         const x = num('x');
         const w = num('width');
+        const hRect = num('height');
         if (Number.isFinite(x)) {
-          el.setAttribute('x', fmt(FT(x)));
-          if (Number.isFinite(w) && w >= 0) el.setAttribute('width', fmt(Math.max(0, FT(x + w) - FT(x))));
+          // 0.984: вертикальные rect'ы (штилы и тактовые черты,
+          // h > 3w и h > 6) НЕ сжимаем производной ремапа. Ширина
+          // FT(x+w)-FT(x) в taper-зонах краёв блока (0.976) делала
+          // штили у краёв тоньше прочих (в Safari — до ~3 раз).
+          // Сдвигаем по центру, ширину сохраняем — как тексты.
+          // Концы балок при этом снапятся на новые кромки (ветка
+          // path выше), иначе балка выступала бы за штиль.
+          if (Number.isFinite(w) && w >= 0 && Number.isFinite(hRect) && hRect > 3 * w && hRect > 6) {
+            el.setAttribute('x', fmt(FT(x + w / 2) - w / 2));
+          } else {
+            el.setAttribute('x', fmt(FT(x)));
+            if (Number.isFinite(w) && w >= 0) el.setAttribute('width', fmt(Math.max(0, FT(x + w) - FT(x))));
+          }
         }
       } else if (tag === 'line') {
         if (hasT) { shiftEl(el, bboxCx(el)); return; }
@@ -28459,7 +28514,10 @@ function tabThumbStretchSnapshot(svg) {
       w: parseFloat(r.getAttribute('width')), h: parseFloat(r.getAttribute('height')),
     };
     if (!Number.isFinite(g.x) || !Number.isFinite(g.y) || !Number.isFinite(g.w) || !Number.isFinite(g.h)) return;
-    if (!(g.w > 0) || !(g.h > 3 * g.w)) return;
+    // 0.984: щепки линий стана (h~1.5 при w~0.1 в сжатых taper-
+    // зонах) — не вертикали: иначе они попадали в mid и тянули
+    // transform'ы и кромки балок.
+    if (!(g.w > 0) || !(g.h > 3 * g.w) || !(g.h > 6)) return;
     const center = g.x + g.w / 2;
     // Rect за пределами viewBox не учитываем (служебная зона слева).
     if (center < vb.x || center > vb.x + vbW) return;
@@ -28576,7 +28634,10 @@ function tabThumbStretchSnapshot(svg) {
   hGroups.forEach((segs) => segs.sort((a, b) => a.x0 - b.x0));
   // 0.970: пути (балки) — концы на краях штилей двигает UpdateOne;
   // лиги/бенды не трогаем (у них нет хвостового z — см. UpdateOne).
-  const paths = Array.from(svg.querySelectorAll('path')).map((el) => ({ el, origD: el.getAttribute('d') }));
+  // 0.984: ownTx — собственный translate-only сдвиг пути (балки
+    // alphaTab частично локальны): UpdateOne сравнивает с кромками
+    // штилей эффективные координаты.
+  const paths = Array.from(svg.querySelectorAll('path')).map((el) => ({ el, origD: el.getAttribute('d'), ownTx: tabThumbPathOwnTx(el) }));
   const rec = {
     svg, vbX: vb.x, vbW, vbH, heightPx: baseCh, sy: baseCh / vbH,
     origPAR: svg.getAttribute('preserveAspectRatio'),
@@ -28595,6 +28656,26 @@ function tabThumbStretchSnapshot(svg) {
   // <text> их не гарантирует) — только атрибут в UpdateOne.
   return rec;
 }
+// 0.984: суммарный translate собственного transform элемента (только
+// translate-сегменты). Нет transform — 0; есть нетранслейтовые
+// команды — null (элемент не трогаем: его локальные координаты
+// несопоставимы с корневыми без матрицы).
+function tabThumbPathOwnTx(el) {
+  if (!el || !el.getAttribute) return 0;
+  const tr = el.getAttribute('transform');
+  if (!tr) return 0;
+  if (/scale|rotate|matrix|skew/i.test(tr)) return null;
+  const segs = tr.match(/translate\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?\s*\)/g) || [];
+  const rest = tr.replace(/translate\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?\s*\)/g, '').replace(/[\s;]/g, '');
+  if (!segs.length || rest) return null;
+  let sum = 0;
+  segs.forEach((sg) => {
+    const mm = sg.match(/translate\(\s*(-?[\d.]+)/);
+    sum += mm ? (parseFloat(mm[1]) || 0) : 0;
+  });
+  return sum;
+}
+
 function tabThumbStretchUpdateOne(rec) {
   const svg = rec.svg;
   if (!svg.isConnected) return false;
@@ -28653,6 +28734,9 @@ function tabThumbStretchUpdateOne(rec) {
       edges.push({ x: r.center + hw, nx: r.center + hw * k });
     });
     if (edges.length) {
+      // 0.984: допуск прежний (0.3) — снапнутые при печати концы
+      // балок совпадают с кромками точно; шире — нельзя (стрелка
+      // бенда в 0.36 от кромки не должна двигаться, см. страж).
       const mapX = (x) => {
         for (let i = 0; i < edges.length; i++) {
           if (Math.abs(x - edges[i].x) <= 0.3) return edges[i].nx;
@@ -28664,9 +28748,22 @@ function tabThumbStretchUpdateOne(rec) {
         // Только балки-полигоны: пути с кривыми/дугами (лиги)
         // не трогаем вовсе, даже если замкнуты хвостовым z.
         if (/[CSTQA]/i.test(p.origD)) return;
+        // 0.984: балки с собственным translate — d локальный,
+        // кромки корневые: матчим эффективную координату и пишем
+        // обратно локальную. Нетранслейтовый transform (null) —
+        // путь не трогаем. ownTx нет (ручные записи) — как раньше.
+        if (p.ownTx === null) return;
+        const txP = p.ownTx || 0;
+        const mapXP = txP ? (x) => {
+          const e = x + txP;
+          for (let i = 0; i < edges.length; i++) {
+            if (Math.abs(e - edges[i].x) <= 0.3) return edges[i].nx - txP;
+          }
+          return x;
+        } : mapX;
         const stripped = p.origD.replace(/\s*z\s*$/i, '');
         let nd = null;
-        try { nd = tabThumbRemapPathD(stripped, mapX); } catch (_) {}
+        try { nd = tabThumbRemapPathD(stripped, mapXP); } catch (_) {}
         if (nd !== null && nd !== undefined) p.el.setAttribute('d', nd + ' Z');
       });
     }
@@ -28809,7 +28906,10 @@ function tabThumbOnResize() {
           if (printedW > 0 && base > 0 && Math.abs(base - printedW) > 8) {
             delete el.dataset.thumbDone;
             delete el.dataset.thumbW;
-            delete el.dataset.thumbRefH;
+            // 0.984: thumbRefH НЕ сбрасываем: высота тела в момент скана —
+            // от старой печати (height:auto), и аспект ar от неё уезжал
+            // (viewBox перепечати сжимался, контент обрезался краем).
+            // Опорная высота первой печати стабильна на всех ширинах.
             anyCleared = true;
           }
         });

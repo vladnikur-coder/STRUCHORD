@@ -825,6 +825,7 @@ const oneBar = [
     extractFn('tabThumbStretchAfterPrint'),
     extractFn('tabThumbZoomFactor'),
     extractFn('tabThumbRemapPathD'),
+    extractFn('tabThumbPathOwnTx'),
   ].join('\n');
   const mkRect = (x, w, h) => {
     const attrs = { x: String(x), y: '10', width: String(w), height: String(h) };
@@ -958,8 +959,9 @@ const oneBar = [
       removeAttribute: (n) => { delete attrs[n]; },
     };
   };
-  const mkPath = (d) => {
+  const mkPath = (d, tr) => {
     const attrs = { d };
+    if (tr) attrs.transform = tr;
     return {
       getAttribute: (n) => (n in attrs ? attrs[n] : null),
       setAttribute: (n, v) => { attrs[n] = String(v); },
@@ -1001,13 +1003,16 @@ const oneBar = [
   // перед переписью и возвращён как Z; лига без z и стрелка бенда
   // в 0.36 от края не тронуты; путь с относительной командой — null.
   const beamPath = mkPath('M 11.36 100 L 111.36 100 L 111.36 104 L 11.36 104 z');
+  // 0.984: балка с собственным translate — d локальный (эффективные
+  // концы те же 11.36/111.36), концы уезжают вместе со штилями.
+  const beamTxPath = mkPath('M 111.36 100 L 211.36 100 L 211.36 104 L 111.36 104 z', 'translate(-100 0)');
   const tiePath = mkPath('M 11.36 50 C 20 55, 30 55, 40 50');
   const tieZPath = mkPath('M 11.36 50 C 20 55, 30 55, 40 50 z');
   const arrowPath = mkPath('M 174.41 10 L 164.07 20 L 174.41 20 z');
   const relPath = mkPath('M 11.36 100 l 5 0 z');
   const svg4 = mkSvgFake(
     [mkRect(0, 1.8, 83), mkRect(10, 1.36, 56), mkRect(110, 1.36, 56), mkRect(172.69, 1.36, 56), mkRect(198, 1.8, 83)],
-    [], [beamPath, tiePath, tieZPath, arrowPath, relPath],
+    [], [beamPath, beamTxPath, tiePath, tieZPath, arrowPath, relPath],
   );
   const rec4 = api.tabThumbStretchSnapshot(svg4);
   svg4.clientWidth = 100; // k=2
@@ -1017,9 +1022,11 @@ const oneBar = [
   assert.strictEqual(tieZPath.getAttribute('d'), 'M 11.36 50 C 20 55, 30 55, 40 50 z', 'замкнутая лига с кривыми не тронута');
   assert.ok(arrowPath.getAttribute('d').includes('174.41') && !arrowPath.getAttribute('d').includes('174.73'), 'стрелка бенда в 0.36 от края штиля не двинута');
   assert.strictEqual(relPath.getAttribute('d'), 'M 11.36 100 l 5 0 z', 'относительная команда: null в d не записан');
+  assert.strictEqual(beamTxPath.getAttribute('d'), 'M 112.04 100 L 212.04 100 L 212.04 104 L 112.04 104 Z', '0.984: балка с translate — концы в эффективной координате, d локальный');
   api.setRecs([rec4]);
   api.teardownTabThumbZoomStretch();
   assert.strictEqual(beamPath.getAttribute('d'), 'M 11.36 100 L 111.36 100 L 111.36 104 L 11.36 104 z', 'снятие: исходный d балки возвращён');
+  assert.strictEqual(beamTxPath.getAttribute('d'), 'M 111.36 100 L 211.36 100 L 211.36 104 L 111.36 104 z', '0.984: снятие возвращает локальный d балки с translate');
   ok('Жест зума: снимок, компенсация текста/вертикалей при растяжении и сжатии, полное снятие (0.968/0.969/0.970)');
 }
 
