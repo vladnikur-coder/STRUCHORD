@@ -17138,7 +17138,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.982</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.983</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28319,6 +28319,9 @@ function tabThumbApply(el, payload) {
   const card = el.closest ? el.closest('.tab-insert') : null;
   // 0.976: слоты ховера блока — по настоящим тактовым чертам новой картинки.
   try { if (card && typeof tabSyncBlockBarSlots === 'function') tabSyncBlockBarSlots(card); } catch (_) {}
+  // 0.983: наблюдатель слотов — на карточку и новый svg (старый отключается
+  // внутри tabObserveBlockBarSlots при смене svg).
+  try { if (card && typeof tabObserveBlockBarSlots === 'function') tabObserveBlockBarSlots(card); } catch (_) {}
   const root = card || el.parentElement || el;
   const ticks = root.querySelector('[data-tab-ticks]');
   if (ticks) ticks.setAttribute('style', payload.ticks || '');
@@ -29001,6 +29004,14 @@ function tabThumbInit() {
   if (tabThumbObserver || typeof MutationObserver === 'undefined') return;
   tabThumbObserver = new MutationObserver((records) => {
     for (const rec of records) {
+      // 0.983: убранные узлы — снять наблюдение слотов с удалённых
+      // карточек/svg (пересоздание сетки в render, перепечать картинки),
+      // чтобы наблюдатель не держал мёртвые цели.
+      if (rec.removedNodes && rec.removedNodes.length) {
+        for (let i = 0; i < rec.removedNodes.length; i++) {
+          try { tabCleanupRemovedBarSlotObservers(rec.removedNodes[i]); } catch (_) {}
+        }
+      }
       if (!rec.addedNodes || !rec.addedNodes.length) continue;
       for (let i = 0; i < rec.addedNodes.length; i++) {
         const node = rec.addedNodes[i];
@@ -30602,6 +30613,149 @@ function tabThumbInternalBarlineClientCenters(svg) {
   } catch (_) { return []; }
 }
 
+// 0.983: слоты ховера тактов (.tab-bar-slot) стоят в пикселях, а смена
+// масштаба интерфейса (setUiScale, токен --ui-scale) меняет rem-геометрию
+// карточки и svg БЕЗ window resize — старые пиксели слотов перестают
+// совпадать с тактовыми чертами. Один общий ResizeObserver на все блоки:
+// карточка и её .tab-thumb svg; в колбэке слоты пересчитываются тем же
+// tabSyncBlockBarSlots в ближайшем кадре (rAF, один расчёт на карточку).
+// После перепечати картинки наблюдается новый svg, старый отключается;
+// удалённые карточки (render пересоздаёт сетку) отключаются в
+// tabCleanupRemovedBarSlotObservers — наблюдатель один и на render не
+// накапливается.
+let tabBarSlotResizeObserver = null;
+const tabBarSlotObserverStates = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+
+function tabBarSlotObserverStateFor(card, create) {
+  if (!card || !tabBarSlotObserverStates) return null;
+  let st = tabBarSlotObserverStates.get(card);
+  if (!st && create) {
+    st = { cardObserved: false, svg: null, raf: 0, rafKind: '' };
+    tabBarSlotObserverStates.set(card, st);
+  }
+  return st || null;
+}
+
+function tabBarSlotCancelScheduledSync(st) {
+  if (!st || !st.raf) return;
+  if (st.rafKind === 'timeout') { try { clearTimeout(st.raf); } catch (_) {} }
+  else if (typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(st.raf); } catch (_) {} }
+  st.raf = 0;
+  st.rafKind = '';
+}
+
+// Пересчёт слотов одной карточки — не чаще одного раза на кадр.
+function tabScheduleBlockBarSlotSync(card) {
+  if (!card || !card.isConnected) return;
+  const st = tabBarSlotObserverStateFor(card, true);
+  if (!st || st.raf) return;
+  const run = () => {
+    st.raf = 0;
+    st.rafKind = '';
+    if (card.isConnected) { try { tabSyncBlockBarSlots(card); } catch (_) {} }
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    st.rafKind = 'raf';
+    st.raf = requestAnimationFrame(run);
+  } else {
+    st.rafKind = 'timeout';
+    st.raf = setTimeout(run, 16);
+  }
+}
+
+function tabEnsureBlockBarSlotObserver() {
+  if (tabBarSlotResizeObserver) return tabBarSlotResizeObserver;
+  if (typeof ResizeObserver !== 'function') return null;
+  tabBarSlotResizeObserver = new ResizeObserver((entries) => {
+    const cards = new Set();
+    (entries || []).forEach((en) => {
+      const t = en && en.target;
+      if (!t) return;
+      let card = null;
+      try {
+        card = (t.classList && t.classList.contains('tab-insert'))
+          ? t
+          : (t.closest ? t.closest('.tab-insert') : null);
+      } catch (_) { card = null; }
+      if (card) cards.add(card);
+    });
+    cards.forEach((card) => {
+      // 0.983: во время жеста зума квадратов svg тянется каждый кадр —
+      // слоты на этот момент уже пересчитает дебаунс applySquareZoom
+      // (scheduleTabBlockBarSlotSync); здесь кадр не тратим.
+      let zooming = false;
+      try { zooming = typeof isZoomingNow !== 'undefined' && !!isZoomingNow; } catch (_) {}
+      if (zooming) return;
+      tabScheduleBlockBarSlotSync(card);
+    });
+  });
+  return tabBarSlotResizeObserver;
+}
+
+// Наблюдать карточку блока и её текущую .tab-thumb svg: повторные вызовы
+// ничего не меняют, у нового svg старый отключается.
+function tabObserveBlockBarSlots(card) {
+  if (!card || !card.querySelector || !card.isConnected) return;
+  let slot = null;
+  try { slot = card.querySelector(':scope > .tab-bar-slot'); } catch (_) {}
+  if (!slot) return;
+  const observer = tabEnsureBlockBarSlotObserver();
+  if (!observer) return;
+  const st = tabBarSlotObserverStateFor(card, true);
+  if (!st) return;
+  if (!st.cardObserved) {
+    try { observer.observe(card); st.cardObserved = true; } catch (_) {}
+  }
+  let svg = null;
+  try { svg = card.querySelector('.tab-thumb svg'); } catch (_) {}
+  if (st.svg !== svg) {
+    if (st.svg) { try { observer.unobserve(st.svg); } catch (_) {} }
+    st.svg = svg || null;
+    if (svg) { try { observer.observe(svg); } catch (_) {} }
+  }
+}
+
+// Снятие наблюдения с удалённых узлов: render() пересоздаёт сетку
+// (container.innerHTML=''), перепечать меняет svg внутри тела карточки.
+// Вызывается из MutationObserver tabThumbInit по removedNodes. Узел,
+// уже вернувшийся в документ (перенос перетаскиванием), не трогаем.
+function tabCleanupRemovedBarSlotObservers(node) {
+  if (!node || node.nodeType !== 1 || !tabBarSlotResizeObserver || !tabBarSlotObserverStates) return;
+  const observer = tabBarSlotResizeObserver;
+  try {
+    const cards = [];
+    if (node.classList && node.classList.contains('tab-insert')) cards.push(node);
+    if (node.querySelectorAll) {
+      node.querySelectorAll('.tab-insert').forEach((c) => cards.push(c));
+    }
+    cards.forEach((card) => {
+      if (card.isConnected) return;
+      const st = tabBarSlotObserverStates.get(card);
+      if (!st) return;
+      tabBarSlotCancelScheduledSync(st);
+      if (st.cardObserved) { try { observer.unobserve(card); } catch (_) {} }
+      if (st.svg) { try { observer.unobserve(st.svg); } catch (_) {} }
+      tabBarSlotObserverStates.delete(card);
+    });
+    // svg мог уйти один, без карточки (перепечать): снять его наблюдение,
+    // у живой карточки при этом не трогать актуальный svg.
+    const svgs = [];
+    if (node.tagName && String(node.tagName).toLowerCase() === 'svg') svgs.push(node);
+    if (node.querySelectorAll) node.querySelectorAll('svg').forEach((s) => svgs.push(s));
+    svgs.forEach((svg) => {
+      if (svg.isConnected) return;
+      let inThumb = false;
+      try { inThumb = !!(svg.closest && svg.closest('.tab-thumb')); } catch (_) {}
+      if (!inThumb) return;
+      try { observer.unobserve(svg); } catch (_) {}
+      let card = null;
+      try { card = svg.closest ? svg.closest('.tab-insert') : null; } catch (_) {}
+      const st = card ? tabBarSlotObserverStates.get(card) : null;
+      if (st && st.svg === svg) st.svg = null;
+    });
+  } catch (_) {}
+}
+
 function syncAllTabBlockBarSlots() {
   try {
     document.querySelectorAll('.squares-list .tab-insert').forEach((c) => {
@@ -30685,6 +30839,9 @@ function tabSyncBlockBarSlots(card, layout) {
   if (!card || !card.querySelectorAll) return;
   const slots = card.querySelectorAll(':scope > .tab-bar-slot');
   if (!slots || !slots.length) return;
+  // 0.983: карточка со слотами — под ResizeObserver (смена масштаба
+  // интерфейса без window resize); вызов идемпотентен.
+  try { tabObserveBlockBarSlots(card); } catch (_) {}
   const cr = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
   const cw = cr && cr.width > 0 ? cr.width : card.clientWidth;
   if (!(cw > 0)) return;
@@ -30696,10 +30853,20 @@ function tabSyncBlockBarSlots(card, layout) {
     const centers = tabThumbInternalBarlineClientCenters(thumbSvg)
       .filter((x) => x > cr.left + 3 && x < cr.right - 3);
     if (centers.length === slots.length - 1) {
-      const splits = centers.map((x) => Math.round(x - cr.left));
+      // 0.983: слот позиционируется от padding box карточки, а центр
+      // черты — клиентский: без поправки на рамку граница подсветки
+      // уезжала вправо на толщину рамки (1.25 px при ui 125%, 3 px при 300%).
+      let borderL = 0, borderR = 0;
+      try {
+        const cs = getComputedStyle(card);
+        borderL = parseFloat(cs.borderLeftWidth) || 0;
+        borderR = parseFloat(cs.borderRightWidth) || 0;
+      } catch (_) {}
+      const splits = centers.map((x) => Math.round(x - cr.left - borderL));
+      const innerRight = Math.max(1, Math.round(cw - borderL - borderR));
       for (let i = 0; i < slots.length; i += 1) {
         const left = i === 0 ? 0 : splits[i - 1];
-        const right = i === slots.length - 1 ? Math.round(cw) : splits[i];
+        const right = i === slots.length - 1 ? innerRight : splits[i];
         slots[i].style.left = left + 'px';
         slots[i].style.width = Math.max(1, right - left) + 'px';
       }
