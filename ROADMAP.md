@@ -1,7 +1,7 @@
 # STRUCHORD — ROADMAP (План развития и активный бэклог)
 
 Документ заведён: **2026-08-25** | Актуальная дата проекта: **2026-12-24**
-Текущая версия приложения: **0.991** (`struchord-v991`)
+Текущая версия приложения: **0.992** (`struchord-v992`)
 
 ## Критерии идеального таба (B-137, эталон приёмки таб-миниатюр)
 
@@ -19,6 +19,8 @@
 10. **Интерактив совпадает с картинкой:** ховер и клик по такту блока попадают в тот такт, чья черта видна под границей подсветки; ничего не выходит за карточку и не перекрывает счёт.
 
 ## Активность
+
+**0.992 · таб-ячейки Ленты в Page-режиме alphaTab (без сжатия влево):** в `renderTabInsertHtml` (`inTimeline`) флаг `feedEditor = 1` перенесён наружу из `if (!isCell)`, чтобы таб-ячейки Ленты не оставались в `HorizontalScreen` (`stretchForce = 0`). Патч `dev/tools/patch-timeline-tab-feed-editor-0992.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `dcac4363980bab5a3ec95fedc86c9d8a624008b6ba0c9b1e73d604b00183fe61`, 7032110 байт; `sw.js` `struchord-v992`.
 
 **0.991 · тот же #timelinePlayhead (полная высота) на точных нотах таба:** вместо cell-height `.tl-tab-cursor` по точным позициям нот таба двигается сам общий `#timelinePlayhead` (`style.left`), в `clearTimelineTabPlayback` сбрасывается в `''`; скрытие `.timeline-playhead` снято. Патч `dev/tools/patch-timeline-playhead-size-0991.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `d0c8384feeed88ee52d1830bc8b61223dedb7f030901bba0efc14048e4387aa5`, 7031923 байт; `sw.js` `struchord-v991`.
 

@@ -1,3 +1,15 @@
+## 0.992 · 2026-12-28 · таб-ячейки Ленты в Page-режиме alphaTab (без сжатия влево)
+
+**Основание:** снимок владельца после `0.991` — таб-ячейки в Ленте оказывались узкими и прижатыми к левому краю с пустым местом справа. Причина: в `0.988` для `inTimeline` ячеек были включены `nat = 1, dur = 1`, но без `feedEditor = 1`, поэтому `tabThumbRenderPayload` оставлял `visualHorizontal = true` (`LayoutMode.Horizontal`, `stretchForce = 0`, `justifyLastSystem = false`).
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-tab-feed-editor-0992.py`):**
+- В `renderTabInsertHtml` флаг `thumbSpecObj.feedEditor = 1` теперь выставляется для всех табов Ленты (`inTimeline`), включая ячейки (`isCell`). Они рисуются в том же `LayoutMode.Page` (`stretchForce = 2`, `justifyLastSystem = true`), что и блоки Ленты и ячейки редактора.
+- Версия поднята парой: `STRUCHORD · ver 0.992` + `sw.js` `struchord-v992`.
+
+**Примечание по Google Drive:** файл `Песни Struchord/Звери - Дожди-Пистолеты.struchord` на диске датирован `2026-11-30` и не содержит таб-вставок (только аккорды). Для диагностики пустого `TAB · N нот` в редакторе нужен актуальный файл песни с табами.
+
+**Проверки:** `check-versions.js` — OK (0.992 / `struchord-v992`); `check-html-syntax.js` — `scripts checked: 12, inert blocks checked: 6, failures: 0`. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `dcac4363980bab5a3ec95fedc86c9d8a624008b6ba0c9b1e73d604b00183fe61`, 7032110 байт.
+
 ## 0.991 · 2026-12-28 · тот же #timelinePlayhead (полная высота) на точных нотах таба
 
 **Основание:** замечание владельца после `0.990`: курсор стал оранжевым и плывёт по нотам, но при переходе на таб меняется в размере (высота `.tl-tab-cursor` была ограничена высотой ячейки, а не всей Ленты).
