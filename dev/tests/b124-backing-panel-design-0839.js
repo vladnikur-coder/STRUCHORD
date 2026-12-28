@@ -195,7 +195,7 @@ function parseColor(value) {
         // Не выходит ли что-то за правый край вьюпорта.
         const overflow = [];
         const limit = window.innerWidth;
-        document.querySelectorAll('#btDrawer *, #btMixerBlock *').forEach((el) => {
+        document.querySelectorAll('#btDrawer *').forEach((el) => {
           const r = el.getBoundingClientRect();
           if (r.width && (r.right > limit + 1 || r.left < -1)) {
             overflow.push({ cls: String(el.className || el.tagName).slice(0, 48), right: px(r.right), left: px(r.left) });
@@ -217,13 +217,16 @@ function parseColor(value) {
           previewBtn: styleOf('#btDrawer [data-bt-action="preview"]',
             ['min-height', 'border-radius', 'font-weight', 'font-size']),
           barInput: styleOf('#btBarInput', ['min-height', 'height', 'border-radius', 'font-weight']),
-          speed: styleOf('#btSpeed', ['accent-color', 'height']),
+          speedAbsent: !document.getElementById('btSpeed') && !document.getElementById('btVolume'),
+          waveBottom: (() => { const el = document.querySelector('#btWaveViewport'); return el ? px(el.getBoundingClientRect().bottom) : null; })(),
+          zoomTop: (() => { const el = document.querySelector('#btDrawer [aria-label="Масштаб волны"]'); return el ? px(el.getBoundingClientRect().top) : null; })(),
+          mixerRows: document.querySelectorAll('#btDrawer [data-mix-row]').length,
+          hintMore: !!document.querySelector('#btDrawer .bt-hint-more'),
           zoom: styleOf('#btZoom', ['max', 'accent-color']),
-          mixerRow: rectOf('#btMixerBlock .bt-mixer-row'),
-          mixerMute: styleOf('#btMixerBlock [data-bt-mute]', ['width', 'height', 'flex']),
-          mixerSolo: styleOf('#btMixerBlock [data-bt-solo]', ['width', 'height']),
-          mixerVol: styleOf('#btMixerBlock [data-bt-volume]', ['accent-color', 'flex-grow', 'width']),
-          mixerMenuBtn: rectOf('#btMixerBlock [data-bt-menu]'),
+          mixerRow: rectOf('#btDrawer [data-mix-row="playback"]'),
+          mixerMute: styleOf('#btDrawer [data-mix-mute="playback"]', ['width', 'height', 'flex']),
+          mixerSolo: styleOf('#btDrawer [data-mix-solo="playback"]', ['width', 'height']),
+          mixerVol: styleOf('#btDrawer [data-mix-vol="playback"]', ['accent-color', 'flex-grow', 'width']),
           transportBtn: (function () {
             const el = document.getElementById('btTransportBtn');
             if (!el) return null;
@@ -294,9 +297,11 @@ function parseColor(value) {
         wide.hint.contrast = Math.round(ratio * 100) / 100;
         return ratio >= 4.5;
       })(), wide.hint ? `${wide.hint.contrast}:1 — «${wide.hint.text.slice(0, 60)}…»` : 'нет подсказки');
-      check('в основной подсказке нет «Sync Point» и «Option/Alt»', !!wide.hint &&
-        !/sync\s*point/i.test(wide.hint.text) && !/option|alt/i.test(wide.hint.text),
+      check('0.925: подсказка — одна строка под масштабом, без спойлера «Ещё жесты»', !!wide.hint && !wide.hintMore && /Ctrl/.test(wide.hint.text),
         wide.hint ? wide.hint.text.slice(0, 90) : '');
+      check('0.925: масштаб сразу под волной, микшер из 3 строк, старой скорости нет', !!wide && wide.speedAbsent &&
+        wide.waveBottom != null && wide.zoomTop != null && wide.zoomTop >= wide.waveBottom - 2 && (wide.zoomTop - wide.waveBottom) <= 80 && wide.mixerRows === 3,
+        wide ? JSON.stringify({ speedAbsent: wide.speedAbsent, waveBottom: wide.waveBottom, zoomTop: wide.zoomTop, mixerRows: wide.mixerRows }) : '');
       check('имя файла — заголовком с многоточием и подсказкой', !!wide.fileName &&
         wide.fileName.ellipsis === 'ellipsis' && !!wide.fileName.title &&
         Number(wide.fileName.weight) <= 600,

@@ -295,9 +295,10 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
     tabGuitarCheck.gotExplicit.length === 3 &&
     tabGuitarCheck.gotExplicit.every((f, i) => Math.abs(f - tabGuitarCheck.expected[i]) < 1e-6),
     JSON.stringify(tabGuitarCheck));
-  check('guitar tab insert from player (trackId=null, active guitar track) also uses active track tuning/capo',
+  // 0.915: без явного trackId вставка играет в доменном (песенном) строе, а не активной дорожки.
+  check('guitar tab insert from player (trackId=null) uses domain (song) tuning/capo, not active track',
     tabGuitarCheck.gotNull.length === 3 &&
-    tabGuitarCheck.gotNull.every((f, i) => Math.abs(f - tabGuitarCheck.expected[i]) < 1e-6),
+    tabGuitarCheck.gotNull.every((f, i) => Math.abs(f - tabGuitarCheck.expectedLegacyStrings[i]) < 1e-6),
     JSON.stringify(tabGuitarCheck));
   check('explicit trackId of another instrument does not override guitar domain string frequencies',
     tabGuitarCheck.gotWrongInst.length === 3 &&
@@ -319,9 +320,9 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
       T.setActive(${idsInfo.guitarId});
       pluckString = function(ctx, o){ window.__singleFreqs.push({ freq: o.freq, inst: o.instrument }); };
       window.__singleFreqs = [];
-      playTabNote(0, 2); // строй и капо активной (гитарной dadgad, капо 3) дорожки, лад 2
+      playTabNote(0, 2); // без trackId — доменный (песенный) строй, лад 2
       pluckString = orig;
-      var expectedD2 = window.__tabExpectedOpen[0] * Math.pow(2, 2/12);
+      var expectedD2 = tabInsertStringFreqs(tabInsertDomainFrom(null))[0] * Math.pow(2, 2/12);
       return { gotUke: gotUke, expectedUkeOpen: ['G3','C4','E4','A4'].map(function(n){ return noteToFrequency(n) * Math.pow(2, ${idsInfo.ukeCapoVal}/12); }), single: window.__singleFreqs, expectedSingleFreq: expectedD2 };
     } finally {
       pluckString = orig;
@@ -332,7 +333,7 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
     tabSingleAndUke.gotUke.length === 4 &&
     tabSingleAndUke.gotUke.every((f, i) => Math.abs(f - tabSingleAndUke.expectedUkeOpen[i]) < 1e-6),
     JSON.stringify(tabSingleAndUke));
-  check('playTabNote single tab-note preview uses active track tuning/capo with fret offset (no double capo)',
+  check('playTabNote single tab-note preview uses domain (song) tuning/capo with fret offset (no double capo)',
     tabSingleAndUke.single.length === 1 &&
     Math.abs(tabSingleAndUke.single[0].freq - tabSingleAndUke.expectedSingleFreq) < 1e-6 &&
     tabSingleAndUke.single[0].inst === 'guitar',
@@ -367,7 +368,7 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
       sections[0].squares = sections[0].squares.filter(function(q){ return q.id !== sq.id; });
       T.setActive(${idsInfo.mainId});
     }
-    var open1 = noteToFrequency(window.__tabOpenNotes[1]) * Math.pow(2, ${idsInfo.guitarCapoVal}/12);
+    var open1 = tabInsertStringFreqs(tabInsertDomainFrom(null))[1]; // 0.915: домен без trackId — песенный строй
     return {
       hadRoot: !!root,
       buttonCount: buttons.length,
@@ -421,7 +422,7 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
     check('tabInsertEditNotes still edits saved tab-insert notes off-editor (fret 6 -> 3 on the string)',
       offOk === true && savedFret === 3, JSON.stringify({ offOk, savedFret }));
   }
-  check('tab note preview while editor open (tabPlayNoteAtEditor) uses track tuning/capo of guitar domain',
+  check('tab note preview while editor open (tabPlayNoteAtEditor) uses guitar domain (song) tuning/capo',
     editorInfo.played.length === 1 && Math.abs(editorInfo.played[0] - editorInfo.expectedOpen1) < 1e-6,
     JSON.stringify(editorInfo));
 

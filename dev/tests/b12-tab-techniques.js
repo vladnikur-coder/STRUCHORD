@@ -500,6 +500,187 @@ function gpNotes(bytes, format) {
       run('JSON.stringify(tabInsertEditorState.draft) === __fallbackBefore'),
       true,
     );
+    // 0.921 (B-137 волна 2, шаг 1): таб-нота звучит как щипок перебора своей
+    // струны — громкость/яркость/панорама по струне, звон не короче переборного,
+    // а приёмы (pm/staccato/dead/акцент/легато) поверх этой базы прежние.
+    const pickOpts = (notes, domain, freqs, index = 0, total = 4, unit = 0.5) => run(
+      `(() => {
+        const ev = tabTechPerformance(__tech.notes, __tech.total)[__tech.index];
+        const o = tabTechSoundOptions(ev, __tech.unit, __tech.freqs, 0, undefined, __tech.domain);
+        if (!o) return null;
+        const r = (v) => Math.round(v * 1e6) / 1e6;
+        return { gain: r(o.gain), brightness: r(o.brightness), pan: r(o.pan), duration: r(o.duration), instrument: o.instrument || null, skipAttack: r(o.skipAttack || 0) };
+      })()`,
+      { notes, domain, freqs, index, total, unit },
+    );
+    const GTR_FREQS = [82.41, 110, 146.83, 196, 246.94, 329.63];
+    const GTR_DOM = { instrument: 'guitar', strings: 6 };
+    const UKE_DOM = { instrument: 'ukulele', strings: 4 };
+    check('tab pick sound low string', pickOpts([note(0, 3)], GTR_DOM, GTR_FREQS),
+      { gain: 0.24, brightness: 0.45, pan: -0.28, duration: 1.7, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound high string', pickOpts([note(0, 3, { string: 5 })], GTR_DOM, GTR_FREQS),
+      { gain: 0.24, brightness: 0.95, pan: 0.28, duration: 1.7, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound ukulele top string', pickOpts([note(0, 3, { string: 3 })], UKE_DOM, GTR_FREQS),
+      { gain: 0.24, brightness: 0.96, pan: 0.2, duration: 1.7, instrument: 'ukulele', skipAttack: 0 });
+    check('tab pick sound pm stays short', pickOpts([note(0, 3, { string: 5, pm: true })], GTR_DOM, GTR_FREQS),
+      { gain: 0.168, brightness: 0.475, pan: 0.28, duration: 0.175, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound staccato stays short', pickOpts([note(0, 3, { staccato: true })], GTR_DOM, GTR_FREQS),
+      { gain: 0.24, brightness: 0.45, pan: -0.28, duration: 0.2, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound dead stays short', pickOpts([note(0, 3, { dead: true })], GTR_DOM, GTR_FREQS),
+      { gain: 0.12, brightness: 0.95, pan: -0.28, duration: 0.07, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound heavy accent scales gain', pickOpts([note(0, 3, { accent: 2 })], GTR_DOM, GTR_FREQS),
+      { gain: 0.384, brightness: 0.45, pan: -0.28, duration: 1.7, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound long written note keeps its length',
+      pickOpts([note(0, 3, { dur: 8 })], GTR_DOM, GTR_FREQS, 0, 8),
+      { gain: 0.24, brightness: 0.45, pan: -0.28, duration: 4, instrument: 'guitar', skipAttack: 0 });
+    check('tab pick sound hammer destination is soft',
+      pickOpts([note(0, 3, { string: 2, legato: true }), note(1, 5, { string: 2 })], GTR_DOM, GTR_FREQS, 1),
+      { gain: 0.24, brightness: 0.65, pan: -0.056, duration: 1.7, instrument: 'guitar', skipAttack: 0.025 });
+    // 0.922 (B-137 волна 2, шаг 2): приёмы у цифры в «только цифры»-стане —
+    // связи h/p/лига в раскладке, знаки всех видов списка владельца в разметке
+    // (cell/block/lenta), slur не рисуется, у обычных нот знаков нет.
+    const techNotes = [
+      note(0, 3, { string: 2, legato: true }),
+      note(1, 5, { string: 2, legato: true }),
+      note(2, 3, { string: 2 }),
+      note(3, 3, { string: 2, tie: true }),
+    ];
+    check('digits tech links h/p/tie',
+      run(`tabDigitsLayout(__tech, 4, '4/4', { strings: 6 }, { layout: 'cell', width: 260, height: 96 }).links.map((l) => l.kind)`, techNotes),
+      ['h', 'p', 'tie']);
+    check('digits tech slur is not linked',
+      run(`tabDigitsLayout(__tech, 4, '4/4', { strings: 6 }, { layout: 'cell', width: 260, height: 96 }).links.map((l) => l.kind)`,
+        [note(0, 3, { string: 2, slur: true }), note(1, 5, { string: 0 })]),
+      []);
+    const techMarkup = (notes, kind, width, height) => run(
+      `tabDigitsSvgMarkup(tabDigitsLayout(__tech.notes, 6, '4/4', { strings: 6 }, { layout: __tech.kind, width: __tech.width, height: __tech.height }))`,
+      { notes, kind, width, height },
+    );
+    const richNotes = [
+      note(0, 3, { string: 0, accent: 2, pm: true }),
+      note(0, 5, { string: 3, vibrato: 'slight' }),
+      note(1, 7, { string: 1, harm: { type: 'natural' }, accent: 1 }),
+      note(2, 5, { string: 5, bend: { type: 'bend', points: [[0, 0], [0.5, 2], [1, 0]] } }),
+      note(2, 3, { string: 2, slide: 'in-below' }),
+      note(3, 8, { string: 3, harm: { type: 'artificial', note: 'B4' }, slide: 'out-up' }),
+      note(3, 2, { string: 4, slide: 'shift' }),
+      note(4, 9, { string: 4 }),
+      note(5, 4, { string: 5, pm: true }),
+    ];
+    for (const [kind, width, height] of [['cell', 340, 96], ['block', 440, 96], ['lenta', 440, 98]]) {
+      const svg = techMarkup(richNotes, kind, width, height);
+      check('digits tech marks in ' + kind,
+        ['tab-digits-tech-text', 'tab-digits-pm-dot', 'tab-digits-tech-bend', 'tab-digits-tech-vibrato', 'tab-digits-tech-slide', '>2<', 'N.H.', 'A.H.', '>^<', '><']
+          .every((s) => svg.includes(s)),
+        true);
+    }
+    const hpSvg = techMarkup(techNotes, 'cell', 300, 96);
+    check('digits tech h/p letters', hpSvg.includes('>h<') && hpSvg.includes('>p<'), true);
+    const plainSvg = techMarkup([note(0, 3), note(1, 5, { string: 2 })], 'cell', 200, 96);
+    check('digits plain notes have no tech marks',
+      !plainSvg.includes('tab-digits-tech') && !plainSvg.includes('tab-digits-pm-dot'), true);
+    // 0.923 (B-137 волна 2, шаг 3): подсветка звучащих цифр — data-tab-pos
+    // в разметке, класс по таймерам schedulePlaybackVisualAt (группа, лига
+    // по сегментам, снятие по длительности), блок не подсвечивается,
+    // clearActiveHighlight снимает класс.
+    {
+      const hlNotes = [
+        note(0, 3, { string: 2 }),
+        note(0, 5, { string: 1 }),
+        note(1, 7, { string: 2 }),
+        note(2, 3, { string: 2 }),
+        note(3, 3, { string: 2, tie: true }),
+      ];
+      const hlSvg = techMarkup(hlNotes, 'cell', 280, 96);
+      check('highlight digits carry data-tab-pos',
+        hlSvg.includes('data-tab-pos="0"') && hlSvg.includes('data-tab-pos="3"'), true);
+      const htmlSrc = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
+      check('highlight CSS rule exists',
+        htmlSrc.includes('.tab-digits-digit.is-sounding') && /fill:\s*var\(--color-accent\)/.test(htmlSrc), true);
+      const hlState = () => run(`(() => {
+        const q = (sec, pos) => document.querySelector('.tab-insert--digits[data-sec="' + sec + '"] .tab-digits-digit[data-tab-pos="' + pos + '"]');
+        return [0, 1, 2, 3].map((p) => {
+          const el = q(77, p);
+          return !!(el && el.classList.contains('is-sounding'));
+        });
+      })()`, null);
+      run(`(() => {
+        const mk = (sec, layout) => {
+          const host = document.createElement('div');
+          host.innerHTML = '<div class="tab-insert tab-insert--digits" data-tab-layout="' + layout + '" data-sec="' + sec + '" data-square="88" data-ei="0">'
+            + tabDigitsSvgMarkup(tabDigitsLayout(__tech, 4, '4/4', { strings: 6 }, { layout: 'cell', width: 280, height: 96 }))
+            + '</div>';
+          document.body.appendChild(host);
+        };
+        mk(77, 'cell');
+        mk(78, 'block');
+        playbackState.isPlaying = true;
+        const t0 = performance.now();
+        window.__hlCtx = { get currentTime() { return 1000 + (performance.now() - t0) / 1000; }, outputLatency: 0, baseLatency: 0 };
+        const perf = tabTechPerformance(__tech, 4);
+        scheduleTabDigitHighlight(window.__hlCtx, { id: 77 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, __tech);
+        scheduleTabDigitHighlight(window.__hlCtx, { id: 78 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, __tech);
+      })()`, hlNotes);
+      // Опрашиваем состояние до ожидаемой картины (окна по 250 мс): стенд
+      // под нагрузкой может отставать, а порядок переходов важнее миллисекунд.
+      const waitState = async (want) => {
+        const deadline = Date.now() + 2500;
+        while (Date.now() < deadline) {
+          if (JSON.stringify(hlState()) === JSON.stringify(want)) return true;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return JSON.stringify(hlState()) === JSON.stringify(want);
+      };
+      check('highlight chord group on', await waitState([true, false, false, false]), true);
+      check('highlight next note on, chord off', await waitState([false, true, false, false]), true);
+      check('highlight tie first segment on', await waitState([false, false, true, false]), true);
+      check('highlight tie second segment on', await waitState([false, false, true, true]), true);
+      check('highlight off after duration', await waitState([false, false, false, false]), true);
+      check('highlight block card stays dark',
+        run(`!!document.querySelector('.tab-insert--digits[data-sec="78"] .tab-digits-digit.is-sounding')`, null), false);
+      run(`(() => {
+        const el = document.querySelector('.tab-insert--digits[data-sec="77"] .tab-digits-digit[data-tab-pos="0"]');
+        if (el) el.classList.add('is-sounding');
+        clearActiveHighlight();
+        playbackState.isPlaying = false;
+      })()`, null);
+      check('highlight cleared by clearActiveHighlight',
+        run(`!document.querySelector('.tab-digits-digit.is-sounding')`, null), true);
+    }
+    // 0.924 (B-137 п.8): новый голос той же струны гасит прежний голос той
+    // же струны и дорожки; чужие дорожки/струны и отзвучавшие хвосты не тронуты.
+    {
+      const htmlSrcP8 = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
+      check('p8 strum/pick/tab tag stringKey',
+        htmlSrcP8.split("stringKey: (isUke ? 'ukulele' : 'guitar') + ':' + stringIndex").length === 4
+        && htmlSrcP8.includes("stringKey: (domain && domain.instrument ? domain.instrument : 'guitar') + ':' + n.string"), true);
+      const res = run(`(() => {
+        const mk = (o) => Object.assign({
+          env: { gain: { calls: [], cancelScheduledValues(t) { this.calls.push(['cancel', t]); }, setValueAtTime(vv, t) { this.calls.push(['set', vv, t]); }, exponentialRampToValueAtTime(vv, t) { this.calls.push(['ramp', vv, t]); } } },
+          src: { stops: [], stop(t) { this.stops.push(t); } },
+          startTime: 0, attackEnd: 0.006, peakGain: 0.22, floorGain: 0.0006, decayEnd: 10,
+          trackId: 't1', stringKey: 'guitar:2', isStrum: true,
+        }, o || {});
+        const saved = ringingVoices.slice();
+        const a = mk({});
+        const b = mk({ trackId: 't2' });
+        const c = mk({ stringKey: 'guitar:5' });
+        const d = mk({ decayEnd: 0.5 });
+        const e = mk({ decayEnd: 1.0, attackEnd: 0 });
+        ringingVoices.length = 0;
+        ringingVoices.push(a, b, c, d, e);
+        dampRingingVoicesAt({}, 1, 0.04, 't1', false, 'guitar:2');
+        const out = [a, b, c, d, e].map((v) => ({ calls: v.env.gain.calls.length, stops: v.src.stops.length, decayEnd: v.decayEnd }));
+        ringingVoices.length = 0;
+        saved.forEach((v) => ringingVoices.push(v));
+        return out;
+      })()`, null);
+      check('p8 replace damps only same string+track voice',
+        res[0].calls === 3 && res[0].stops === 1 && Math.abs(res[0].decayEnd - 1.04) < 1e-9, true);
+      check('p8 other track untouched', res[1].calls === 0 && res[1].stops === 0, true);
+      check('p8 other string untouched', res[2].calls === 0 && res[2].stops === 0, true);
+      check('p8 decayed voices untouched', res[3].calls === 0 && res[4].calls === 0, true);
+    }
     console.log(`${checks} PASS / 0 FAIL`);
   } finally {
     dom.window.close();

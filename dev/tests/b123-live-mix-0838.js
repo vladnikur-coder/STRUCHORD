@@ -202,8 +202,8 @@ setTimeout(async () => {
     });
 
     check('backing Solo and Mute buttons act at once, in both directions', () => {
-      const solo = w.document.querySelector('#btMixerBlock [data-bt-solo]');
-      const mute = w.document.querySelector('#btMixerBlock [data-bt-mute]');
+      const solo = w.document.querySelector('#btDrawer [data-mix-solo="playback"]');
+      const mute = w.document.querySelector('#btDrawer [data-mix-mute="playback"]');
       assert(solo && mute, 'кнопки M/S фоновой записи отрисованы');
       const audio = w.__audioInstances[w.__audioInstances.length - 1];
       solo.click();
@@ -221,7 +221,7 @@ setTimeout(async () => {
     });
 
     check('backing volume slider applies while the recording plays', () => {
-      const vol = w.document.querySelector('#btMixerBlock [data-bt-volume]');
+      const vol = w.document.querySelector('#btDrawer [data-mix-vol="playback"]');
       assert(vol, 'ползунок громкости записи отрисован');
       const audio = w.__audioInstances[w.__audioInstances.length - 1];
       vol.value = '30';

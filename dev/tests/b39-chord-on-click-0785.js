@@ -288,7 +288,7 @@ const LEAD = 1 / 6;   // ⅓ четверти при 120 BPM
     const ctx = { currentTime: 0 };
     let pending = null, frameId = 0;
     const sb = { playbackState: { isPlaying: true, metronomeMuted: false }, playbackStartTime: 0,
-      globalTimeSig: '4/4', ctx, metronomeFrameId: null,
+      globalTimeSig: '4/4', ctx, metronomeFrameId: null, metronomeScheduledOscillators: new Set(), PLAYBACK_SCHEDULER_LOOKAHEAD_MS: 500,
       requestAnimationFrame(fn) { pending = fn; return ++frameId; },
       cancelAnimationFrame(id) { if (id === frameId) pending = null; },
       scheduleClick(c, t, acc) { clicks.push({ t, acc: !!acc, playedAt: c.currentTime }); } };

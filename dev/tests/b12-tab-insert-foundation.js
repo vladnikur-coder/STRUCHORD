@@ -233,12 +233,14 @@ async function main() {
     w.playTabNotesAt(rhythm, 10, 120, '4/4', w.eval('sections[0]'));
     check('планировщик пропускает паузу, но сохраняет её время', scheduled.length === 4 && scheduled[3].startTime === 11.5);
     check('созвучие планируется одновременно', scheduled[1].startTime === 10.75 && scheduled[2].startTime === 10.75);
-    check('точка и триоль меняют реальную длительность', scheduled[0].duration === 0.75 && Math.abs(scheduled[1].duration - 1/6) < 1e-9);
+    // 0.921 (B-137 волна 2): точка/триоль сдвигают моменты нот (startTime выше),
+    // а звон ноты — переборный 1.7 с, а не написанная длительность.
+    check('точка и триоль сдвигают моменты, звон переборный 1.7 с', scheduled[0].duration === 1.7 && scheduled[1].duration === 1.7 && scheduled[0].startTime === 10);
     check('в ABI щипка передаётся конечная панорама', scheduled.every(n => Number.isFinite(n.pan)));
     const retuned = clone(sixEight); retuned.tuning = 'drop-d'; retuned.capo = 2;
     await load(retuned); scheduled = [];
     w.playTabNotesAt(w.eval('sections[0].squares[0]'), 10, 120, '6/8', w.eval('sections[0]'));
-    check('Drop D + капо 2: шестая открытая звучит E2, четверть в 6/8 длится 0.5 с', loadAccepted && scheduled.length === 1 && Math.abs(scheduled[0].freq - 82.4068892282) < 0.001 && scheduled[0].duration === 0.5);
+    check('Drop D + капо 2: шестая открытая звучит E2, звон переборный 1.7 с', loadAccepted && scheduled.length === 1 && Math.abs(scheduled[0].freq - 82.4068892282) < 0.001 && scheduled[0].duration === 1.7);
   } finally { w.getAudioContext = originalContext; w.pluckString = originalPluck; }
   // Смена размера не должна делать уже сохранённый TAB неоткрываемым.
   await load(fixture); w.setSectionTimeSig(1, '3/4'); await wait(50);
