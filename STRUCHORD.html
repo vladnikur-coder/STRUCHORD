@@ -5530,18 +5530,26 @@ body.is-resizing .tab-insert > .chord-ticks-step {
 /* Отдельный таб-блок в Ленте повторяет натуральный рендер редактора:
    высота следует за SVG, чтобы ритм не сжимался в фиксированную клетку.
    Inline-табы рядом с аккордами эту высоту не меняют. */
-.tl-cell.tl-cell--tab.tl-cell--tab-block {
+/* 0.994: та же высота auto и для inline-таб-ячеек Ленты (.tl-tab-gp):
+   иначе они зажимались в --tl-cell-height (4.875rem) и сжимались ниже блоков. */
+.tl-cell.tl-cell--tab.tl-cell--tab-block,
+.tl-cell.tl-cell--tab.tl-tab-gp {
   height: auto;
   min-height: var(--tl-cell-height, 4.875rem);
 }
 .tl-cell--tab-block .tab-insert,
 .tl-cell--tab-block .tab-insert-body,
 .tl-cell--tab-block .tab-thumb,
-.tl-cell--tab-block .tab-thumb svg {
+.tl-cell--tab-block .tab-thumb svg,
+.tl-cell.tl-tab-gp .tab-insert,
+.tl-cell.tl-tab-gp .tab-insert-body,
+.tl-cell.tl-tab-gp .tab-thumb,
+.tl-cell.tl-tab-gp .tab-thumb svg {
   height: auto;
   min-height: 0;
 }
-.tl-cell--tab-block .tab-insert-body .tab-thumb {
+.tl-cell--tab-block .tab-insert-body .tab-thumb,
+.tl-cell.tl-tab-gp .tab-insert-body .tab-thumb {
   position: relative;
   inset: auto;
 }
@@ -17206,7 +17214,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.992</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.997</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28087,7 +28095,11 @@ async function tabThumbRenderPayload(spec, width) {
   // таб-стана на первом такте всегда, когда скрыта обычная нотация; гасить
   // его профилем стана — значит заодно спрятать паузы), поэтому размер
   // остаётся в обрезанной зоне, а его ширину в раскладке компенсируем.
-  const renderWidth = Math.round(width) + Math.min(160, Math.max(88, Math.round(width * 0.15)));
+  // 0.993: в натуральном режиме Ленты (feedEditor) не добавляем фиксированный запас
+  // +88..160 px к ширине печати: на 1-тактовых ячейках он сжимал высоту стана.
+  const renderWidth = natural
+    ? Math.max(120, Math.round(width))
+    : Math.round(width) + Math.min(160, Math.max(88, Math.round(width * 0.15)));
   const alphaTab = tabThumbEnsureApi(renderWidth);
   let built = tabAtBuildScore(alphaTab, { notes: spec.n, beats: spec.b }, { timeSig: spec.t },
     { tailPlaceholder: true, domain: tabInsertDomainFrom({ tabInstrument: spec.i, tabTuning: spec.g }) });
@@ -28249,6 +28261,53 @@ async function tabThumbRenderPayload(spec, width) {
       } catch (_) {
         widePrintW = 0;
       }
+    }
+  }
+  // 0.995: для табов Ленты (feedEditor) после замера служебной зоны offsetLeft
+  // перепечатываем на width + offsetLeft, чтобы после кадрирования viewBoxWidth
+  // совпадал с шириной ячейки (масштаб 1:1 для 1-тактовых ячеек и блоков).
+  if (natural && Number.isFinite(offsetLeft) && offsetLeft > 4) {
+    const exactRenderW = Math.max(120, Math.round(width + offsetLeft));
+    if (Math.abs(exactRenderW - renderWidth) > 4) {
+      try {
+        tabThumbEnsureApi(exactRenderW);
+        const builtExact = tabAtBuildScore(alphaTab, { notes: spec.n, beats: spec.b }, { timeSig: spec.t },
+          { tailPlaceholder: true, domain: tabInsertDomainFrom({ tabInstrument: spec.i, tabTuning: spec.g }) });
+        tabThumbMarkOutFrets(alphaTab, builtExact);
+        if (tabThumbHost) tabThumbHost.querySelectorAll('svg').forEach((el) => el.remove());
+        await new Promise((resolve) => {
+          tabThumbResolve = resolve;
+          tabThumbApi.load(builtExact.score);
+          setTimeout(() => {
+            if (tabThumbResolve === resolve) {
+              tabThumbResolve = null;
+              resolve();
+            }
+          }, 8000);
+        });
+        const svgElExact = tabThumbBigSvg(tabThumbHost);
+        if (svgElExact) {
+          svgEl = svgElExact;
+          built = builtExact;
+          outList = built.gpOutFrets || [];
+          tabThumbDropTailPlaceholders(svgEl, built);
+          anchors = tabThumbBeatAnchors(built);
+          offsetLeft = 0;
+          serviceRight = Infinity;
+          firstBeatX0 = 0;
+          if (anchors.length) {
+            let first = Infinity;
+            for (const a of anchors) {
+              if (a.x0 < first) first = a.x0;
+              const onX = Number.isFinite(a.onX) ? a.onX : a.x0;
+              if (Number.isFinite(onX) && onX < serviceRight) serviceRight = onX;
+            }
+            firstBeatX0 = Number.isFinite(first) ? first : 0;
+            if (Number.isFinite(serviceRight) && serviceRight > 14) offsetLeft = serviceRight - 14;
+            else if (Number.isFinite(first) && first > 8) offsetLeft = first - 6;
+          }
+        }
+      } catch (_) {}
     }
   }
   if (!Number.isFinite(serviceRight)) serviceRight = 0;
@@ -28543,7 +28602,9 @@ function tabThumbNaturalTimeline(anchors, offsetLeft, spanB, spec, svgEl) {
     return {
       start: bar.start * ratio,
       end: next ? next.start * ratio : visualBeats,
-      x0: off + bar.frac * spanB,
+      // 0.997: первый такт фрагмента Ленты подсвечивается от левого края ячейки,
+      // а не от первой цифры; курсор (points) остаётся на точных нотах.
+      x0: index === 0 ? off : off + bar.frac * spanB,
       x1: next ? off + next.frac * spanB : off + spanB,
     };
   }).filter((bar) => bar.end > bar.start && bar.x1 >= bar.x0);
@@ -75111,7 +75172,9 @@ function tabTimelineGeometry(cell) {
   // Auto-height даёт дробную высоту: clientHeight округляет её до целых
   // px, а уже на широкой ленте это даёт несколько px drift по x. Для нового
   // natural-блока берём фактический rect; прежние клетки остаются как были.
-  const naturalBlock = cell.classList.contains('tl-cell--tab-block');
+  // 0.996: единый путь для всех табов Ленты (.tl-tab-gp) — и блоков, и
+  // inline-ячеек: точный svg.getBoundingClientRect() без расхождения подсветки.
+  const naturalBlock = cell.classList.contains('tl-tab-gp');
   const cw = naturalBlock && svgRect.width ? svgRect.width : svg.clientWidth || svgRect.width || cell.offsetWidth || 1;
   const ch = naturalBlock && svgRect.height ? svgRect.height : svg.clientHeight || svgRect.height || cell.offsetHeight || 1;
   const scale = Math.min(cw / parts[2], ch / parts[3]);
@@ -75190,6 +75253,9 @@ function tabTimelineSetCell(cell, fraction, visible = true) {
   const tabCursorX = Math.max(0, Math.min(geometry.width, tabTimelineXAt(geometry, beat)));
   cursor.style.left = tabCursorX + 'px';
   cursor.style.opacity = '0';
+  // 0.993: сбрасываем предыдущую таб-ячейку до записи новой позиции playhead,
+  // иначе clearTimelineTabPlayback() стирает style.left на первом кадре перехода.
+  if (timelineTabCurrentCell && timelineTabCurrentCell !== cell) clearTimelineTabPlayback();
   const playheadEl = document.getElementById('timelinePlayhead');
   const stageEl = document.getElementById('timelineStage');
   if (playheadEl && stageEl) {
@@ -75201,7 +75267,6 @@ function tabTimelineSetCell(cell, fraction, visible = true) {
       playheadEl.style.left = '';
     }
   }
-  if (timelineTabCurrentCell && timelineTabCurrentCell !== cell) clearTimelineTabPlayback();
   timelineTabCurrentCell = cell;
   document.body.classList.toggle('is-tab-cell-active', !!visible);
 }

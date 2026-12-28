@@ -1,7 +1,7 @@
 # STRUCHORD — ROADMAP (План развития и активный бэклог)
 
 Документ заведён: **2026-08-25** | Актуальная дата проекта: **2026-12-24**
-Текущая версия приложения: **0.992** (`struchord-v992`)
+Текущая версия приложения: **0.997** (`struchord-v997`)
 
 ## Критерии идеального таба (B-137, эталон приёмки таб-миниатюр)
 
@@ -19,6 +19,16 @@
 10. **Интерактив совпадает с картинкой:** ховер и клик по такту блока попадают в тот такт, чья черта видна под границей подсветки; ничего не выходит за карточку и не перекрывает счёт.
 
 ## Активность
+
+**0.997 · подсветка первого такта Ленты от левого края ячейки:** в `tabThumbNaturalTimeline` для `index === 0` выставлено `x0 = off` (левая граница ячейки) вместо сдвига под первую цифру из `tabThumbBarPoints`. Точки курсора (`points`) и редактор не затронуты. Патч `dev/tools/patch-timeline-tab-highlight-edge-0997.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `f77617bba1a8ce6f0025d9befdaf416cdeebf58c8bee5b842ce49972be153797`, 7035865 байт; `sw.js` `struchord-v997`.
+
+**0.996 · единый путь геометрии подсветки для всех табов Ленты (.tl-tab-gp):** в `tabTimelineGeometry` проверка `tl-cell--tab-block` заменена на `tl-tab-gp`, чтобы блоки и inline-таб-ячейки Ленты использовали один и тот же расчёт координат по `svg.getBoundingClientRect()`. Редактор не затронут. Патч `dev/tools/patch-timeline-tab-unified-0996.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `4222b9bbbeb8926712ec44efe5044c7e0d244051b24514524840d723c4624776`, 7035591 байт; `sw.js` `struchord-v996`.
+
+**0.995 · единый масштаб стана табов в Ленте (без правки редактора):** в `tabThumbRenderPayload` для `natural` (`spec.feedEditor`, только Лента) после замера обрезаемой служебной зоны `offsetLeft` выполняется перепечать на точную ширину `width + offsetLeft`. После кадрирования `viewBoxWidth == width` (`scale = 1.000`) и высота стана одинакова для 1-тактовых ячеек и многотактовых блоков. Патч `dev/tools/patch-timeline-tab-equal-scale-0995.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `cde5ce06522c2ee1e3701e3b3a8c9c05f2250ab1982e9904380382269bdac13a`, 7035376 байт; `sw.js` `struchord-v995`.
+
+**0.994 · высота auto для inline-таб-ячеек Ленты (.tl-tab-gp):** настоящая причина сжатия 5–7 тактов на снимке владельца — CSS-правило `height: auto` было задано только для `.tl-cell--tab-block`, а inline-таб-ячейки (`.tl-cell--tab.tl-tab-gp`) оставались зажаты в `height: var(--tl-cell-height, 4.875rem)`. Правила `height: auto` / `min-height: 0` / `position: relative; inset: auto` распространены на `.tl-cell.tl-tab-gp`. Патч `dev/tools/patch-timeline-tab-height-0994.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `4b09a3674aed5400e53ed40ddc53ec700b1b3d5043bf74a9e6f8f42d75024608`, 7033108 байт; `sw.js` `struchord-v994`.
+
+**0.993 · масштаб 1-тактовых таб-ячеек в Ленте + порядок сброса курсора:** в `tabThumbRenderPayload` для `natural` (`spec.feedEditor`) убран фиксированный запас `+88..160 px` к `renderWidth` (на 1-тактовых ячейках он сжимал высоту стана относительно 4-тактового блока); в `tabTimelineSetCell` вызов `clearTimelineTabPlayback()` перенесён до записи `playheadEl.style.left`, чтобы первый кадр перехода не сбрасывал позицию курсора. Патч `dev/tools/patch-timeline-tab-scale-0993.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `8303da251d5ab2e96563a5cc326c77d0e23f9bdd3366b8d41a2f4e234748bf64`, 7032673 байт; `sw.js` `struchord-v993`.
 
 **0.992 · таб-ячейки Ленты в Page-режиме alphaTab (без сжатия влево):** в `renderTabInsertHtml` (`inTimeline`) флаг `feedEditor = 1` перенесён наружу из `if (!isCell)`, чтобы таб-ячейки Ленты не оставались в `HorizontalScreen` (`stretchForce = 0`). Патч `dev/tools/patch-timeline-tab-feed-editor-0992.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `dcac4363980bab5a3ec95fedc86c9d8a624008b6ba0c9b1e73d604b00183fe61`, 7032110 байт; `sw.js` `struchord-v992`.
 

@@ -1,3 +1,55 @@
+## 0.997 · 2026-12-28 · подсветка первого такта Ленты от левого края ячейки
+
+**Основание:** после `0.996` жёлтая подсветка на однотактовых ячейках Ленты всё ещё начиналась со сдвигом от левого края, потому что `tabThumbNaturalTimeline` брал границы из `tabThumbBarPoints`, где первый такт фрагмента начинается под первой цифрой.
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-tab-highlight-edge-0997.py`):**
+- В `tabThumbNaturalTimeline` для `index === 0` установлено `x0 = off` (левая граница ячейки). Точки курсора (`points`) остаются на точных нотах, редактор не затронут.
+- Версия поднята парой: `STRUCHORD · ver 0.997` + `sw.js` `struchord-v997`.
+
+**Проверки:** `check-versions.js` — OK (0.997 / `struchord-v997`); `check-html-syntax.js` — OK. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `f77617bba1a8ce6f0025d9befdaf416cdeebf58c8bee5b842ce49972be153797`, 7035865 байт.
+
+## 0.996 · 2026-12-28 · единый путь геометрии подсветки для всех табов Ленты (.tl-tab-gp)
+
+**Основание:** замечание владельца после `0.995`: подсветка такта на inline-таб-ячейках Ленты работала неточно; нужен единый путь для всех табов Ленты без правки редактора.
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-tab-unified-0996.py`):**
+- В `tabTimelineGeometry` проверка `cell.classList.contains('tl-cell--tab-block')` заменена на `cell.classList.contains('tl-tab-gp')`. Теперь все табы Ленты (и блоки, и inline-ячейки) считают координаты подсветки и курсора по точному `svg.getBoundingClientRect()`.
+- Вместе с единым CSS `height: auto` (`0.994`) и единым масштабом `viewBoxWidth == width` (`0.995`) все табы Ленты идут по одному пути. Редактор не затронут.
+- Версия поднята парой: `STRUCHORD · ver 0.996` + `sw.js` `struchord-v996`.
+
+**Проверки:** `check-versions.js` — OK (0.996 / `struchord-v996`); `check-html-syntax.js` — OK. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `4222b9bbbeb8926712ec44efe5044c7e0d244051b24514524840d723c4624776`, 7035591 байт.
+
+## 0.995 · 2026-12-28 · единый масштаб стана табов в Ленте (без правки редактора)
+
+**Основание:** замечание владельца после `0.994`: «стало лучше, но в ленте масштаб стана табов не должен различаться вообще; важно, не трогай редактор». Причина: после кадрирования служебной зоны `offsetLeft` (~60 px) у 1-тактовой ячейки оставалась меньшая доля ширины, чем у 4-тактового блока, поэтому при растяжении в `width: 100%` масштаб 1-тактовой ячейки увеличивался сильнее.
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-tab-equal-scale-0995.py`):**
+- В `tabThumbRenderPayload` для `natural` (`spec.feedEditor`, только Лента) после замера `offsetLeft` добавлена точная перепечать на `width + offsetLeft` (`viewBoxWidth == width`, единый масштаб `1:1` для всех длин табов). Редактор не затронут.
+- Версия поднята парой: `STRUCHORD · ver 0.995` + `sw.js` `struchord-v995`.
+
+**Проверки:** `check-versions.js` — OK (0.995 / `struchord-v995`); `check-html-syntax.js` — OK. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `cde5ce06522c2ee1e3701e3b3a8c9c05f2250ab1982e9904380382269bdac13a`, 7035376 байт.
+
+## 0.994 · 2026-12-28 · высота auto для inline-таб-ячеек Ленты (.tl-tab-gp)
+
+**Основание:** повторный снимок владельца после `0.993` — 5–7 такты (`ev 0–2` в `sq 17`) всё ещё оставались ниже 4-тактового блока (`sq 13`). Настоящая причина: CSS-правила `height: auto` и `position: relative; inset: auto` действовали только для `.tl-cell--tab-block`, а inline-таб-ячейки (`.tl-cell.tl-cell--tab.tl-tab-gp`) оставались зажаты в `height: var(--tl-cell-height, 4.875rem)`.
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-tab-height-0994.py`):**
+- Правила `height: auto`, `min-height: 0` и `position: relative; inset: auto` распространены на `.tl-cell.tl-tab-gp` и её вложенные `.tab-insert` / `.tab-insert-body` / `.tab-thumb` / `svg`.
+- Версия поднята парой: `STRUCHORD · ver 0.994` + `sw.js` `struchord-v994`.
+
+**Проверки:** `check-versions.js` — OK (0.994 / `struchord-v994`); `check-html-syntax.js` — OK. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `4b09a3674aed5400e53ed40ddc53ec700b1b3d5043bf74a9e6f8f42d75024608`, 7033108 байт.
+
+## 0.993 · 2026-12-28 · масштаб 1-тактовых таб-ячеек в Ленте и порядок сброса курсора
+
+**Основание:** снимок владельца и файл `Песни Struchord/Звери - Дожди-Пистолеты.struchord` (19 075 байт, в «Интро» — 4-тактовый блок `sq 13` и три 1-тактовые таб-ячейки `sq 17`). После 4-го такта 1-тактовые ячейки рисовались ниже и уже из-за фиксированного запаса `+88..160 px` к `renderWidth`.
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-tab-scale-0993.py`):**
+- В `tabThumbRenderPayload` для `natural` (`spec.feedEditor`) `renderWidth = Math.max(120, Math.round(width))` без прибавки `+88..160 px`.
+- В `tabTimelineSetCell` сброс предыдущей таб-ячейки (`clearTimelineTabPlayback()`) перенесён до записи `playheadEl.style.left`.
+- Версия поднята парой: `STRUCHORD · ver 0.993` + `sw.js` `struchord-v993`.
+
+**Проверки:** `check-versions.js` — OK (0.993 / `struchord-v993`); `check-html-syntax.js` — OK. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере и проверка заглушки `TAB · N нот` в редакторе — за владельцем. SHA-256 `8303da251d5ab2e96563a5cc326c77d0e23f9bdd3366b8d41a2f4e234748bf64`, 7032673 байт.
+
 ## 0.992 · 2026-12-28 · таб-ячейки Ленты в Page-режиме alphaTab (без сжатия влево)
 
 **Основание:** снимок владельца после `0.991` — таб-ячейки в Ленте оказывались узкими и прижатыми к левому краю с пустым местом справа. Причина: в `0.988` для `inTimeline` ячеек были включены `nat = 1, dur = 1`, но без `feedEditor = 1`, поэтому `tabThumbRenderPayload` оставлял `visualHorizontal = true` (`LayoutMode.Horizontal`, `stretchForce = 0`, `justifyLastSystem = false`).
