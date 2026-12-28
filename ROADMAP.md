@@ -1,7 +1,7 @@
 # STRUCHORD — ROADMAP (План развития и активный бэклог)
 
 Документ заведён: **2026-08-25** | Актуальная дата проекта: **2026-12-24**
-Текущая версия приложения: **0.989** (`struchord-v989`)
+Текущая версия приложения: **0.990** (`struchord-v990`)
 
 ## Критерии идеального таба (B-137, эталон приёмки таб-миниатюр)
 
@@ -19,6 +19,8 @@
 10. **Интерактив совпадает с картинкой:** ховер и клик по такту блока попадают в тот такт, чья черта видна под границей подсветки; ничего не выходит за карточку и не перекрывает счёт.
 
 ## Активность
+
+**0.990 · курсор по точным нотам таба в виде общего оранжевого playhead:** возвращён показ `.tl-tab-cursor` (движение по точным нотам таба) и скрытие общего `.timeline-playhead` на табе, при этом `.tl-tab-cursor` перекрашен в `var(--color-accent-warm)` и получил ту же треугольную шляпку `::before`. Патч `dev/tools/patch-timeline-orange-tab-cursor-0990.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `ded826bd4770fa9a34992eda6f429b3370fa7467244dad82b3a849dff92e9d30`, 7031657 байт; `sw.js` `struchord-v990`.
 
 **0.989 · единый курсор Ленты на аккордах и табах:** снято скрытие `body.is-timeline.is-tab-cell-active .timeline-playhead`, в `tabTimelineSetCell` голубой `.tl-tab-cursor` оставлен скрытым (`opacity: '0'`) — курсор больше не меняет вид при переходе на таб-клетки. Патч `dev/tools/patch-timeline-unified-playhead-0989.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `71e47be3ee35b7935b49155f11ab159c6fbc735dc02476efac0cb5cf37c8579f`, 7031207 байт; `sw.js` `struchord-v989`.
 
