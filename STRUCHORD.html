@@ -13976,11 +13976,7 @@ body.is-timeline .timeline-playhead {
 body.is-timeline.is-playing .timeline-playhead {
   opacity: 1;
 }
-/* 0.990: на таб-клетке тот же оранжевый курсор плывёт по точным нотам (.tl-tab-cursor),
-   поэтому общий .timeline-playhead на время таба скрываем без дубля. */
-body.is-timeline.is-tab-cell-active .timeline-playhead {
-  opacity: 0;
-}
+/* 0.991: на таб-клетке двигаем сам общий .timeline-playhead (высота и размер как на аккордах). */
 /* Треугольная «шляпка» рисуется НАД ячейками: сама линия уходит под
    них, и без метки сверху точку отсчёта было бы не видно. */
 .timeline-playhead::before {
@@ -17210,7 +17206,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.990</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.991</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -75163,6 +75159,8 @@ function clearTimelineTabPlayback() {
     if (highlight) highlight.style.opacity = '0';
     if (cursor) cursor.style.opacity = '0';
   }
+  const playheadEl = document.getElementById('timelinePlayhead');
+  if (playheadEl) playheadEl.style.left = '';
   timelineTabCurrentCell = null;
   document.body.classList.remove('is-tab-cell-active');
 }
@@ -75187,9 +75185,20 @@ function tabTimelineSetCell(cell, fraction, visible = true) {
     highlight.style.bottom = Math.max(0, geometry.height - bar.bottom) + 'px';
     highlight.style.opacity = visible ? '1' : '0';
   }
-  cursor.style.left = Math.max(0, Math.min(geometry.width, tabTimelineXAt(geometry, beat))) + 'px';
-  // 0.990: показываем оранжевый курсор на точной позиции ноты таба.
-  cursor.style.opacity = visible ? '1' : '0';
+  const tabCursorX = Math.max(0, Math.min(geometry.width, tabTimelineXAt(geometry, beat)));
+  cursor.style.left = tabCursorX + 'px';
+  cursor.style.opacity = '0';
+  const playheadEl = document.getElementById('timelinePlayhead');
+  const stageEl = document.getElementById('timelineStage');
+  if (playheadEl && stageEl) {
+    if (visible) {
+      const cellRect = cell.getBoundingClientRect();
+      const stageRect = stageEl.getBoundingClientRect();
+      playheadEl.style.left = (cellRect.left - stageRect.left + tabCursorX) + 'px';
+    } else {
+      playheadEl.style.left = '';
+    }
+  }
   if (timelineTabCurrentCell && timelineTabCurrentCell !== cell) clearTimelineTabPlayback();
   timelineTabCurrentCell = cell;
   document.body.classList.toggle('is-tab-cell-active', !!visible);

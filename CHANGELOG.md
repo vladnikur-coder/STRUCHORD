@@ -1,3 +1,15 @@
+## 0.991 · 2026-12-28 · тот же #timelinePlayhead (полная высота) на точных нотах таба
+
+**Основание:** замечание владельца после `0.990`: курсор стал оранжевым и плывёт по нотам, но при переходе на таб меняется в размере (высота `.tl-tab-cursor` была ограничена высотой ячейки, а не всей Ленты).
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-playhead-size-0991.py`):**
+- В `tabTimelineSetCell` на точный X ноты таба (`cellRect.left - stageRect.left + tabCursorX`) сдвигается сам общий `#timelinePlayhead`; маленький `.tl-tab-cursor` остаётся скрытым (`opacity: '0'`).
+- Снято скрытие `body.is-timeline.is-tab-cell-active .timeline-playhead`.
+- В `clearTimelineTabPlayback` (и при `!visible`) у `#timelinePlayhead` сбрасывается `style.left = ''` — он плавно возвращается к штатному `left: var(--tl-head-pos, 25%)`.
+- Версия поднята парой: `STRUCHORD · ver 0.991` + `sw.js` `struchord-v991`.
+
+**Проверки:** `check-versions.js` — OK (0.991 / `struchord-v991`); `check-html-syntax.js` — `scripts checked: 12, inert blocks checked: 6, failures: 0`. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `d0c8384feeed88ee52d1830bc8b61223dedb7f030901bba0efc14048e4387aa5`, 7031923 байт.
+
 ## 0.990 · 2026-12-28 · курсор по точным нотам таба в виде общего оранжевого playhead
 
 **Основание:** уточнение владельца: нравится, что курсор плывёт по табам ровно в момент звучания цифр, но он не должен становиться синим (нужен тот же оранжевый вид со шляпкой, что у общего `.timeline-playhead`, без дубля).

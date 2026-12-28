@@ -1,7 +1,7 @@
 # STRUCHORD — ROADMAP (План развития и активный бэклог)
 
 Документ заведён: **2026-08-25** | Актуальная дата проекта: **2026-12-24**
-Текущая версия приложения: **0.990** (`struchord-v990`)
+Текущая версия приложения: **0.991** (`struchord-v991`)
 
 ## Критерии идеального таба (B-137, эталон приёмки таб-миниатюр)
 
@@ -19,6 +19,8 @@
 10. **Интерактив совпадает с картинкой:** ховер и клик по такту блока попадают в тот такт, чья черта видна под границей подсветки; ничего не выходит за карточку и не перекрывает счёт.
 
 ## Активность
+
+**0.991 · тот же #timelinePlayhead (полная высота) на точных нотах таба:** вместо cell-height `.tl-tab-cursor` по точным позициям нот таба двигается сам общий `#timelinePlayhead` (`style.left`), в `clearTimelineTabPlayback` сбрасывается в `''`; скрытие `.timeline-playhead` снято. Патч `dev/tools/patch-timeline-playhead-size-0991.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `d0c8384feeed88ee52d1830bc8b61223dedb7f030901bba0efc14048e4387aa5`, 7031923 байт; `sw.js` `struchord-v991`.
 
 **0.990 · курсор по точным нотам таба в виде общего оранжевого playhead:** возвращён показ `.tl-tab-cursor` (движение по точным нотам таба) и скрытие общего `.timeline-playhead` на табе, при этом `.tl-tab-cursor` перекрашен в `var(--color-accent-warm)` и получил ту же треугольную шляпку `::before`. Патч `dev/tools/patch-timeline-orange-tab-cursor-0990.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `ded826bd4770fa9a34992eda6f429b3370fa7467244dad82b3a849dff92e9d30`, 7031657 байт; `sw.js` `struchord-v990`.
 
