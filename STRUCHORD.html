@@ -13976,11 +13976,7 @@ body.is-timeline .timeline-playhead {
 body.is-timeline.is-playing .timeline-playhead {
   opacity: 1;
 }
-/* В таб-фрагменте свою голубую вертикаль показывает курсор GP; общая
-   оранжевая метка аккордовой Ленты не должна дублировать его. */
-body.is-timeline.is-tab-cell-active .timeline-playhead {
-  opacity: 0;
-}
+/* 0.991: на таб-клетке двигаем сам общий .timeline-playhead (высота и размер как на аккордах). */
 /* Треугольная «шляпка» рисуется НАД ячейками: сама линия уходит под
    них, и без метки сверху точку отсчёта было бы не видно. */
 .timeline-playhead::before {
@@ -14157,13 +14153,23 @@ body.is-timeline.is-tab-cell-active .timeline-playhead {
   width: 0;
   background: rgba(255, 235, 130, 0.42);
 }
+/* 0.990: тот же вид, что и .timeline-playhead (тёплый акцент + шляпка). */
 .tl-tab-cursor {
   z-index: 2;
   left: 0;
   width: 0.125rem;
   margin-left: -0.0625rem;
-  background: #35b6e8;
-  box-shadow: 0 0 0 0.0625rem rgba(255, 255, 255, 0.35);
+  background: var(--color-accent-warm);
+}
+.tl-tab-cursor::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -0.3125rem;
+  border-left: 0.375rem solid transparent;
+  border-right: 0.375rem solid transparent;
+  border-top: 0.5rem solid var(--color-accent-warm);
+  z-index: 7;
 }
 .tl-cell.tl-cell--tab.tl-tab-gp.tl-active {
   background-image: none;
@@ -17200,7 +17206,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.987</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.992</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -30984,10 +30990,14 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
     thumbSpecObj.tapeHorizontal = 1;
     thumbSpecObj.visualBeats = isCell ? getEventVisualSpanInParentUnits(ev, parentTs) : beats;
     thumbSpecObj.beatOffset = beatOffset;
+    // 0.988/0.992: таб-ячейки и блоки в Ленте рисуются как в редакторе —
+    // естественная раскладка alphaTab (Page + stretchForce=2) и видимые
+    // приглушённые длительности. Без feedEditor=1 ячейки оставались в
+    // HorizontalScreen (stretchForce=0) и сжимались к левому краю.
+    thumbSpecObj.nat = 1;
+    thumbSpecObj.dur = 1;
+    thumbSpecObj.feedEditor = 1;
     if (!isCell) {
-      thumbSpecObj.feedEditor = 1;
-      thumbSpecObj.nat = 1;
-      thumbSpecObj.dur = 1;
       thumbSpecObj.rowL = tabInsertStartsSong(sec, sq, isCell, ei) ? 'open' : 'single';
     }
   }
@@ -74870,6 +74880,9 @@ function renderRhythmTrack() {
     const parentTs = sec && (sec.timeSig || globalTimeSig);
     const ev = getSquarePlaybackEvents(sq, parentTs)[ei];
     if (!ev) return;
+    // 0.988: под таб-клетками длительности видны на самом стане —
+    // счёт «та и та» и деления линейки здесь не рисуем.
+    if (ev.isTab) return;
 
     const beats = getEventVisualSpanInParentUnits(ev, parentTs);
 
@@ -75148,6 +75161,8 @@ function clearTimelineTabPlayback() {
     if (highlight) highlight.style.opacity = '0';
     if (cursor) cursor.style.opacity = '0';
   }
+  const playheadEl = document.getElementById('timelinePlayhead');
+  if (playheadEl) playheadEl.style.left = '';
   timelineTabCurrentCell = null;
   document.body.classList.remove('is-tab-cell-active');
 }
@@ -75172,8 +75187,20 @@ function tabTimelineSetCell(cell, fraction, visible = true) {
     highlight.style.bottom = Math.max(0, geometry.height - bar.bottom) + 'px';
     highlight.style.opacity = visible ? '1' : '0';
   }
-  cursor.style.left = Math.max(0, Math.min(geometry.width, tabTimelineXAt(geometry, beat))) + 'px';
-  cursor.style.opacity = visible ? '1' : '0';
+  const tabCursorX = Math.max(0, Math.min(geometry.width, tabTimelineXAt(geometry, beat)));
+  cursor.style.left = tabCursorX + 'px';
+  cursor.style.opacity = '0';
+  const playheadEl = document.getElementById('timelinePlayhead');
+  const stageEl = document.getElementById('timelineStage');
+  if (playheadEl && stageEl) {
+    if (visible) {
+      const cellRect = cell.getBoundingClientRect();
+      const stageRect = stageEl.getBoundingClientRect();
+      playheadEl.style.left = (cellRect.left - stageRect.left + tabCursorX) + 'px';
+    } else {
+      playheadEl.style.left = '';
+    }
+  }
   if (timelineTabCurrentCell && timelineTabCurrentCell !== cell) clearTimelineTabPlayback();
   timelineTabCurrentCell = cell;
   document.body.classList.toggle('is-tab-cell-active', !!visible);

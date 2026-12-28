@@ -1,3 +1,61 @@
+## 0.992 · 2026-12-28 · таб-ячейки Ленты в Page-режиме alphaTab (без сжатия влево)
+
+**Основание:** снимок владельца после `0.991` — таб-ячейки в Ленте оказывались узкими и прижатыми к левому краю с пустым местом справа. Причина: в `0.988` для `inTimeline` ячеек были включены `nat = 1, dur = 1`, но без `feedEditor = 1`, поэтому `tabThumbRenderPayload` оставлял `visualHorizontal = true` (`LayoutMode.Horizontal`, `stretchForce = 0`, `justifyLastSystem = false`).
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-tab-feed-editor-0992.py`):**
+- В `renderTabInsertHtml` флаг `thumbSpecObj.feedEditor = 1` теперь выставляется для всех табов Ленты (`inTimeline`), включая ячейки (`isCell`). Они рисуются в том же `LayoutMode.Page` (`stretchForce = 2`, `justifyLastSystem = true`), что и блоки Ленты и ячейки редактора.
+- Версия поднята парой: `STRUCHORD · ver 0.992` + `sw.js` `struchord-v992`.
+
+**Примечание по Google Drive:** файл `Песни Struchord/Звери - Дожди-Пистолеты.struchord` на диске датирован `2026-11-30` и не содержит таб-вставок (только аккорды). Для диагностики пустого `TAB · N нот` в редакторе нужен актуальный файл песни с табами.
+
+**Проверки:** `check-versions.js` — OK (0.992 / `struchord-v992`); `check-html-syntax.js` — `scripts checked: 12, inert blocks checked: 6, failures: 0`. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `dcac4363980bab5a3ec95fedc86c9d8a624008b6ba0c9b1e73d604b00183fe61`, 7032110 байт.
+
+## 0.991 · 2026-12-28 · тот же #timelinePlayhead (полная высота) на точных нотах таба
+
+**Основание:** замечание владельца после `0.990`: курсор стал оранжевым и плывёт по нотам, но при переходе на таб меняется в размере (высота `.tl-tab-cursor` была ограничена высотой ячейки, а не всей Ленты).
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-playhead-size-0991.py`):**
+- В `tabTimelineSetCell` на точный X ноты таба (`cellRect.left - stageRect.left + tabCursorX`) сдвигается сам общий `#timelinePlayhead`; маленький `.tl-tab-cursor` остаётся скрытым (`opacity: '0'`).
+- Снято скрытие `body.is-timeline.is-tab-cell-active .timeline-playhead`.
+- В `clearTimelineTabPlayback` (и при `!visible`) у `#timelinePlayhead` сбрасывается `style.left = ''` — он плавно возвращается к штатному `left: var(--tl-head-pos, 25%)`.
+- Версия поднята парой: `STRUCHORD · ver 0.991` + `sw.js` `struchord-v991`.
+
+**Проверки:** `check-versions.js` — OK (0.991 / `struchord-v991`); `check-html-syntax.js` — `scripts checked: 12, inert blocks checked: 6, failures: 0`. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `d0c8384feeed88ee52d1830bc8b61223dedb7f030901bba0efc14048e4387aa5`, 7031923 байт.
+
+## 0.990 · 2026-12-28 · курсор по точным нотам таба в виде общего оранжевого playhead
+
+**Основание:** уточнение владельца: нравится, что курсор плывёт по табам ровно в момент звучания цифр, но он не должен становиться синим (нужен тот же оранжевый вид со шляпкой, что у общего `.timeline-playhead`, без дубля).
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-orange-tab-cursor-0990.py`):**
+- В `tabTimelineSetCell` возвращён показ `.tl-tab-cursor` (`opacity = visible ? '1' : '0'`), движущегося по точным позициям нот.
+- `.tl-tab-cursor` перекрашен из `#35b6e8` в `var(--color-accent-warm)` (убран синий `box-shadow`), добавлена треугольная шляпка `::before`, совпадающая с `.timeline-playhead`.
+- Восстановлено скрытие `body.is-timeline.is-tab-cell-active .timeline-playhead { opacity: 0; }`, чтобы на таб-клетке не было двух оранжевых курсоров одновременно.
+- Версия поднята парой: `STRUCHORD · ver 0.990` + `sw.js` `struchord-v990`.
+
+**Проверки:** `check-versions.js` — OK (0.990 / `struchord-v990`); `check-html-syntax.js` — `scripts checked: 12, inert blocks checked: 6, failures: 0`. `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `ded826bd4770fa9a34992eda6f429b3370fa7467244dad82b3a849dff92e9d30`, 7031657 байт.
+
+## 0.989 · 2026-12-28 · единый курсор Ленты на аккордах и табах
+
+**Основание:** замечание владельца: «курсор не должен менять свой вид при переходе на табы».
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-unified-playhead-0989.py`):**
+- Удалено CSS-правило `body.is-timeline.is-tab-cell-active .timeline-playhead { opacity: 0; }` — общий оранжевый `.timeline-playhead` больше не скрывается при входе в таб-клетку.
+- В `tabTimelineSetCell` отдельный голубой `.tl-tab-cursor` оставлен скрытым (`opacity = '0'`), чтобы не дублировать общий курсор. Подсветка такта `.tl-tab-bar-highlight` не менялась.
+- Версия поднята парой: `STRUCHORD · ver 0.989` + `sw.js` `struchord-v989`.
+
+**Проверки:** `check-versions.js` — OK (0.989 / `struchord-v989`); `check-html-syntax.js` — `scripts checked: 12, inert blocks checked: 6, failures: 0`. Автотесты `npm test` в песочнице не запускались (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `71e47be3ee35b7935b49155f11ab159c6fbc735dc02476efac0cb5cf37c8579f`, 7031207 байт.
+
+## 0.988 · 2026-12-28 · таб-ячейки в Ленте как в редакторе, без счёта под табами
+
+**Основание:** запрос владельца на R8: сделать отображение табов в Ленте таким же, как в ячейках редактора (`cells_nat_dur`), и убрать счёт «та и та» под таб-клетками (`hide_tab_ruler`).
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-tabs-match-editor-0988.py`):**
+- В `renderTabInsertHtml` для ветки `inTimeline` флаги `thumbSpecObj.nat = 1` и `thumbSpecObj.dur = 1` теперь ставятся и для таб-ячеек (`isCell`), а не только для блоков — естественная раскладка alphaTab и видимые приглушённые длительности (`opacity: 0.2`).
+- В `renderRhythmTrack` таб-клетки (`if (ev.isTab) return;`) пропускаются — под ними больше не рисуются деления линейки и счёт «та и та» (общая линия `.tl-rhythm-line` и счёт под аккордами не тронуты).
+- Версия поднята парой: `STRUCHORD · ver 0.988` + `sw.js` `struchord-v988`.
+
+**Проверки:** `check-versions.js` — OK (0.988 / `struchord-v988`); `check-html-syntax.js` — `scripts checked: 12, inert blocks checked: 6, failures: 0`. Запуск `npm test -- --only=b12-timeline-tab-0883,b12-tab-thumb-0869` в песочнице не прошёл из-за отсутствия `node_modules` (`jsdom` не установлен). Визуальная и слуховая проверка в браузере — за владельцем. SHA-256 `b70b6ac302e554c7d79e6eb41083ade436602857fb811450b600406a46fd12ba`, 7031216 байт.
+
 ## 0.987 · 2026-12-24 · воспроизведение доходит до конца песни
 
 **Основание:** владельцу было неясно, почему проигрывание не доходит до конца. В `scheduleNextEvent` ветка `findNextEvent() === null` вызывала `stopPlayback()` немедленно. При этом `nextEventTime` уже хранит конец последней запланированной ячейки, а следующий вызов планировщика происходит за `PLAYBACK_SCHEDULER_LOOKAHEAD_MS = 500`: транспорт гасился на 500 мс раньше конца песни и обрезал финал. Лента и транспорт останавливались одновременно, поэтому это не был только визуальный дефект.

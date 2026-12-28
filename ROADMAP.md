@@ -1,7 +1,7 @@
 # STRUCHORD — ROADMAP (План развития и активный бэклог)
 
 Документ заведён: **2026-08-25** | Актуальная дата проекта: **2026-12-24**
-Текущая версия приложения: **0.987** (`struchord-v987`)
+Текущая версия приложения: **0.992** (`struchord-v992`)
 
 ## Критерии идеального таба (B-137, эталон приёмки таб-миниатюр)
 
@@ -19,6 +19,16 @@
 10. **Интерактив совпадает с картинкой:** ховер и клик по такту блока попадают в тот такт, чья черта видна под границей подсветки; ничего не выходит за карточку и не перекрывает счёт.
 
 ## Активность
+
+**0.992 · таб-ячейки Ленты в Page-режиме alphaTab (без сжатия влево):** в `renderTabInsertHtml` (`inTimeline`) флаг `feedEditor = 1` перенесён наружу из `if (!isCell)`, чтобы таб-ячейки Ленты не оставались в `HorizontalScreen` (`stretchForce = 0`). Патч `dev/tools/patch-timeline-tab-feed-editor-0992.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `dcac4363980bab5a3ec95fedc86c9d8a624008b6ba0c9b1e73d604b00183fe61`, 7032110 байт; `sw.js` `struchord-v992`.
+
+**0.991 · тот же #timelinePlayhead (полная высота) на точных нотах таба:** вместо cell-height `.tl-tab-cursor` по точным позициям нот таба двигается сам общий `#timelinePlayhead` (`style.left`), в `clearTimelineTabPlayback` сбрасывается в `''`; скрытие `.timeline-playhead` снято. Патч `dev/tools/patch-timeline-playhead-size-0991.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `d0c8384feeed88ee52d1830bc8b61223dedb7f030901bba0efc14048e4387aa5`, 7031923 байт; `sw.js` `struchord-v991`.
+
+**0.990 · курсор по точным нотам таба в виде общего оранжевого playhead:** возвращён показ `.tl-tab-cursor` (движение по точным нотам таба) и скрытие общего `.timeline-playhead` на табе, при этом `.tl-tab-cursor` перекрашен в `var(--color-accent-warm)` и получил ту же треугольную шляпку `::before`. Патч `dev/tools/patch-timeline-orange-tab-cursor-0990.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `ded826bd4770fa9a34992eda6f429b3370fa7467244dad82b3a849dff92e9d30`, 7031657 байт; `sw.js` `struchord-v990`.
+
+**0.989 · единый курсор Ленты на аккордах и табах:** снято скрытие `body.is-timeline.is-tab-cell-active .timeline-playhead`, в `tabTimelineSetCell` голубой `.tl-tab-cursor` оставлен скрытым (`opacity: '0'`) — курсор больше не меняет вид при переходе на таб-клетки. Патч `dev/tools/patch-timeline-unified-playhead-0989.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `71e47be3ee35b7935b49155f11ab159c6fbc735dc02476efac0cb5cf37c8579f`, 7031207 байт; `sw.js` `struchord-v989`.
+
+**0.988 · таб-ячейки в Ленте как в редакторе, без счёта под табами:** в `renderTabInsertHtml` (`inTimeline`) флаги `nat = 1, dur = 1` включены и для таб-ячеек (естественная раскладка alphaTab и приглушённые длительности, как в редакторе и у блоков Ленты); в `renderRhythmTrack` для `ev.isTab` деления и счёт «та и та» не рисуются (общая линия и аккордовые клетки прежние). Патч `dev/tools/patch-timeline-tabs-match-editor-0988.py`. `check-versions.js` и `check-html-syntax.js` — OK; `npm test` в песочнице не запускался (нет `node_modules`/`jsdom`). SHA-256 `b70b6ac302e554c7d79e6eb41083ade436602857fb811450b600406a46fd12ba`, 7031216 байт; `sw.js` `struchord-v988`.
 
 **0.987 · естественное окончание воспроизведения:** `scheduleNextEvent` при `findNextEvent() === null` больше не останавливает транспорт немедленно: завершение назначается на `nextEventTime` без вычета 500 мс lookahead, а Stop/Pause очищают тот же `schedulerTimer`. Причина жалобы владельца «воспроизведение не доходит до конца» подтверждена в Chromium: последняя ячейка останавливалась на 500 мс раньше расчётного конца. Новый `dev/tests/live-playback-natural-end.js` — 6/6, быстрый темп 300 BPM — 6/6, существующие browser-тесты транспорта и Ленты повторов — 16/16. SHA-256 `06c4e2f0a2a36814d87366512409e369327d18914d8421981c670e468946af18`, 7001261 байт; `sw.js` `struchord-v987`.
 
