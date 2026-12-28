@@ -13957,6 +13957,11 @@ body.is-timeline .timeline-playhead {
 body.is-timeline.is-playing .timeline-playhead {
   opacity: 1;
 }
+/* В таб-фрагменте свою голубую вертикаль показывает курсор GP; общая
+   оранжевая метка аккордовой Ленты не должна дублировать его. */
+body.is-timeline.is-tab-cell-active .timeline-playhead {
+  opacity: 0;
+}
 /* Треугольная «шляпка» рисуется НАД ячейками: сама линия уходит под
    них, и без метки сверху точку отсчёта было бы не видно. */
 .timeline-playhead::before {
@@ -14106,6 +14111,44 @@ body.is-timeline.is-playing .timeline-playhead {
    `.tl-cell { overflow: hidden }` и с двумя классами — иначе проиграло бы. */
 .tl-cell.tl-cell--tab {
   overflow: visible;
+}
+/* Горизонтальный GP-фрагмент Ленты обрезается по своей ячейке: соседняя
+   аккордовая клетка не должна просвечивать сквозь служебную зону alphaTab.
+   clip-path делает ту же обрезку, но не меняет исторический контракт
+   overflow: visible у таб-клетки и её карточки (0.883). */
+.tl-cell.tl-cell--tab.tl-tab-gp,
+.tl-cell.tl-cell--tab.tl-tab-gp .tab-insert--lenta {
+  clip-path: inset(0);
+}
+.tl-cell.tl-cell--tab.tl-tab-gp .tab-insert {
+  position: relative;
+  z-index: 1;
+}
+.tl-tab-bar-highlight,
+.tl-tab-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+.tl-tab-bar-highlight {
+  z-index: 0;
+  left: 0;
+  width: 0;
+  background: rgba(255, 235, 130, 0.42);
+}
+.tl-tab-cursor {
+  z-index: 2;
+  left: 0;
+  width: 0.125rem;
+  margin-left: -0.0625rem;
+  background: #35b6e8;
+  box-shadow: 0 0 0 0.0625rem rgba(255, 255, 255, 0.35);
+}
+.tl-cell.tl-cell--tab.tl-tab-gp.tl-active {
+  background-image: none;
+  box-shadow: none;
 }
 /* Та же B-99 семантика на ленте: короткая нижняя полоса не меняет ширину
    ячейки и остаётся читаемой рядом с playback-active состоянием. */
@@ -27281,6 +27324,13 @@ function tabThumbPathCenterX(d) {
   return (mn + mx) / 2;
 }
 
+// Номер лада (в т.ч. с скобками флажолета) — единственный текст, центр
+// которого привязываем к моменту доли. Тексты техник вроде N.H. или LetRing
+// остаются подписями: их нельзя центрировать по той же сетке.
+function tabThumbIsNoteText(text) {
+  return /^\s*(?:(?:\(|\[|<)\s*[+-]?\d+\s*(?:\)|\]|>)|[+-]?\d+|[xX])\s*$/.test(text || '');
+}
+
 // Куда локальная координата элемента попадает на картинке: его
 // собственный transform (translate/scale) поверх локальных координат.
 function tabThumbSvgPlacementCx(el, localCx) {
@@ -27594,6 +27644,24 @@ function tabThumbRemapSvgX(clone, remap) {
         if (nd === null) shiftEl(el, Number.isFinite(centerX) ? centerX : bboxCx(el));
         else el.setAttribute('d', nd);
       } else if (tag === 'text' || tag === 'use') {
+        const metric = tag === 'text' && remap.centerText && el.__tabTextMetric;
+        if (metric && Number.isFinite(metric.center)) {
+          if (hasT) { shiftEl(el, metric.localCx); return; }
+          const x = num('x');
+          if (Number.isFinite(x)) {
+            if (metric.note) {
+              // text-anchor=start держит левый край, поэтому после смены
+              // метрики шрифта центр глифа уезжал от доли. Middle делает
+              // центр независимым от ширины уже напечатанного текста.
+              el.setAttribute('text-anchor', 'middle');
+              el.setAttribute('x', fmt(F(metric.center)));
+            } else {
+              const dx = F(metric.center) - metric.center;
+              el.setAttribute('x', fmt(x + dx));
+            }
+          }
+          return;
+        }
         if (hasT) { shiftEl(el, num('x')); return; }
         const x = num('x');
         if (Number.isFinite(x)) el.setAttribute('x', fmt(FT(x)));
@@ -27641,7 +27709,30 @@ function tabThumbRemapSvgX(clone, remap) {
 
 function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRight = 0, barRemap = null, firstBeatX0 = 0, songEnd = false, alignRight = false, leftBar = '', fitAspect = 0, blockPadPx = 0, thumbWPx = 0) {
   if (!svgEl) return '';
+  // Горизонтальный режим включается только ремапом Ленты; прежняя сигнатура
+  // и все вызовы редактора/сетки/natural остаются без изменений.
+  const horizontal = !!(barRemap && barRemap.horizontal);
   const clone = svgEl.cloneNode(true);
+  // getBBox() у отсоединённого клона пуст. Сохраняем центры текста до
+  // удаления служебных глифов: для горизонтальной Ленты ремапу нужен центр
+  // ноты, а не левый край <text x="...">.
+  if (horizontal && barRemap) {
+    const sourceTexts = Array.from(svgEl.querySelectorAll('text'));
+    Array.from(clone.querySelectorAll('text')).forEach((el, index) => {
+      const source = sourceTexts[index];
+      if (!source) return;
+      try {
+        const box = source.getBBox();
+        if (!box || !(box.width > 0)) return;
+        const localCx = box.x + box.width / 2;
+        el.__tabTextMetric = {
+          localCx,
+          center: tabThumbSvgPlacementCx(source, localCx),
+          note: tabThumbIsNoteText(source.textContent),
+        };
+      } catch (_) {}
+    });
+  }
   // 0.936: глифы служебной зоны (ключ TAB и размер) убираем из картинки по
   // факту, а не только кадрированием: в Ленте владелец видел размер на
   // стане. Режем тексты левее первой доли (serviceRight = её onNotesX,
@@ -27929,7 +28020,7 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
   // 0.961: сеточной ячейке картинка прижимается к правому краю бокса —
   // крайняя черта ровно по границе ячейки без letterbox-поля справа.
   // 0.963: началу ряда — к левому краю (левая черта у границы ячейки).
-  clone.setAttribute('preserveAspectRatio', leftBar ? 'xMinYMid meet' : alignRight ? 'xMaxYMid meet' : 'xMidYMid meet');
+  clone.setAttribute('preserveAspectRatio', horizontal ? 'xMinYMid meet' : leftBar ? 'xMinYMid meet' : alignRight ? 'xMaxYMid meet' : 'xMidYMid meet');
   tabThumbDecorate(clone, outFretList);
   return clone.outerHTML;
 }
@@ -27955,6 +28046,7 @@ function tabThumbWidePrintWidth(spec, svgW, svgH, offsetLeft) {
 }
 
 async function tabThumbRenderPayload(spec, width) {
+  const horizontal = !!(spec && spec.tapeHorizontal);
   // Печатаем в натуральную величину: alphaTab сам подгоняет такт под ширину
   // клетки, а поля по краям (35 px слева и справа) в маленькой клетке съедали
   // половину места — поэтому для клеток они отключены.
@@ -27974,6 +28066,22 @@ async function tabThumbRenderPayload(spec, width) {
     { tailPlaceholder: true, domain: tabInsertDomainFrom({ tabInstrument: spec.i, tabTuning: spec.g }) });
   tabThumbMarkOutFrets(alphaTab, built);
   if (tabThumbApi.settings) {
+    // «Мастерская» общая для Ленты и остальных миниатюр. После GP-фрагмента
+    // не оставляем HorizontalScreen в настройках: редактор, сетка и natural
+    // раскладка должны продолжать печататься по прежнему Page-режиму.
+    const display = tabThumbApi.settings.display;
+    if (horizontal) {
+      // HorizontalScreen не переносит такты на новые системы. Ширина задаётся
+      // каждым тактом отдельно: поэтому фрагменты разной длины имеют одну
+      // и ту же шкалу времени, а не каждый сжимается под свою ячейку.
+      display.layoutMode = alphaTab.LayoutMode.Horizontal;
+      display.stretchForce = 0;
+      display.justifyLastSystem = false;
+    } else {
+      display.layoutMode = alphaTab.LayoutMode.Page;
+      display.stretchForce = 2;
+      display.justifyLastSystem = true;
+    }
     tabThumbApi.settings.display.startBar = 1;
     tabThumbApi.settings.display.barCount = built.barCount;
     // 0.869: все такты вставки печатаются в ОДНУ строку. Иначе alphaTab
@@ -28005,6 +28113,19 @@ async function tabThumbRenderPayload(spec, width) {
     tabThumbApi.settings.notation.rhythmMode = spec && spec.dur
       ? alphaTab.TabRhythmMode.ShowWithBars
       : alphaTab.TabRhythmMode.Hidden;
+    if (horizontal) {
+      // Служебный ключ/размер остаются слева и потом обрезаются. Добавляем
+      // их ширину к запрашиваемой, иначе после кадрирования стан получает
+      // на 70–80 px уже, чем ячейка Ленты.
+      const d = tabThumbApi.settings.display;
+      const totalWidth = (Math.max(1, Number(width) || 1) + 76) / Math.max(0.1, d.scale || 1);
+      const totalBeats = Math.max(1 / 16, Number(spec.b) || 1);
+      built.score.tracks.forEach((track) => track.staves.forEach((staff) => staff.bars.forEach((bar) => {
+        const layoutBar = built.layout && built.layout.bars && built.layout.bars[bar.index];
+        const barBeats = layoutBar ? Math.max(0, layoutBar.end - layoutBar.start) : totalBeats / built.barCount;
+        bar.displayWidth = totalWidth * barBeats / totalBeats;
+      })));
+    }
     // Цвета берём из текущей темы: при её смене картинка перерисовывается.
     try { tabGpTheme(alphaTab, tabThumbApi.settings); } catch (_) {}
     try { tabThumbApi.updateSettings(); } catch (_) {}
@@ -28058,7 +28179,7 @@ async function tabThumbRenderPayload(spec, width) {
     const svgW0 = parseFloat(svgEl.getAttribute('width')) || renderWidth;
     const svgH0 = parseFloat(svgEl.getAttribute('height')) || svgEl.getBoundingClientRect().height || 0;
     const wideW = tabThumbWidePrintWidth(spec, svgW0, svgH0, offsetLeft);
-    if (wideW > svgW0) {
+    if (!horizontal && wideW > svgW0) {
       try {
         tabThumbEnsureApi(wideW);
         const builtWide = tabAtBuildScore(alphaTab, { notes: spec.n, beats: spec.b }, { timeSig: spec.t },
@@ -28110,7 +28231,9 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.940: перераспределение тактов по слотам карточки (см. tabThumbBarRemap).
   // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
   // дефолтных местах alphaTab, карточка вписывает картинку целиком.
-  const barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
+  let barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
+  const horizontalRemap = horizontal ? tabThumbHorizontalRemap(built, anchors, svgEl, offsetLeft, spec) : null;
+  if (horizontalRemap) barRemap = horizontalRemap;
   const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0), Number(spec && spec.bp) || 0, width);
   if (!svg) return null;
   // 0.949: сетке (spec.dur) своя линейка не нужна — ритм читается по
@@ -28122,8 +28245,10 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.938/0.945: точки линейки Ленты — «1» и конец каждого такта по общей
   // функции времени (tabThumbBarPoints); без конечной точки счёт Ленты
   // расходился с цифрами внутри такта.
+  const horizontalData = horizontal ? tabThumbHorizontalTimeline(built, anchors, svgEl, offsetLeft, spec, horizontalRemap) : null;
   const bars = tabThumbBarPoints(anchors, offB, spanB, barRemap);
-  return { svg, ticks: ruler.ticks, subticks: ruler.subticks, counts: ruler.counts, bars, rw: widePrintW || 0 };
+  const payloadBars = horizontalData ? horizontalData.bars : bars;
+  return { svg, ticks: ruler.ticks, subticks: ruler.subticks, counts: ruler.counts, bars: payloadBars, timeline: horizontalData && horizontalData.timeline, rw: widePrintW || 0 };
 }
 
 // 0.869: где alphaTab нарисовал каждую долю. Линейка миниатюры считается по
@@ -28168,6 +28293,189 @@ function tabThumbBeatAnchors(built) {
     }
   }
   return out;
+}
+
+// Исходная геометрия горизонтального фрагмента Ленты. Координаты остаются
+// в единицах исходного SVG: служебную зону ключа нельзя просто обрезать,
+// иначе первый такт получает другой масштаб, чем остальные.
+function tabThumbHorizontalSource(built, anchors, svgEl, offsetLeft, spec) {
+  if (!svgEl) return null;
+  const rawW = parseFloat(svgEl.getAttribute('width')) || svgEl.getBoundingClientRect().width || 0;
+  const rawH = parseFloat(svgEl.getAttribute('height')) || svgEl.getBoundingClientRect().height || 0;
+  if (!(rawW > 0) || !(rawH > 0)) return null;
+  const vbX = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, rawW - 24)));
+  const vbW = Math.max(1, rawW - vbX);
+  const sourceBeats = Math.max(1 / 16, Number(spec && spec.b) || 1);
+  const visualBeats = Math.max(1 / 16, Number(spec && spec.visualBeats) || sourceBeats);
+  const ratio = visualBeats / sourceBeats;
+  const layoutBars = built && built.layout && Array.isArray(built.layout.bars) ? built.layout.bars : [];
+  const byBar = new Map();
+  (anchors || []).forEach((a) => {
+    if (!a || !Number.isFinite(a.bar)) return;
+    if (!byBar.has(a.bar)) byBar.set(a.bar, []);
+    byBar.get(a.bar).push(a);
+  });
+  const boundsByBar = new Map();
+  const lb = tabThumbApi && tabThumbApi.boundsLookup;
+  if (lb && Array.isArray(lb.staffSystems)) {
+    lb.staffSystems.forEach((sys) => (sys.bars || []).forEach((sb) => (sb.bars || []).forEach((bb) => {
+      const index = bb && bb.bar && bb.bar.index;
+      const vb = bb && bb.visualBounds;
+      if (Number.isFinite(index) && vb && Number.isFinite(vb.x) && Number.isFinite(vb.w)) {
+        boundsByBar.set(index, { x0: vb.x, x1: vb.x + vb.w });
+      }
+    })));
+  }
+  const bars = [];
+  layoutBars.forEach((bar, index) => {
+    const group = byBar.get(index) || [];
+    const bounds = boundsByBar.get(index);
+    const first = group[0];
+    const x0 = bounds ? bounds.x0 : first && Number.isFinite(first.barX) ? first.barX : first && Number.isFinite(first.x0) ? first.x0 : vbX;
+    const x1 = bounds ? bounds.x1 : first && Number.isFinite(first.barX1) ? first.barX1 : rawW - 2;
+    bars.push({
+      index,
+      start: Number.isFinite(bar.start) ? bar.start : index * sourceBeats / Math.max(1, layoutBars.length),
+      end: Number.isFinite(bar.end) ? bar.end : (index + 1) * sourceBeats / Math.max(1, layoutBars.length),
+      x0: Number.isFinite(x0) ? x0 : vbX,
+      x1: Number.isFinite(x1) ? Math.max((Number.isFinite(x0) ? x0 : vbX) + 1, x1) : rawW - 2,
+    });
+  });
+  if (!bars.length) {
+    const indices = [...byBar.keys()].sort((a, b) => a - b);
+    indices.forEach((index) => {
+      const group = byBar.get(index) || [];
+      if (!group.length) return;
+      const first = group[0];
+      const start = Math.min(...group.map((a) => Number.isFinite(a.start) ? a.start : 0));
+      const end = Math.max(...group.map((a) => Number.isFinite(a.start) && Number.isFinite(a.dur) ? a.start + a.dur : start + 1));
+      bars.push({ index, start, end, x0: Number.isFinite(first.barX) ? first.barX : first.x0, x1: rawW - 2 });
+    });
+  }
+  if (!bars.length) bars.push({ index: 0, start: 0, end: sourceBeats, x0: vbX, x1: rawW - 2 });
+  bars.sort((a, b) => a.start - b.start);
+  return { rawW, rawH, vbX, vbW, sourceBeats, visualBeats, ratio, bars, anchors: anchors || [] };
+}
+
+// Отдельная временная сетка только для горизонтальной Ленты. Служебная зона
+// первого такта схлопывается к его началу, а каждая доля и тактовая черта
+// попадают в одну линейную сетку ячейки. Глифы не растягиваются: ремап
+// сдвигает их и концы линий, как уже делает tabThumbRemapSvgX.
+function tabThumbHorizontalRemap(built, anchors, svgEl, offsetLeft, spec) {
+  const source = tabThumbHorizontalSource(built, anchors, svgEl, offsetLeft, spec);
+  if (!source) return null;
+  const { rawW, vbX, vbW, sourceBeats, bars } = source;
+  const margin = Math.min(12, vbW * 0.06);
+  const target = (t) => {
+    const beat = Math.max(0, Math.min(sourceBeats, Number.isFinite(t) ? t : 0));
+    return margin + (beat / sourceBeats) * (vbW - margin);
+  };
+  const pts = [];
+  const add = (x, t) => {
+    if (!Number.isFinite(x) || !Number.isFinite(t)) return;
+    pts.push({ x: x - vbX, target: target(t) });
+  };
+  bars.forEach((bar) => { add(bar.x0, bar.start); add(bar.x1, bar.end); });
+  (anchors || []).forEach((a) => add(Number.isFinite(a.onX) ? a.onX : a.x0, a.start));
+  // alphaTab центрирует глиф лада по своей метрике шрифта, а not onNotesX:
+  // центр bbox обычно лежит чуть левее якоря доли. Добавляем эти центры
+  // в ту же временную сетку, иначе текст оказывается левее курсора на
+  // величину производной ремапа (первый и тактовый якоря совпадают, внутренние — нет).
+  // «x» — глушёная нота: у неё своя ширина bbox, поэтому она тоже обязана
+  // попасть в контрольные точки, иначе курсор обгоняет её на доли пикселя.
+  const noteAnchors = (anchors || []).filter((a) => a && Number.isFinite(a.start));
+  Array.from(svgEl.querySelectorAll('text')).forEach((el) => {
+    if (el.closest && el.closest('g.at')) return;
+    if (!tabThumbIsNoteText(el.textContent)) return;
+    let box;
+    try { box = el.getBBox(); } catch (_) { return; }
+    if (!box || !(box.width > 0)) return;
+    const center = tabThumbSvgPlacementCx(el, box.x + box.width / 2);
+    let nearest = null;
+    let distance = Infinity;
+    noteAnchors.forEach((a) => {
+      const ax = Number.isFinite(a.onX) ? a.onX : a.x0;
+      if (!Number.isFinite(ax)) return;
+      const d = Math.abs(center - ax);
+      if (d < distance) { distance = d; nearest = a; }
+    });
+    if (nearest && Number.isFinite(center) && center >= vbX) add(center, nearest.start);
+  });
+  add(rawW, sourceBeats);
+  pts.sort((a, b) => a.x - b.x || a.target - b.target);
+  const ctrl = [];
+  pts.forEach((p) => {
+    const prev = ctrl[ctrl.length - 1];
+    if (prev && (!(p.x > prev.x) || p.target < prev.target - 1e-7)) return;
+    ctrl.push(p);
+  });
+  if (ctrl.length < 2) ctrl.push({ x: vbW, target: vbW });
+  function apply(x) {
+    if (!Number.isFinite(x)) return x;
+    if (x <= ctrl[0].x) return ctrl[0].target;
+    const last = ctrl[ctrl.length - 1];
+    if (x >= last.x) return last.target;
+    let i = ctrl.length - 2;
+    for (let k = 0; k + 1 < ctrl.length; k++) {
+      if (x < ctrl[k + 1].x) { i = k; break; }
+    }
+    const p0 = ctrl[i], p1 = ctrl[i + 1];
+    if (!(p1.x > p0.x)) return p1.target;
+    const y = p0.target + ((x - p0.x) / (p1.x - p0.x)) * (p1.target - p0.target);
+    return Math.max(0, Math.min(vbW, y));
+  }
+  return { off: vbX, apply, timeX: target, source, centerText: true, horizontal: true };
+}
+
+// Метаданные курсора, подсветки и общей линейки берём из той же временной
+// сетки, которую применили к SVG. Это исключает расхождение «нот и счёта».
+function tabThumbHorizontalTimeline(built, anchors, svgEl, offsetLeft, spec, remap = null) {
+  const source = remap && remap.source ? remap.source : tabThumbHorizontalSource(built, anchors, svgEl, offsetLeft, spec);
+  if (!source) return null;
+  const map = remap || tabThumbHorizontalRemap(built, anchors, svgEl, offsetLeft, spec);
+  const { vbX, vbW, sourceBeats, visualBeats, ratio, bars: sourceBars } = source;
+  const timeX = (t) => map && typeof map.timeX === 'function'
+    ? map.timeX(t)
+    : Math.max(0, Math.min(1, t / sourceBeats)) * vbW;
+  const bars = sourceBars.map((bar) => {
+    const start = Number.isFinite(bar.start) ? bar.start : 0;
+    const end = Number.isFinite(bar.end) ? bar.end : sourceBeats;
+    return {
+      start: start * ratio,
+      end: end * ratio,
+      x0: vbX + timeX(start),
+      x1: vbX + timeX(end),
+    };
+  });
+  const points = (anchors || []).filter((a) => a && Number.isFinite(a.start)).map((a) => ({
+    start: a.start * ratio,
+    x: vbX + timeX(a.start),
+  }));
+  points.push({ start: 0, x: vbX + timeX(0) });
+  points.push({ start: visualBeats, x: vbX + timeX(sourceBeats) });
+  points.sort((a, b) => a.start - b.start || a.x - b.x);
+  const uniquePoints = [];
+  points.forEach((point) => {
+    const prev = uniquePoints[uniquePoints.length - 1];
+    if (prev && Math.abs(prev.start - point.start) < 1e-7) uniquePoints[uniquePoints.length - 1] = point;
+    else uniquePoints.push(point);
+  });
+  const barsPayload = bars.map((bar) => ({
+    start: bar.start,
+    frac: Math.max(0, Math.min(1, (bar.x0 - vbX) / vbW)),
+  }));
+  barsPayload.push({ start: visualBeats, frac: 1 });
+  return {
+    bars: barsPayload,
+    timeline: {
+      viewBox: { x: vbX, y: 0, w: vbW, h: source.rawH },
+      bars,
+      points: uniquePoints,
+      sourceBeats,
+      visualBeats,
+      beatOffset: Number(spec && spec.beatOffset) || 0,
+    },
+  };
 }
 
 // Чистая арифметика линейки: узлы метрической сетки -> x в пикселях картинки.
@@ -28387,8 +28695,16 @@ function tabThumbApply(el, payload) {
   // 0.938: клетке Ленты отдаём позиции тактовых черт — общая линейка
   // переставит «1» и свою черту ровно на черту стана.
   const tlCell = el.closest ? el.closest('.tl-cell--tab') : null;
+  if (tlCell && payload.timeline) {
+    tlCell._tabTimeline = payload.timeline;
+    tlCell.dataset.tabVisualBeats = String(payload.timeline.visualBeats || '');
+    tlCell.dataset.tabBeatOffset = String(payload.timeline.beatOffset || 0);
+  }
   if (tlCell && Array.isArray(payload.bars) && payload.bars.length) {
     try { tlCell.dataset.tabBars = JSON.stringify(payload.bars); } catch (_) {}
+    if (tlCell._tabTimeline && (tlCell.classList.contains('tl-active') || tlCell === timelineTabCurrentCell)) {
+      tabTimelineSetCell(tlCell, 0, true);
+    }
     tabThumbScheduleRhythm();
   }
 }
@@ -28879,7 +29195,9 @@ function tabThumbZoomFactor() {
 // (tabThumbStretch*), перепечатки по зуму больше нет. Лента и окно
 // редактора масштаба квадратов не имеют: живой замер как есть.
 function tabThumbGridBase(spec, measuredRaw) {
-  if (!spec || !(spec.cell || spec.nat)) return measuredRaw;
+  // Лента не является сеткой с зумом: даже у event-клетки spec.cell=1,
+  // её живая ширина должна оставаться шириной самой ленты.
+  if (!spec || spec.tapeHorizontal || !(spec.cell || spec.nat)) return measuredRaw;
   const z = tabThumbZoomFactor();
   return z > 1.001 ? measuredRaw / z : measuredRaw;
 }
@@ -28976,7 +29294,7 @@ function tabThumbScan(root) {
       delete el.dataset.thumbW;
     }
     if (rowL) spec.rowL = rowL;
-    if ((rowL || spec.cell) && el.clientHeight) {
+    if (!spec.tapeHorizontal && (rowL || spec.cell) && el.clientHeight) {
       // 0.967: блоку высота тела — производное от самой картинки
       // (height:auto): живая высота в момент зума уже растянута
       // старой печатью, и аспект от неё фиксирует растянутую
@@ -29001,6 +29319,10 @@ function tabThumbScan(root) {
     // (0.625rem) в px для сдвига левого края в единицах viewBox
     // (см. SvgForCell). Лента и окно редактора падбокс не растягивают.
     if (!spec.cell && spec.nat) spec.bp = +(0.625 * ((typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 16) || 16)).toFixed(2);
+    if (spec.tapeHorizontal) {
+      const feedCell = el.closest ? el.closest('.tl-cell--tab') : null;
+      spec.feedH = Math.round((feedCell && feedCell.offsetHeight || el.clientHeight || 0) * 100) / 100;
+    }
     // 0.947/0.948: клетка ещё без раскладки (вход в песню, скрытый экран)
     // по запасу не печатается. Откладываем только нулевую ширину: узкая
     // живая клетка (~100 px, снимок владельца) печатается от 120 px —
@@ -29015,10 +29337,12 @@ function tabThumbScan(root) {
     // 0.972: сетка/блоки печатаются по базовой ширине (100%);
     // Лента и окно редактора — по живой (гейт в tabThumbGridBase).
     const measured = tabThumbGridBase(spec, measuredRaw);
-    const width = Math.max(120, Math.round(measured / 8) * 8);
+    const width = spec.tapeHorizontal
+      ? Math.max(1, Math.round(measured * 100) / 100)
+      : Math.max(120, Math.round(measured / 8) * 8);
     // 0.949: nat/dur в ключе — сетка и Лента с одними нотами печатаются
     // по-разному (естественная раскладка, ритм) и не делят запись кэша.
-    const baseKey = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, spec.rowL || '', spec.ar ? Math.round(spec.ar * 100) : 0, JSON.stringify(spec.n)].join('|');
+    const baseKey = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.feedH || 0, spec.tapeHorizontal ? 1 : 0, spec.visualBeats || 0, spec.beatOffset || 0, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, spec.rowL || '', spec.ar ? Math.round(spec.ar * 100) : 0, JSON.stringify(spec.n)].join('|');
     // 0.975: вычисленная ширина широкой печати — часть ключа кэша.
     const rwKnown = (typeof TAB_THUMB_RW !== 'undefined' && TAB_THUMB_RW && typeof TAB_THUMB_RW.get === 'function') ? (TAB_THUMB_RW.get(baseKey) || 0) : 0;
     const key = rwKnown ? baseKey + '|rw' + rwKnown : baseKey;
@@ -30570,6 +30894,13 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
   // пока идут прежними путями (полоса Ленты — следующий шаг).
   const thumbSpecObj = tabThumbSpecFrom(notes, beats, effTs, domain);
   if (!inTimeline && !editorEngine) { thumbSpecObj.nat = 1; thumbSpecObj.dur = 1; }
+  // Лента — отдельный горизонтальный фрагмент GP: один стан, а не
+  // слотовая миниатюра. Флаг не попадает в редактор и сетку.
+  if (inTimeline) {
+    thumbSpecObj.tapeHorizontal = 1;
+    thumbSpecObj.visualBeats = isCell ? getEventVisualSpanInParentUnits(ev, parentTs) : beats;
+    thumbSpecObj.beatOffset = beatOffset;
+  }
   // 0.961: только сеточной ячейке — картинка к правому краю (черта по
   // границе ячейки). Ленте нужна прежняя центровка (линейка по долям).
   if (isCell && !inTimeline && !editorEngine) thumbSpecObj.cell = 1;
@@ -74080,7 +74411,7 @@ function buildTimelineCell(sec, sq, ev, ei, parentTs, dist, secPass, sqPass, har
   cell.dataset.secPass = secPass || 0;
   cell.dataset.sqPass = sqPass || 0;
   if (ev.isTab) {
-    cell.classList.add('tl-cell--tab');
+    cell.classList.add('tl-cell--tab', 'tl-tab-gp');
     // 0.893: место вставки внутри такта передаём и в Ленте — по нему стан
     // рисует тактовые черты. Считается той же функцией и с тем же ei, что
     // смещение для линейки счёта (renderRhythmTrack), поэтому черта стана и
@@ -74089,6 +74420,16 @@ function buildTimelineCell(sec, sq, ev, ei, parentTs, dist, secPass, sqPass, har
     cell.innerHTML = sq.type === 'tab'
       ? renderTabInsertHtml(sec, sq, parentTs, true, { inTimeline: true, beatOffset: tabBeatOffset })
       : renderTabInsertHtml(sec, sq, parentTs, true, { isCell: true, ei, event: ev, inTimeline: true, beatOffset: tabBeatOffset });
+    // Подсветка такта лежит под станом, курсор — над ним. Оба слоя живут
+    // только в таб-фрагментах Ленты и не участвуют в редактировании.
+    const tabBarHighlight = document.createElement('span');
+    tabBarHighlight.className = 'tl-tab-bar-highlight';
+    tabBarHighlight.setAttribute('aria-hidden', 'true');
+    const tabCursor = document.createElement('span');
+    tabCursor.className = 'tl-tab-cursor';
+    tabCursor.setAttribute('aria-hidden', 'true');
+    cell.appendChild(tabBarHighlight);
+    cell.appendChild(tabCursor);
     timelineCellByKey.set(timelineKey(sec.id, sq.id, ei, secPass, sqPass), cell);
     return cell;
   }
@@ -74322,6 +74663,7 @@ function renderTimeline() {
     if (tlEndTab) addEdgeCap(tlLast, false, true);
   }
   renderRhythmTrack();
+  refreshTimelinePositionCells();
   // Список секций строится из той же модели и обязан пересобираться
   // вместе с лентой. Раньше он вызывался только при ВХОДЕ в режим:
   // загрузка или импорт песни на уже открытой ленте оставляли навигацию
@@ -74480,7 +74822,15 @@ function renderRhythmTrack() {
     // в dataset клетки): «1» и черта линейки — ровно на черте стана,
     // внутри такта — равномерная сетка. Нет данных — прежняя линейная сетка.
     let tabBarPts = null;
-    if (ev.isTab && cell && cell.dataset && cell.dataset.tabBars) {
+    if (ev.isTab && cell && cell._tabTimeline) {
+      const geometry = tabTimelineGeometry(cell);
+      if (geometry && geometry.bars.length) {
+        tabBarPts = geometry.bars.map((bar) => ({ node: bar.start, x: left + bar.left }));
+        const lastBar = geometry.bars[geometry.bars.length - 1];
+        if (lastBar) tabBarPts.push({ node: lastBar.end, x: left + lastBar.right });
+        if (tabBarPts.length < 2) tabBarPts = null;
+      }
+    } else if (ev.isTab && cell && cell.dataset && cell.dataset.tabBars) {
       try {
         const svgEl = cell.querySelector('.tab-thumb svg');
         const vbParts = svgEl && svgEl.getAttribute('viewBox')
@@ -74627,11 +74977,127 @@ function renderRhythmTrack() {
 // AudioContext.currentTime и длительность в секундах.
 let timelineMotion = null;
 let timelineRAF = 0;
+let timelinePositionCells = [];
+let timelineTabCurrentCell = null;
+
+function refreshTimelinePositionCells() {
+  const track = document.getElementById('timelineTrack');
+  if (!track) { timelinePositionCells = []; return; }
+  timelinePositionCells = Array.from(track.querySelectorAll('.tl-cell')).map((cell) => ({
+    cell,
+    left: cellContentLeft(cell) - timelineShiftApplied,
+    width: cell.offsetWidth || 1,
+  }));
+}
+
+function tabTimelineGeometry(cell) {
+  const data = cell && cell._tabTimeline;
+  const svg = cell && cell.querySelector ? cell.querySelector('.tab-thumb svg') : null;
+  if (!data || !svg) return null;
+  const parts = (svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+  if (parts.length !== 4 || !parts.every(Number.isFinite) || !(parts[2] > 0) || !(parts[3] > 0)) return null;
+  const cellRect = cell.getBoundingClientRect();
+  const svgRect = svg.getBoundingClientRect();
+  const cw = svg.clientWidth || svgRect.width || cell.offsetWidth || 1;
+  const ch = svg.clientHeight || svgRect.height || cell.offsetHeight || 1;
+  const scale = Math.min(cw / parts[2], ch / parts[3]);
+  const par = svg.getAttribute('preserveAspectRatio') || 'xMidYMid meet';
+  const offX = par.indexOf('xMin') === 0 ? 0 : par.indexOf('xMax') === 0 ? cw - parts[2] * scale : (cw - parts[2] * scale) / 2;
+  const offY = (ch - parts[3] * scale) / 2;
+  const baseX = svgRect.width && cellRect.width ? svgRect.left - cellRect.left : 0;
+  const baseY = svgRect.height && cellRect.height ? svgRect.top - cellRect.top : 0;
+  const mapX = (x) => baseX + offX + (x - parts[0]) * scale;
+  const mapY = (y) => baseY + offY + (y - parts[1]) * scale;
+  return {
+    data,
+    width: cell.offsetWidth || cw,
+    height: cell.offsetHeight || ch,
+    bars: (data.bars || []).map((bar) => ({
+      start: bar.start,
+      end: bar.end,
+      left: mapX(bar.x0),
+      right: mapX(bar.x1),
+      top: mapY(0),
+      bottom: mapY(parts[3]),
+    })),
+    points: (data.points || []).map((point) => ({ start: point.start, x: mapX(point.x) })),
+  };
+}
+
+function tabTimelineXAt(geometry, beat) {
+  const points = geometry && geometry.points;
+  if (!points || !points.length) return 0;
+  if (beat <= points[0].start) return points[0].x;
+  const last = points[points.length - 1];
+  if (beat >= last.start) return last.x;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i], b = points[i + 1];
+    if (beat >= a.start && beat <= b.start && b.start > a.start) {
+      const f = (beat - a.start) / (b.start - a.start);
+      return a.x + (b.x - a.x) * f;
+    }
+  }
+  return last.x;
+}
+
+function clearTimelineTabPlayback() {
+  if (timelineTabCurrentCell) {
+    const highlight = timelineTabCurrentCell.querySelector('.tl-tab-bar-highlight');
+    const cursor = timelineTabCurrentCell.querySelector('.tl-tab-cursor');
+    if (highlight) highlight.style.opacity = '0';
+    if (cursor) cursor.style.opacity = '0';
+  }
+  timelineTabCurrentCell = null;
+  document.body.classList.remove('is-tab-cell-active');
+}
+
+function tabTimelineSetCell(cell, fraction, visible = true) {
+  if (!cell || !cell.classList.contains('tl-tab-gp')) { clearTimelineTabPlayback(); return; }
+  const geometry = tabTimelineGeometry(cell);
+  if (!geometry) { clearTimelineTabPlayback(); return; }
+  const highlight = cell.querySelector('.tl-tab-bar-highlight');
+  const cursor = cell.querySelector('.tl-tab-cursor');
+  if (!highlight || !cursor) return;
+  const beats = Math.max(1 / 16, geometry.data.visualBeats || 1);
+  const beat = Math.max(0, Math.min(beats, (Number(fraction) || 0) * beats));
+  let bar = geometry.bars.find((b) => beat >= b.start - 1e-7 && beat < b.end - 1e-7);
+  if (!bar) bar = geometry.bars[geometry.bars.length - 1];
+  if (bar) {
+    const left = Math.max(0, Math.min(geometry.width, bar.left));
+    const right = Math.max(left, Math.min(geometry.width, bar.right));
+    highlight.style.left = left + 'px';
+    highlight.style.width = Math.max(0, right - left) + 'px';
+    highlight.style.top = Math.max(0, bar.top) + 'px';
+    highlight.style.bottom = Math.max(0, geometry.height - bar.bottom) + 'px';
+    highlight.style.opacity = visible ? '1' : '0';
+  }
+  cursor.style.left = Math.max(0, Math.min(geometry.width, tabTimelineXAt(geometry, beat))) + 'px';
+  cursor.style.opacity = visible ? '1' : '0';
+  if (timelineTabCurrentCell && timelineTabCurrentCell !== cell) clearTimelineTabPlayback();
+  timelineTabCurrentCell = cell;
+  document.body.classList.toggle('is-tab-cell-active', !!visible);
+}
+
+function updateTimelineTabFromPosition(position) {
+  if (!timelineMode) { clearTimelineTabPlayback(); return; }
+  const found = timelinePositionCells.find((item) => position >= item.left - 0.01 && position < item.left + item.width - 0.01);
+  if (!found) { clearTimelineTabPlayback(); return; }
+  const fraction = Math.max(0, Math.min(1, (position - found.left) / Math.max(1, found.width)));
+  if (found.cell.classList.contains('tl-tab-gp')) tabTimelineSetCell(found.cell, fraction, true);
+  else clearTimelineTabPlayback();
+}
 
 function setTimelineActiveCell(cell) {
   if (timelineActiveCell && timelineActiveCell !== cell) timelineActiveCell.classList.remove('tl-active');
   if (cell) cell.classList.add('tl-active');
   timelineActiveCell = cell || null;
+  if (!cell || !cell.classList.contains('tl-tab-gp')) clearTimelineTabPlayback();
+  else {
+    if (timelineTabCurrentCell !== cell) {
+      clearTimelineTabPlayback();
+      tabTimelineSetCell(cell, 0, true);
+    }
+  }
 }
 function updateTimelineActive(secId, sqId, ei, startTime, dur, secPass, sqPass) {
   if (!timelineMode) { setTimelineActiveCell(null); return; }
@@ -74639,6 +75105,7 @@ function updateTimelineActive(secId, sqId, ei, startTime, dur, secPass, sqPass) 
   if (!cell) { setTimelineActiveCell(null); return; }
 
   if (startTime !== undefined && dur > 0) {
+    refreshTimelinePositionCells();
     // Планировщик просыпается заранее, но не переносим метку на следующий
     // аккорд раньше звука. Геометрию движения подготавливаем заранее, а
     // смену tl-active ставим на тот же выходной момент, что и аудио.
@@ -74670,6 +75137,7 @@ function updateTimelineActive(secId, sqId, ei, startTime, dur, secPass, sqPass) 
     startTimelineMotion();
   } else {
     setTimelineActiveCell(cell);
+    refreshTimelinePositionCells();
     // Позиция без привязки ко времени (вход в режим на паузе).
     scrollTimelineToCell(cell, true);
   }
@@ -75589,6 +76057,7 @@ function updateTimelinePanels(next) {
 
 function startTimelineMotion() {
   if (timelineRAF) return;
+  refreshTimelinePositionCells();
   const nativeScrollInterval = 1000 / 20;
   const step = (timestamp) => {
     timelineRAF = 0;
@@ -75632,6 +76101,7 @@ function startTimelineMotion() {
       : raw;
     setTimelineNextProgress(Math.max(0, Math.min(1, timerProgress)));
     const posInContent = m.left + m.width * progress;
+    updateTimelineTabFromPosition(posInContent);
     const next = Math.max(0, Math.min(m.maxScroll, posInContent - m.headOffset));
 
     // Animate the compositor transform every display frame. The former
@@ -75689,6 +76159,7 @@ function stopTimelineMotion() {
   const motion = timelineMotion;
   if (vp && motion) vp.scrollLeft = Math.max(0, Math.min(motion.maxScroll, Math.round(motion.targetScroll)));
   timelineMotion = null;
+  clearTimelineTabPlayback();
   setTimelineSubpixelShift(0);
 }
 
