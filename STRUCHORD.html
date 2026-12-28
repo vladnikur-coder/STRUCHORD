@@ -5527,6 +5527,25 @@ body.is-resizing .tab-insert > .chord-ticks-step {
   overflow: visible;
 }
 
+/* Отдельный таб-блок в Ленте повторяет натуральный рендер редактора:
+   высота следует за SVG, чтобы ритм не сжимался в фиксированную клетку.
+   Inline-табы рядом с аккордами эту высоту не меняют. */
+.tl-cell.tl-cell--tab.tl-cell--tab-block {
+  height: auto;
+  min-height: var(--tl-cell-height, 4.875rem);
+}
+.tl-cell--tab-block .tab-insert,
+.tl-cell--tab-block .tab-insert-body,
+.tl-cell--tab-block .tab-thumb,
+.tl-cell--tab-block .tab-thumb svg {
+  height: auto;
+  min-height: 0;
+}
+.tl-cell--tab-block .tab-insert-body .tab-thumb {
+  position: relative;
+  inset: auto;
+}
+
 /* ===== 0.695: перетаскивание таб-вставки (B-12.12) =====
    Жест — «зажать и потянуть», как у секций в «Структуре». До удержания
    карточка только чуть проседает (видно, что нажатие принято), после
@@ -28047,6 +28066,8 @@ function tabThumbWidePrintWidth(spec, svgW, svgH, offsetLeft) {
 
 async function tabThumbRenderPayload(spec, width) {
   const horizontal = !!(spec && spec.tapeHorizontal);
+  const natural = !!(spec && spec.feedEditor);
+  const visualHorizontal = horizontal && !natural;
   // Печатаем в натуральную величину: alphaTab сам подгоняет такт под ширину
   // клетки, а поля по краям (35 px слева и справа) в маленькой клетке съедали
   // половину места — поэтому для клеток они отключены.
@@ -28070,7 +28091,7 @@ async function tabThumbRenderPayload(spec, width) {
     // не оставляем HorizontalScreen в настройках: редактор, сетка и natural
     // раскладка должны продолжать печататься по прежнему Page-режиму.
     const display = tabThumbApi.settings.display;
-    if (horizontal) {
+    if (visualHorizontal) {
       // HorizontalScreen не переносит такты на новые системы. Ширина задаётся
       // каждым тактом отдельно: поэтому фрагменты разной длины имеют одну
       // и ту же шкалу времени, а не каждый сжимается под свою ячейку.
@@ -28113,7 +28134,7 @@ async function tabThumbRenderPayload(spec, width) {
     tabThumbApi.settings.notation.rhythmMode = spec && spec.dur
       ? alphaTab.TabRhythmMode.ShowWithBars
       : alphaTab.TabRhythmMode.Hidden;
-    if (horizontal) {
+    if (visualHorizontal) {
       // Служебный ключ/размер остаются слева и потом обрезаются. Добавляем
       // их ширину к запрашиваемой, иначе после кадрирования стан получает
       // на 70–80 px уже, чем ячейка Ленты.
@@ -28232,7 +28253,8 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.946: сетке (spec.nat) перераспределения больше нет — ноты стоят на
   // дефолтных местах alphaTab, карточка вписывает картинку целиком.
   let barRemap = spec && spec.nat ? null : tabThumbBarRemap(anchors, offB, Number(spec && spec.b) || 0, spanB);
-  const horizontalRemap = horizontal ? tabThumbHorizontalRemap(built, anchors, svgEl, offsetLeft, spec) : null;
+  if (natural) barRemap = null;
+  const horizontalRemap = visualHorizontal ? tabThumbHorizontalRemap(built, anchors, svgEl, offsetLeft, spec) : null;
   if (horizontalRemap) barRemap = horizontalRemap;
   const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0), Number(spec && spec.bp) || 0, width);
   if (!svg) return null;
@@ -28245,7 +28267,9 @@ async function tabThumbRenderPayload(spec, width) {
   // 0.938/0.945: точки линейки Ленты — «1» и конец каждого такта по общей
   // функции времени (tabThumbBarPoints); без конечной точки счёт Ленты
   // расходился с цифрами внутри такта.
-  const horizontalData = horizontal ? tabThumbHorizontalTimeline(built, anchors, svgEl, offsetLeft, spec, horizontalRemap) : null;
+  const horizontalData = visualHorizontal
+    ? tabThumbHorizontalTimeline(built, anchors, svgEl, offsetLeft, spec, horizontalRemap)
+    : natural ? tabThumbNaturalTimeline(anchors, offB, spanB, spec, svgEl) : null;
   const bars = tabThumbBarPoints(anchors, offB, spanB, barRemap);
   const payloadBars = horizontalData ? horizontalData.bars : bars;
   return { svg, ticks: ruler.ticks, subticks: ruler.subticks, counts: ruler.counts, bars: payloadBars, timeline: horizontalData && horizontalData.timeline, rw: widePrintW || 0 };
@@ -28474,6 +28498,64 @@ function tabThumbHorizontalTimeline(built, anchors, svgEl, offsetLeft, spec, rem
       sourceBeats,
       visualBeats,
       beatOffset: Number(spec && spec.beatOffset) || 0,
+    },
+  };
+}
+
+// Natural-блок Ленты печатается как блок редактора, поэтому его метаданные
+// берём из тех же естественных якорей alphaTab, а не из horizontal-сетки.
+// Тайминг остаётся прежним: меняются только координаты курсора, подсветки
+// и общей линейки, которые должны следовать за видимой картинкой.
+function tabThumbNaturalTimeline(anchors, offsetLeft, spanB, spec, svgEl) {
+  const list = (Array.isArray(anchors) ? anchors : [])
+    .filter((a) => a && Number.isFinite(a.start) && a.dur > 1e-9)
+    .slice()
+    .sort((a, b) => a.start - b.start);
+  if (!list.length || !(spanB > 0)) return null;
+  const off = Math.max(0, Number(offsetLeft) || 0);
+  const sourceBeats = Math.max(1 / 16, Number(spec && spec.b) || 1);
+  const visualBeats = Math.max(1 / 16, Number(spec && spec.visualBeats) || sourceBeats);
+  const ratio = visualBeats / sourceBeats;
+  const rawH = parseFloat(svgEl && svgEl.getAttribute && svgEl.getAttribute('height'))
+    || (svgEl && svgEl.getBoundingClientRect ? svgEl.getBoundingClientRect().height : 0) || 100;
+  const anchorX = (a) => Number.isFinite(a.onX) ? a.onX : Number.isFinite(a.x0) ? a.x0 : off;
+  const points = list.map((a) => ({ start: a.start * ratio, x: anchorX(a) }));
+  if (!points.length || points[0].start > 1e-7) points.unshift({ start: 0, x: off });
+  points.push({ start: visualBeats, x: off + spanB });
+  points.sort((a, b) => a.start - b.start || a.x - b.x);
+  const uniquePoints = [];
+  points.forEach((point) => {
+    const prev = uniquePoints[uniquePoints.length - 1];
+    if (prev && Math.abs(prev.start - point.start) < 1e-7) uniquePoints[uniquePoints.length - 1] = point;
+    else uniquePoints.push(point);
+  });
+  // табThumbBarPoints уже знает правило natural-линейки: первый такт —
+  // под первой цифрой, остальные — по тактовым чертам alphaTab.
+  const starts = tabThumbBarPoints(list, off, spanB, null);
+  const bars = starts.map((bar, index) => {
+    const next = starts[index + 1];
+    return {
+      start: bar.start * ratio,
+      end: next ? next.start * ratio : visualBeats,
+      x0: off + bar.frac * spanB,
+      x1: next ? off + next.frac * spanB : off + spanB,
+    };
+  }).filter((bar) => bar.end > bar.start && bar.x1 >= bar.x0);
+  const barsPayload = bars.map((bar) => ({
+    start: bar.start,
+    frac: Math.max(0, Math.min(1, (bar.x0 - off) / spanB)),
+  }));
+  barsPayload.push({ start: visualBeats, frac: 1 });
+  return {
+    bars: barsPayload,
+    timeline: {
+      viewBox: { x: off, y: 0, w: spanB, h: rawH },
+      bars,
+      points: uniquePoints,
+      sourceBeats,
+      visualBeats,
+      beatOffset: Number(spec && spec.beatOffset) || 0,
+      natural: true,
     },
   };
 }
@@ -29319,6 +29401,8 @@ function tabThumbScan(root) {
     // (0.625rem) в px для сдвига левого края в единицах viewBox
     // (см. SvgForCell). Лента и окно редактора падбокс не растягивают.
     if (!spec.cell && spec.nat) spec.bp = +(0.625 * ((typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 16) || 16)).toFixed(2);
+    // Натуральный блок Ленты не растягивает падбокс, как блок редактора.
+    if (spec.feedEditor) spec.bp = 0;
     if (spec.tapeHorizontal) {
       const feedCell = el.closest ? el.closest('.tl-cell--tab') : null;
       spec.feedH = Math.round((feedCell && feedCell.offsetHeight || el.clientHeight || 0) * 100) / 100;
@@ -29342,7 +29426,7 @@ function tabThumbScan(root) {
       : Math.max(120, Math.round(measured / 8) * 8);
     // 0.949: nat/dur в ключе — сетка и Лента с одними нотами печатаются
     // по-разному (естественная раскладка, ритм) и не делят запись кэша.
-    const baseKey = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.feedH || 0, spec.tapeHorizontal ? 1 : 0, spec.visualBeats || 0, spec.beatOffset || 0, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, spec.rowL || '', spec.ar ? Math.round(spec.ar * 100) : 0, JSON.stringify(spec.n)].join('|');
+    const baseKey = [spec.th, spec.b, spec.t, spec.i || '', spec.g || '', width, spec.feedH || 0, spec.tapeHorizontal ? 1 : 0, spec.feedEditor ? 1 : 0, spec.visualBeats || 0, spec.beatOffset || 0, spec.nat ? 1 : 0, spec.dur ? 1 : 0, spec.end ? 1 : 0, spec.cell ? 1 : 0, spec.rowL || '', spec.ar ? Math.round(spec.ar * 100) : 0, JSON.stringify(spec.n)].join('|');
     // 0.975: вычисленная ширина широкой печати — часть ключа кэша.
     const rwKnown = (typeof TAB_THUMB_RW !== 'undefined' && TAB_THUMB_RW && typeof TAB_THUMB_RW.get === 'function') ? (TAB_THUMB_RW.get(baseKey) || 0) : 0;
     const key = rwKnown ? baseKey + '|rw' + rwKnown : baseKey;
@@ -30900,6 +30984,12 @@ function renderTabInsertHtml(sec, sq, parentTs, interactive = true, cellOpts = n
     thumbSpecObj.tapeHorizontal = 1;
     thumbSpecObj.visualBeats = isCell ? getEventVisualSpanInParentUnits(ev, parentTs) : beats;
     thumbSpecObj.beatOffset = beatOffset;
+    if (!isCell) {
+      thumbSpecObj.feedEditor = 1;
+      thumbSpecObj.nat = 1;
+      thumbSpecObj.dur = 1;
+      thumbSpecObj.rowL = tabInsertStartsSong(sec, sq, isCell, ei) ? 'open' : 'single';
+    }
   }
   // 0.961: только сеточной ячейке — картинка к правому краю (черта по
   // границе ячейки). Ленте нужна прежняя центровка (линейка по долям).
@@ -74412,6 +74502,7 @@ function buildTimelineCell(sec, sq, ev, ei, parentTs, dist, secPass, sqPass, har
   cell.dataset.sqPass = sqPass || 0;
   if (ev.isTab) {
     cell.classList.add('tl-cell--tab', 'tl-tab-gp');
+    if (sq.type === 'tab') cell.classList.add('tl-cell--tab-block');
     // 0.893: место вставки внутри такта передаём и в Ленте — по нему стан
     // рисует тактовые черты. Считается той же функцией и с тем же ei, что
     // смещение для линейки счёта (renderRhythmTrack), поэтому черта стана и
@@ -74825,9 +74916,15 @@ function renderRhythmTrack() {
     if (ev.isTab && cell && cell._tabTimeline) {
       const geometry = tabTimelineGeometry(cell);
       if (geometry && geometry.bars.length) {
-        tabBarPts = geometry.bars.map((bar) => ({ node: bar.start, x: left + bar.left }));
-        const lastBar = geometry.bars[geometry.bars.length - 1];
-        if (lastBar) tabBarPts.push({ node: lastBar.end, x: left + lastBar.right });
+        if (geometry.data && geometry.data.natural && geometry.points.length > 1) {
+          // Natural-блок: промежуточные якоря нужны линейке, иначе счёт
+          // интерполируется по тактовой сетке и уезжает от цифр стана.
+          tabBarPts = geometry.points.map((point) => ({ node: point.start, x: left + point.x }));
+        } else {
+          tabBarPts = geometry.bars.map((bar) => ({ node: bar.start, x: left + bar.left }));
+          const lastBar = geometry.bars[geometry.bars.length - 1];
+          if (lastBar) tabBarPts.push({ node: lastBar.end, x: left + lastBar.right });
+        }
         if (tabBarPts.length < 2) tabBarPts = null;
       }
     } else if (ev.isTab && cell && cell.dataset && cell.dataset.tabBars) {
@@ -74998,8 +75095,12 @@ function tabTimelineGeometry(cell) {
   if (parts.length !== 4 || !parts.every(Number.isFinite) || !(parts[2] > 0) || !(parts[3] > 0)) return null;
   const cellRect = cell.getBoundingClientRect();
   const svgRect = svg.getBoundingClientRect();
-  const cw = svg.clientWidth || svgRect.width || cell.offsetWidth || 1;
-  const ch = svg.clientHeight || svgRect.height || cell.offsetHeight || 1;
+  // Auto-height даёт дробную высоту: clientHeight округляет её до целых
+  // px, а уже на широкой ленте это даёт несколько px drift по x. Для нового
+  // natural-блока берём фактический rect; прежние клетки остаются как были.
+  const naturalBlock = cell.classList.contains('tl-cell--tab-block');
+  const cw = naturalBlock && svgRect.width ? svgRect.width : svg.clientWidth || svgRect.width || cell.offsetWidth || 1;
+  const ch = naturalBlock && svgRect.height ? svgRect.height : svg.clientHeight || svgRect.height || cell.offsetHeight || 1;
   const scale = Math.min(cw / parts[2], ch / parts[3]);
   const par = svg.getAttribute('preserveAspectRatio') || 'xMidYMid meet';
   const offX = par.indexOf('xMin') === 0 ? 0 : par.indexOf('xMax') === 0 ? cw - parts[2] * scale : (cw - parts[2] * scale) / 2;
