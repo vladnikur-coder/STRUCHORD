@@ -1,3 +1,14 @@
+## 0.989 · 2026-12-28 · единый курсор Ленты на аккордах и табах
+
+**Основание:** замечание владельца: «курсор не должен менять свой вид при переходе на табы».
+
+**Что изменилось (`STRUCHORD.html` + `sw.js`, патч `dev/tools/patch-timeline-unified-playhead-0989.py`):**
+- Удалено CSS-правило `body.is-timeline.is-tab-cell-active .timeline-playhead { opacity: 0; }` — общий оранжевый `.timeline-playhead` больше не скрывается при входе в таб-клетку.
+- В `tabTimelineSetCell` отдельный голубой `.tl-tab-cursor` оставлен скрытым (`opacity = '0'`), чтобы не дублировать общий курсор. Подсветка такта `.tl-tab-bar-highlight` не менялась.
+- Версия поднята парой: `STRUCHORD · ver 0.989` + `sw.js` `struchord-v989`.
+
+**Проверки:** `check-versions.js` — OK (0.989 / `struchord-v989`); `check-html-syntax.js` — `scripts checked: 12, inert blocks checked: 6, failures: 0`. Автотесты `npm test` в песочнице не запускались (нет `node_modules`/`jsdom`). Визуальная проверка в браузере — за владельцем. SHA-256 `71e47be3ee35b7935b49155f11ab159c6fbc735dc02476efac0cb5cf37c8579f`, 7031207 байт.
+
 ## 0.988 · 2026-12-28 · таб-ячейки в Ленте как в редакторе, без счёта под табами
 
 **Основание:** запрос владельца на R8: сделать отображение табов в Ленте таким же, как в ячейках редактора (`cells_nat_dur`), и убрать счёт «та и та» под таб-клетками (`hide_tab_ruler`).
