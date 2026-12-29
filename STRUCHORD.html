@@ -17292,7 +17292,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1022</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1023</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28024,12 +28024,6 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
   // владелец указал на её пропажу): сдвиг считает applyTimelineTabStaffShift
   // по атрибуту data-tab-staff-shift ниже.
   let staffShiftY = 0;
-  // 0.1021: тонкая финальная черта полосы Ленты (ставит блок 0.957
-  // ниже) — после аффинного ремапа её сдвинут ровно на правую кромку
-  // полосы (см. блок после ремапа): на шве зацикливания (полоса
-  // рвётся на проходе sqPass>0) иначе видны две черты с разрывом
-  // стана между срезами (скриншот владельца 16.49).
-  let stripFinalThinEl = null;
   // 0.957: закрывающая черта фрагмента. alphaTab рисует финальную
   // LightHeavy (тонкий + толстый rect у правого края) в конце каждого
   // фрагмента — для него фрагмент отдельная партитура. Если таб не
@@ -28102,15 +28096,17 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
         if (thin && Number.isFinite(thinRight)) {
           thin.el.setAttribute('x', String(thin.g.x + (thickRight - thinRight)));
         }
-        // 0.1021: полосе Ленты (аффинный ремап) тонкая черта и линии
-        // стана у правого края нужны ровно на кромке последнего
-        // среза: сегменты стана удлиняем до исходного конца
+        // 0.1021/0.1023: полосе Ленты (аффинный ремап) сегменты
+        // стана у правого края удлиняем до исходного конца
         // последнего сегмента ремапа (он уходит на spanT — правую
-        // кромку), саму черту после ремапа ставит блок ниже. Без
-        // этого на шве зацикливания (новая полоса на sqPass>0)
-        // оставались две черты и разрыв стана (16.49 владельца).
+        // кромку среза): линии идут непрерывно до границы среза.
+        // Сама тонкая черта остаётся на месте 0.960: на шве
+        // зацикливания она с начальной чертой следующего среза
+        // читается двойной чертой повтора — граница квадрата и
+        // конец повтора остаются видимой структурой (владелец
+        // 20.29 отклонил склейку в одну толстую черту: «структура
+        // пропала»); дефектом был только разрыв стана в зазоре.
         if (barRemap && barRemap.affine && Array.isArray(barRemap.segs) && barRemap.segs.length) {
-          stripFinalThinEl = thin ? thin.el : null;
           const lastSegStrip = barRemap.segs[barRemap.segs.length - 1];
           const srcRightStrip = (Number(barRemap.off) || 0) + (Number(lastSegStrip.to) || 0);
           const dExtStrip = srcRightStrip - staffRight;
@@ -28123,14 +28119,16 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
           }
         }
       }
-      // 0.1022: по-ячеечная печать Ленты (tlEdge, без ремапа полосы):
-      // соседние ячейки стыкуются кромками, поэтому финальная тонкая
-      // черта и линии стана — ровно на правую кромку svg, начальная
-      // черта и первые сегменты линий — ровно на левую кромку
-      // viewBox. Иначе на шве зацикливания (повторяющиеся квадраты
-      // полосой не печатаются: breakAfter на каждой ячейке) видны
-      // две черты с разрывом стана (16.58 владельца; 0.1021 чинил
-      // только полосу). Сетка и редактор: tlEdge=0 — без изменений.
+      // 0.1022/0.1023: по-ячеечная печать Ленты (tlEdge, без ремапа
+      // полосы): линии стана дотягиваются до обеих кромок ячейки
+      // (справа — до ширины svg, слева первые сегменты — до кромки
+      // viewBox вместе с начальной чертой), а финальная тонкая
+      // черта остаётся на месте 0.960. На шве зацикливания
+      // (повторяющиеся квадраты полосой не печатаются: breakAfter
+      // на каждой ячейке) — двойная черта повтора со структурой
+      // границы квадрата и непрерывным станом сквозь зазор между
+      // чертами. Склейку в одну толстую черту владелец отклонил
+      // (20.29: «структура пропала»). Сетка и редактор: tlEdge=0.
       if (Number(tlEdge) > 0 && !barRemap && Number.isFinite(staffTop) && Number.isFinite(staffBottom)) {
         const svgWTl = parseFloat(svgEl.getAttribute('width')) || 0;
         if (svgWTl > 0) {
@@ -28143,7 +28141,6 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
                 g.el.setAttribute('width', String(g.w + dRightTl));
               });
             }
-            thin.el.setAttribute('x', String(svgWTl - thin.g.w));
           }
           const x0Tl = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, svgWTl - 24)));
           let initBarTl = null;
@@ -28373,24 +28370,6 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
             if (Number.isFinite(rx)) r.setAttribute('x', String(rx + dxBar));
           });
         }
-      }
-    }
-  }
-  // 0.1021: финальная тонкая черта полосы — ровно на правую кромку
-  // полосы (зеркально открывающей 0.1002 слева): после аффинного
-  // ремапа она оставалась внутри последнего среза, и на шве
-  // зацикливания стояла вторая черта рядом с начальной чертой
-  // следующего среза. Вплотную к кромке обе половины стыка
-  // читаются одной чертой, линии стана (удлинены выше) непрерывны.
-  if (barRemap && barRemap.affine && stripFinalThinEl && Array.isArray(barRemap.segs) && barRemap.segs.length) {
-    const lastSegFin = barRemap.segs[barRemap.segs.length - 1];
-    const edgeFinX = (Number(barRemap.off) || 0) + (Number(lastSegFin.tTo) || 0);
-    const fwFin = parseFloat(stripFinalThinEl.getAttribute('width')) || 0;
-    const fxFin = parseFloat(stripFinalThinEl.getAttribute('x'));
-    if (fwFin > 0 && Number.isFinite(fxFin)) {
-      const nxFin = edgeFinX - fwFin;
-      if (Math.abs(nxFin - fxFin) > 0.01) {
-        stripFinalThinEl.setAttribute('x', String(Math.round(nxFin * 100) / 100));
       }
     }
   }
