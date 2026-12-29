@@ -580,12 +580,16 @@ function gpNotes(bytes, format) {
     check('digits plain notes have no tech marks',
       !plainSvg.includes('tab-digits-tech') && !plainSvg.includes('tab-digits-pm-dot'), true);
     // 0.923 (B-137 волна 2, шаг 3) + 0.1021 (ремонт B-137 п.3 по жалобе
-    // владельца): с 0.934 цифры рисует alphaTab, старой разметки
-    // .tab-insert--digits в живом DOM нет, поэтому подсветка красит цифры
-    // готовой alphaTab-картинки карточки сетки (.section-card .tab-insert >
-    // .tab-thumb svg text): группы слева направо = стартам нот, паузы группу
-    // не занимают, блок красится как ячейка (0.932), снятие по длительности;
-    // остановка гасит всё, смена события с исключением своей карточки — нет.
+    // владельца) + 0.1022 (Лента и связки): с 0.934 цифры рисует alphaTab,
+    // старой разметки .tab-insert--digits в живом DOM нет, поэтому подсветка
+    // красит цифры готовой alphaTab-картинки: в сетке — карточку редактора
+    // (.section-card .tab-insert > .tab-thumb svg text), группы слева направо
+    // = стартам звучащих нот (паузы и связные продолжения группу не занимают:
+    // alphaTab лигу рисует ОДНОЙ цифрой — в фикстурах ниже глифов четыре,
+    // а не пять); в Ленте — видимую ячейку по точкам _tabTimeline. Блок
+    // красится как ячейка (0.932), снятие по длительности; остановка гасит
+    // всё, смена события с исключением своей карточки (по узлу в сетке, по
+    // ключу sec/square/ei в Ленте) — нет.
     {
       const hlNotes = [
         note(0, 3, { string: 2 }),
@@ -598,7 +602,7 @@ function gpNotes(bytes, format) {
       check('highlight alphatab CSS rule exists',
         htmlSrc.includes('.tab-insert .tab-thumb svg text.is-sounding') && /fill:\s*var\(--color-accent\)/.test(htmlSrc), true);
       const hlState = () => run(`(() => {
-        return [100, 140, 180, 220].map((x) => {
+        return [100, 140, 180].map((x) => {
           const els = document.querySelectorAll('.section-card .tab-insert[data-sec="77"] .tab-thumb svg text[x="' + x + '"]');
           return Array.from(els).some((el) => el.classList.contains('is-sounding'));
         });
@@ -610,7 +614,7 @@ function gpNotes(bytes, format) {
           host.className = 'section-card';
           host.innerHTML = '<div class="tab-insert ' + cls + '" data-sec="' + sec + '" data-square="88" data-ei="0">'
             + '<div class="tab-insert-body"><div class="tab-thumb"><svg>'
-            + text(100, 3, 10) + text(100, 5, 20) + text(140, 7, 10) + text(180, 3, 10) + text(220, 3, 10)
+            + text(100, 3, 10) + text(100, 5, 20) + text(140, 7, 10) + text(180, 3, 10)
             + '</svg></div></div></div>';
           document.body.appendChild(host);
         };
@@ -633,13 +637,15 @@ function gpNotes(bytes, format) {
         }
         return JSON.stringify(hlState()) === JSON.stringify(want);
       };
-      check('highlight chord group on', await waitState([true, false, false, false]), true);
+      check('highlight chord group on', await waitState([true, false, false]), true);
       check('highlight block card highlights too',
         run(`!!document.querySelector('.section-card .tab-insert[data-sec="78"] .tab-thumb svg text.is-sounding')`, null), true);
-      check('highlight next note on, chord off', await waitState([false, true, false, false]), true);
-      check('highlight tie first segment on', await waitState([false, false, true, false]), true);
-      check('highlight tie second segment on', await waitState([false, false, true, true]), true);
-      check('highlight off after duration', await waitState([false, false, false, false]), true);
+      check('highlight next note on, chord off', await waitState([false, true, false]), true);
+      check('highlight tie first segment on merged digit', await waitState([false, false, true]), true);
+      // 0.1022: второй сегмент лиги остаётся на той же единственной цифре
+      // alphaTab (прежняя нумерация красила несуществующую пятую группу).
+      check('highlight tie second segment stays on merged digit', await waitState([false, false, true]), true);
+      check('highlight off after duration', await waitState([false, false, false]), true);
       // 0.1021: смена события не гасит цифры своей карточки, остановка — гасит.
       run(`(() => {
         const el = document.querySelector('.section-card .tab-insert[data-sec="77"] .tab-thumb svg text[x="100"]');
@@ -673,6 +679,126 @@ function gpNotes(bytes, format) {
       };
       check('highlight after leading pause uses first digit group', await waitPause(), true);
       run(`(() => { clearActiveHighlight(); playbackState.isPlaying = false; })()`, null);
+      // 0.1022: связка в середине таба. Глифов три (3, 7, 5): лига 7→7 рисует
+      // одну цифру 7. Вторая половина лиги обязана остаться на цифре 7
+      // (гейт по времени отличает от прежней нумерации, красивший цифру 5
+      // раньше времени и терявший её саму), а нота после лиги — на своей.
+      run(`(() => {
+        const host = document.createElement('div');
+        host.id = '__hl81';
+        host.className = 'section-card';
+        host.innerHTML = '<div class="tab-insert tab-insert--cell" data-sec="81" data-square="88" data-ei="0">'
+          + '<div class="tab-insert-body"><div class="tab-thumb"><svg>'
+          + '<text x="100" y="10">3</text><text x="140" y="10">7</text><text x="180" y="10">5</text>'
+          + '</svg></div></div></div>';
+        document.body.appendChild(host);
+        playbackState.isPlaying = true;
+        window.__tieT0 = performance.now();
+        const tNotes = [
+          { start: 0, dur: 1, string: 2, fret: 3 },
+          { start: 1, dur: 1, string: 2, fret: 7 },
+          { start: 2, dur: 1, string: 2, fret: 7, tie: true },
+          { start: 3, dur: 1, string: 1, fret: 5 },
+        ];
+        const perf = tabTechPerformance(tNotes, 4);
+        scheduleTabDigitHighlight(window.__hlCtx, { id: 81 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, tNotes);
+      })()`, null);
+      const tieState = () => run(`(() => {
+        return [100, 140, 180].map((x) => {
+          const els = document.querySelectorAll('.section-card .tab-insert[data-sec="81"] .tab-thumb svg text[x="' + x + '"]');
+          return Array.from(els).some((el) => el.classList.contains('is-sounding'));
+        });
+      })()`, null);
+      const waitTie = async (minMs, want) => {
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          const past = run(`performance.now() - window.__tieT0`, null) >= minMs;
+          if (past && JSON.stringify(tieState()) === JSON.stringify(want)) return true;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return false;
+      };
+      check('highlight tie-middle first note', await waitTie(0, [true, false, false]), true);
+      check('highlight tie-middle tie first half on merged digit', await waitTie(300, [false, true, false]), true);
+      check('highlight tie-middle tie second half stays on merged digit', await waitTie(560, [false, true, false]), true);
+      check('highlight tie-middle note after tie on own digit', await waitTie(820, [false, false, true]), true);
+      check('highlight tie-middle off after duration', await waitTie(1080, [false, false, false]), true);
+      run(`(() => { clearActiveHighlight(); playbackState.isPlaying = false; const h = document.getElementById('__hl81'); if (h) h.remove(); })()`, null);
+      // 0.1022: Лента. Видимая (активная) ячейка получает краску по точкам
+      // временной сетки _tabTimeline: центры цифр из среза (viewBox.x=76)
+      // сравниваются с точками полосы; неактивная ячейка с тем же ключом
+      // краску не получает, а смена события с её карточкой-исключением
+      // (ключ sec/square/ei совпал) звучащую группу не гасит.
+      run(`(() => {
+        const svg = '<svg viewBox="76 0 260 100">'
+          + '<text x="24" y="10">3</text><text x="24" y="20">5</text>'
+          + '<text x="64" y="10">7</text><text x="104" y="10">3</text></svg>';
+        const mkCell = (active, withSvg) => {
+          const cell = document.createElement('div');
+          cell.className = 'tl-cell tl-cell--tab' + (active ? ' tl-active' : '');
+          cell.innerHTML = '<div class="tab-insert tab-insert--lenta" data-sec="80" data-square="88" data-ei="0">'
+            + '<div class="tab-insert-body">' + (withSvg ? '<div class="tab-thumb">' + svg + '</div>' : '<span>Нет нот</span>') + '</div></div>';
+          document.body.appendChild(cell);
+          return cell;
+        };
+        window.__tlIdle = mkCell(false, false);
+        const act = mkCell(true, true);
+        act._tabTimeline = {
+          viewBox: { x: 76, y: 0, w: 260, h: 100 },
+          bars: [{ start: 0, end: 4, x0: 76, x1: 336 }],
+          points: [
+            { start: 0, x: 103 }, { start: 1, x: 143 }, { start: 2, x: 183 },
+            { start: 3, x: 263 }, { start: 4, x: 323 },
+          ],
+          visualBeats: 4, beatOffset: 0, natural: true, strip: true,
+        };
+        window.__tlActive = act;
+        timelineMode = true;
+        playbackState.isPlaying = true;
+        window.__tlT0 = performance.now();
+        const perf = tabTechPerformance(__tech, 4);
+        scheduleTabDigitHighlight(window.__hlCtx, { id: 80 }, { id: 88, type: 'tab' }, 0, false, perf, 0.25, window.__hlCtx.currentTime, __tech);
+      })()`, hlNotes);
+      const tlState = () => run(`(() => {
+        return [24, 64, 104].map((x) => {
+          const els = window.__tlActive.querySelectorAll('.tab-thumb svg text[x="' + x + '"]');
+          return Array.from(els).some((el) => el.classList.contains('is-sounding'));
+        });
+      })()`, null);
+      const waitTl = async (minMs, want) => {
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          const past = run(`performance.now() - window.__tlT0`, null) >= minMs;
+          if (past && JSON.stringify(tlState()) === JSON.stringify(want)) return true;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return false;
+      };
+      check('highlight timeline chord group on active cell', await waitTl(0, [true, false, false]), true);
+      check('highlight timeline paints only active cell',
+        run(`!window.__tlIdle.querySelector('text.is-sounding')`, null), true);
+      check('highlight timeline next note by timeline points', await waitTl(300, [false, true, false]), true);
+      check('highlight timeline tie stays on merged digit', await waitTl(560, [false, false, true]), true);
+      check('highlight timeline tie second segment same digit', await waitTl(820, [false, false, true]), true);
+      check('highlight timeline off after duration', await waitTl(1080, [false, false, false]), true);
+      // Исключение по ключу: карточка неактивной ячейки (другой узел, тот же
+      // sec/square/ei) не гасит краску активной ячейки; полный сброс — гасит.
+      run(`(() => {
+        const el = window.__tlActive.querySelector('.tab-thumb svg text[x="24"]');
+        if (el) el.classList.add('is-sounding');
+        clearActiveHighlight(window.__tlIdle.querySelector('.tab-insert'));
+      })()`, null);
+      check('highlight timeline survives event-change clear by cell key',
+        run(`!!window.__tlActive.querySelector('.tab-thumb svg text[x="24"].is-sounding')`, null), true);
+      run(`(() => {
+        clearActiveHighlight();
+        timelineMode = false;
+        playbackState.isPlaying = false;
+        window.__tlIdle.remove();
+        window.__tlActive.remove();
+      })()`, null);
+      check('highlight timeline cleared by stop clearActiveHighlight',
+        run(`!document.querySelector('.tl-cell text.is-sounding')`, null), true);
     }
     // 0.924 (B-137 п.8): новый голос той же струны гасит прежний голос той
     // же струны и дорожки; чужие дорожки/струны и отзвучавшие хвосты не тронуты.

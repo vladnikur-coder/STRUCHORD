@@ -17295,7 +17295,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1021</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1022</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -56637,8 +56637,16 @@ function clearActiveHighlight(exceptCard) {
   // её цифры не гасим: краска первой группы стоит на этот же момент и могла
   // проиграть сбросу по порядку регистрации таймеров. Снятие по длительности
   // каждой группы делают свои paint-выкл; остановка зовёт без исключения.
+  // 0.1022: исключение сравниваем и по ключу карточки (sec/square/ei): в Ленте
+  // краска стоит на карточке ленты, а смена события передаёт карточку редактора.
+  const exceptKey = exceptCard && exceptCard.dataset
+    ? [exceptCard.dataset.sec, exceptCard.dataset.square, exceptCard.dataset.ei] : null;
   document.querySelectorAll('.tab-thumb svg text.is-sounding, .tab-digits-digit.is-sounding').forEach((el) => {
     if (exceptCard && exceptCard.contains && exceptCard.contains(el)) return;
+    if (exceptKey) {
+      const owner = el.closest && el.closest('.tab-insert');
+      if (owner && owner.dataset.sec === exceptKey[0] && owner.dataset.square === exceptKey[1] && owner.dataset.ei === exceptKey[2]) return;
+    }
     el.classList.remove('is-sounding');
   });
 
@@ -60090,32 +60098,43 @@ function playTabNote(stringIdx, fret) {
 // на горячем пути. Таймеры — те же, что у остальных визуалов игры
 // (schedulePlaybackVisualAt): остановка отменяет их поколением.
 // 0.1021 (B-137 п.3, ремонт по жалобе владельца «подсветка табов не
-// работает», R8 final=yes — только сетка): с 0.934 цифры рисует alphaTab,
+// работает», R8 final=yes — сначала сетка): с 0.934 цифры рисует alphaTab,
 // старой разметки .tab-insert--digits в живом DOM нет — красим цифры
-// готовой картинки карточки (см. тело функции). Лента — следующим
-// шагом после отдельного «да» владельца, здесь не тронута.
+// готовой картинки карточки (см. тело функции).
+// 0.1022 (B-137 п.3, шаг 2 — Лента; повторная жалоба владельца «подсветки
+// нет» проверена в Chromium: в сетке краска живая, в Ленте видимая
+// карточка её не получала никогда): цель выбирается по режиму, в Ленте
+// цифра находится по точкам временной сетки ячейки (_tabTimeline).
 function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, unit, evStart, notes) {
-  // 0.1021: карточки сетки с 0.934 рисует alphaTab, поэтому прежний селектор
+  // 0.1021: карточки с 0.934 рисует alphaTab, поэтому прежний селектор
   // .tab-insert--digits[data-tab-pos] ничего не находил. Теперь в момент ноты
-  // находим цифры на готовой картинке карточки: центр каждой цифры считаем
-  // через getCTM (с последним transform после ремапа 0.940), цифры одной доли
-  // стоят одним центром, группы идут слева направо в порядке стартов нот.
-  // Паузы группу не занимают (на картинке у паузы цифры нет) — для запасного
-  // пути старой разметки сохраняем и абсолютный pos, как было в 0.923.
+  // находим цифры на готовой картинке. 0.1022: цель — по режиму (сетка —
+  // .section-card, Лента — видимая .tl-cell по точкам _tabTimeline), а группы
+  // считаем без связных продолжений: alphaTab лигу рисует одной цифрой, и
+  // прежняя нумерация по всем стартам после связки уезжала на соседнюю ноту.
   if (!ctx || !section || !sq) return;
   if (typeof schedulePlaybackVisualAt !== 'function' || !Array.isArray(perf) || !perf.length) return;
   const ei = Number.isInteger(eventIdx) ? eventIdx : 0;
-  // Префикс .section-card — как у newWrapper в scheduleNextEvent: карточки
-  // Ленты (.tl-cell) в выборку не попадают, иначе при переключении режимов
-  // первая совпавшая карточка могла оказаться скрытой лентой выше редактора.
-  const selector = `.section-card .tab-insert[data-sec="${section.id}"][data-square="${sq.id}"][data-ei="${ei}"]`;
-  const byStart = (onlySounding) => {
+  const findCard = () => {
+    const attrs = `[data-sec="${section.id}"][data-square="${sq.id}"][data-ei="${ei}"]`;
+    if (typeof timelineMode !== 'undefined' && timelineMode) {
+      // Сначала активная ячейка: повторы развёрнуты в несколько ячеек с теми
+      // же ключами, красить надо ту, что играет сейчас.
+      return document.querySelector(`.tl-cell.tl-active .tab-insert${attrs}`)
+        || document.querySelector(`.tl-cell .tab-insert${attrs}`);
+    }
+    // Префикс .section-card — как у newWrapper в scheduleNextEvent: иначе при
+    // переключении режимов первой могла оказаться скрытая карточка ленты.
+    return document.querySelector(`.section-card .tab-insert${attrs}`);
+  };
+  const byStart = (onlySounding, skip) => {
     const map = new Map();
     const seen = new Set();
     const starts = [];
     (Array.isArray(notes) ? notes : []).forEach((n) => {
       if (!n) return;
       if (onlySounding && n.pause) return;
+      if (skip && skip.has(n)) return;
       const st = Number(n.start);
       if (!Number.isFinite(st) || st < 0) return;
       const key = Math.round(st * 1e6);
@@ -60126,10 +60145,31 @@ function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, u
     starts.sort((a, b) => a[1] - b[1]).forEach(([key], i) => map.set(key, i));
     return map;
   };
-  const clusterByStart = byStart(true);
-  const posByStart = byStart(false);
+  // Связные продолжения (сегменты perf дальше первого) свою цифру на картинке
+  // не занимают — их старты группу не получают; краска сегмента идёт в группу
+  // исходной ноты события (она уже звучит, снятие — в конце слитой ноты).
+  const tieDests = new Set();
+  perf.forEach((ev) => {
+    if (ev && Array.isArray(ev.segments)) {
+      ev.segments.forEach((s, i) => { if (i > 0 && s && s.note) tieDests.add(s.note); });
+    }
+  });
+  const clusterByStart = byStart(true, tieDests);
+  const posByStart = byStart(false, null);
+  const viewBoxOf = (card) => {
+    const svg = card.querySelector('.tab-thumb svg');
+    if (!svg || typeof svg.getAttribute !== 'function') return null;
+    const parts = String(svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+    return parts.length === 4 && parts.every(Number.isFinite)
+      ? { x: parts[0], y: parts[1], w: parts[2], h: parts[3] } : null;
+  };
   const groupsOf = (card) => {
     const texts = [];
+    // 0.1022: центр из getCTM в срезе полосы отсчитывается от левого края среза,
+    // а точки сетки Ленты (_tabTimeline.points) — в координатах всей полосы:
+    // прибавляем viewBox.x среза, иначе ближайшая группа промахивается ровно
+    // на сдвиг среза (замер в Chromium: центры 13.6/71.7 против точек 90/148).
+    const vbX = (viewBoxOf(card) || {}).x || 0;
     card.querySelectorAll('.tab-thumb svg text').forEach((el) => {
       if (!tabThumbIsNoteText(el.textContent)) return;
       let cx = NaN;
@@ -60140,7 +60180,7 @@ function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, u
           const ly = box.y + box.height / 2;
           let mtx = null;
           try { mtx = el.getCTM && el.getCTM(); } catch (_) {}
-          if (mtx) cx = mtx.a * lx + mtx.c * ly + mtx.e;
+          if (mtx) cx = mtx.a * lx + mtx.c * ly + mtx.e + vbX;
           else if (typeof tabThumbSvgPlacementCx === 'function') cx = tabThumbSvgPlacementCx(el, lx);
           else cx = lx;
         }
@@ -60149,7 +60189,7 @@ function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, u
         // Без метрик (например, скрытая карточка): x у alphaTab — левый край,
         // для группировки важна близость, поэтому центр оцениваем грубо.
         const x = parseFloat(el.getAttribute && el.getAttribute('x'));
-        if (Number.isFinite(x)) cx = x + String(el.textContent || '').trim().length * 3;
+        if (Number.isFinite(x)) cx = x + vbX + String(el.textContent || '').trim().length * 3;
       }
       if (Number.isFinite(cx)) texts.push({ el, cx });
     });
@@ -60159,18 +60199,53 @@ function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, u
       const g = groups[groups.length - 1];
       // Цифры одной доли стоят одним центром (разброс — метрика шрифта, доли
       // единицы); соседняя доля заметно дальше даже в тесной клетке.
-      if (g && t.cx - g.lastCx <= 6) { g.items.push(t.el); g.lastCx = t.cx; }
-      else groups.push({ items: [t.el], lastCx: t.cx });
+      if (g && t.cx - g.lastCx <= 4) { g.items.push(t.el); g.sumCx += t.cx; g.lastCx = t.cx; }
+      else groups.push({ items: [t.el], sumCx: t.cx, lastCx: t.cx });
     });
-    return groups.map((g) => g.items);
+    return groups.map((g) => ({ items: g.items, cx: g.sumCx / g.items.length }));
   };
-  const paint = (cluster, legacyPos, on, offAt, retried) => {
+  const xAtPoint = (points, t) => {
+    const first = points[0];
+    const last = points[points.length - 1];
+    if (t <= first.start) return first.x;
+    if (t >= last.start) return last.x;
+    for (let i = 0; i + 1 < points.length; i++) {
+      const a = points[i], b = points[i + 1];
+      if (t >= a.start && t <= b.start && b.start > a.start) {
+        return a.x + (b.x - a.x) * ((t - a.start) / (b.start - a.start));
+      }
+    }
+    return last.x;
+  };
+  const paint = (cluster, legacyPos, perfStart, on, offAt, retried) => {
     if (cluster == null && legacyPos == null) return;
-    const card = document.querySelector(selector);
+    const card = findCard();
     if (!card || !card.isConnected) return;
     const groups = groupsOf(card);
     if (groups.length) {
-      const els = cluster == null ? null : groups[cluster];
+      let els = null;
+      const tlCell = card.closest && card.closest('.tl-cell');
+      const meta = tlCell && tlCell._tabTimeline;
+      if (meta && Array.isArray(meta.points) && meta.points.length && Number.isFinite(perfStart)) {
+        // Лента: цель — ближайшая группа цифр к точке временной сетки ячейки
+        // (те же точки, что ведут курсор ленты); чужие ячейки полосы отсекаются
+        // самим расстоянием, порядковая нумерация среза не нужна.
+        const tx = xAtPoint(meta.points, perfStart);
+        let best = null, bd = Infinity;
+        groups.forEach((g) => {
+          const d = Math.abs(g.cx - tx);
+          if (d < bd) { bd = d; best = g; }
+        });
+        if (best && bd <= 24) els = best.items;
+      }
+      if (!els) {
+        let list = groups;
+        if (tlCell) {
+          const vb = viewBoxOf(card);
+          if (vb) list = groups.filter((g) => g.cx >= vb.x - 2 && g.cx <= vb.x + vb.w + 2);
+        }
+        els = cluster == null ? null : (list[cluster] ? list[cluster].items : null);
+      }
       if (els) els.forEach((el) => el.classList.toggle('is-sounding', on));
       return;
     }
@@ -60187,7 +60262,7 @@ function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, u
       const now = Number(ctx.currentTime);
       const retryAt = Math.min(now + 0.12, offAt - 0.005);
       if (Number.isFinite(now) && retryAt > now + 0.01) {
-        schedulePlaybackVisualAt(ctx, retryAt, () => paint(cluster, legacyPos, true, offAt, true));
+        schedulePlaybackVisualAt(ctx, retryAt, () => paint(cluster, legacyPos, perfStart, true, offAt, true));
       }
     }
   };
@@ -60197,13 +60272,14 @@ function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, u
     const segs = Array.isArray(event.segments) && event.segments.length
       ? event.segments
       : [{ note: event.note, offset: 0 }];
-    segs.forEach((seg) => {
-      const key = Math.round(Number(seg.note.start) * 1e6);
-      const cluster = clusterByStart.get(key);
-      const legacyPos = posByStart.get(key);
+    segs.forEach((seg, segIdx) => {
+      const segKey = Math.round(Number(seg.note.start) * 1e6);
+      const effStart = segIdx === 0 ? Number(seg.note.start) : Number(event.note.start);
+      const cluster = clusterByStart.get(Math.round(effStart * 1e6));
+      const legacyPos = posByStart.get(segKey);
       if (cluster == null && legacyPos == null) return;
-      schedulePlaybackVisualAt(ctx, evStart + (event.start + (Number(seg.offset) || 0)) * unit, () => paint(cluster, legacyPos, true, offAt, false));
-      schedulePlaybackVisualAt(ctx, offAt, () => paint(cluster, legacyPos, false, offAt, true));
+      schedulePlaybackVisualAt(ctx, evStart + (event.start + (Number(seg.offset) || 0)) * unit, () => paint(cluster, legacyPos, effStart, true, offAt, false));
+      schedulePlaybackVisualAt(ctx, offAt, () => paint(cluster, legacyPos, effStart, false, offAt, true));
     });
   });
 }
