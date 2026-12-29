@@ -14054,6 +14054,21 @@ body.is-timeline.is-playing .timeline-playhead {
   display: flex;
   align-items: stretch;
   flex: 1 1 auto;
+  /* 0.1015: якорь полосы свисания (::after ниже) */
+  position: relative;
+}
+/* 0.1015: фоновая полоса под рядом секции на высоту свисания самого
+   высокого таба в секции (переменная ставит JS): стык аккорд–таб ровный,
+   стан прежнего размера. Без свисания высота 0 — ничего не меняется. */
+.tl-squares::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: min(var(--tl-tab-band, 0px), 6rem);
+  background: var(--tl-cell-bg);
+  pointer-events: none;
 }
 /* Граница квадрата — тонкая черта; граница секции толще и цветная
    (её рисует .tl-section-head + левый бордер первого квадрата). */
@@ -17257,7 +17272,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1014</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1015</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -29818,6 +29833,8 @@ function teardownTabThumbZoomStretch() {
 // растяжение к новой с её текущей геометрии.
 function tabThumbStretchAfterPrint(el) {
   if (!el || !el.querySelector) return;
+  // 0.1015: миниатюра напечатана — пересчитать полосу свисания секции Ленты.
+  if (typeof updateTimelineTabBandPending === 'function') updateTimelineTabBandPending();
   // 0.972: картинка печатается по базовой ширине; при масштабе не
   // 100% растягиваем её сразу — в том числе когда снимка жеста ещё
   // не было (открытие в уже установленном зуме, правка, тема).
@@ -75872,6 +75889,38 @@ function refreshTimelinePositionCells() {
   }));
 }
 
+// 0.1015: полоса фона под секцией на высоту свисания таба (вариант 4
+// из обсуждения скачка на стыке аккорд–таб). Меряем по таб-ячейкам:
+// свисание = высота вставки минус высота фиксированной ячейки; в секции
+// берём максимум и ставим в --tl-tab-band на .tl-squares (CSS ::after).
+let tabBandPendingRaf = 0;
+function updateTimelineTabBandPending() {
+  if (tabBandPendingRaf) return;
+  tabBandPendingRaf = requestAnimationFrame(() => {
+    tabBandPendingRaf = 0;
+    updateTimelineTabBand();
+  });
+}
+function updateTimelineTabBand() {
+  if (!timelineMode) return;
+  const track = document.querySelector('.timeline-track');
+  if (!track) return;
+  const bySquares = new Map();
+  track.querySelectorAll('.tl-squares').forEach((sq) => sq.style.removeProperty('--tl-tab-band'));
+  track.querySelectorAll('.tl-cell.tl-tab-gp').forEach((cell) => {
+    const ins = cell.querySelector ? cell.querySelector(':scope > .tab-insert') : null;
+    if (!ins || !ins.offsetHeight || !cell.offsetHeight) return;
+    const hang = ins.offsetHeight - cell.offsetHeight;
+    if (!(hang > 0)) return;
+    const squares = cell.closest ? cell.closest('.tl-squares') : null;
+    if (!squares) return;
+    if (hang > (bySquares.get(squares) || 0)) bySquares.set(squares, hang);
+  });
+  bySquares.forEach((hang, squares) => {
+    squares.style.setProperty('--tl-tab-band', hang + 'px');
+  });
+}
+
 function tabTimelineGeometry(cell) {
   const data = cell && cell._tabTimeline;
   const svg = cell && cell.querySelector ? cell.querySelector('.tab-thumb svg') : null;
@@ -77218,6 +77267,9 @@ function setTimelineZoom(value) {
   // замер показал, что подсветка во время игры просто исчезала.
   // Ссылку восстанавливаем по ключу.
   renderTimeline();
+  // 0.1015: зум меняет свисание табов — полоса секции пересчитается
+  // (повторно позовёт печать миниатюр через tabThumbStretchAfterPrint).
+  if (typeof updateTimelineTabBandPending === 'function') updateTimelineTabBandPending();
   updateTimelineZoomLabel();
 
   if (anchorKey) {
