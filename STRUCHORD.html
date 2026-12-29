@@ -17276,7 +17276,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1017</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1018</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28001,6 +28001,10 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
   }
   // 0.963: доп. ширина viewBox при расширении под аспект бокса (см. ниже).
   let viewBoxExtraW = 0;
+  // 0.1018: обрезка верха viewBox под стан (Ленте, cropH задан): alphaTab
+  // рисует над станом поле под дуги лиг/номера, и миниатюра уезжала вниз
+  // (по макету владельца стан стоит внутри ряда с малым полем сверху).
+  let viewBoxTopY = 0;
   // 0.957: закрывающая черта фрагмента. alphaTab рисует финальную
   // LightHeavy (тонкий + толстый rect у правого края) в конце каждого
   // фрагмента — для него фрагмент отдельная партитура. Если таб не
@@ -28036,6 +28040,22 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
       staffBottom = Math.max(staffBottom, g.y + g.h);
     });
     const staffSpan = staffBottom - staffTop;
+    // 0.1018: Ленте верх viewBox режем под стан с полем 0.5 шага струн
+    // (макет владельца: 0.42 шага от верха ряда до верхней линии) —
+    // симметрично нижней обрезке 0.1005. Шаг — span/(число струн−1) по
+    // тем же рядам у правого края; меньше 3 рядов — не режем (не стан).
+    if (Number(cropH) > 0 && Number.isFinite(staffTop) && Number.isFinite(staffSpan) && staffSpan > 8) {
+      const lineYs = new Set();
+      horiz.forEach((g) => {
+        if (Math.abs(g.x + g.w - staffRight) > 2) return;
+        lineYs.add(Math.round(g.y * 2) / 2);
+      });
+      if (lineYs.size >= 3) {
+        const marginTop = (staffSpan / (lineYs.size - 1)) * 0.5;
+        const y0Top = staffTop - marginTop;
+        if (Number.isFinite(y0Top) && y0Top > 0) viewBoxTopY = y0Top;
+      }
+    }
     if (Number.isFinite(staffSpan) && staffSpan > 8 && Number.isFinite(staffRight)) {
       let thick = null, thickRight = -Infinity, thin = null, thinRight = -Infinity;
       rects.forEach((r) => {
@@ -28273,8 +28293,12 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
   // 0.869: `offsetLeft` отрезает левую служебную зону — ключ TAB и размер.
   const x0 = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, w - 24)));
   // 0.1005: миниатюрам Ленты высота viewBox обрезана под низ содержимого.
+  // 0.1018: и под верх стана (viewBoxTopY из блока выше) — суммарная
+  // высота обрезанного окна от vbY до hCrop, x-геометрия не тронута.
   const hCrop = (Number(cropH) > 0 && Number(cropH) < h) ? Number(cropH) : h;
-  clone.setAttribute('viewBox', `${x0} 0 ${Math.max(1, w - x0 + viewBoxExtraW)} ${hCrop}`);
+  const vbY = (Number(cropH) > 0 && viewBoxTopY > 0 && viewBoxTopY < hCrop) ? viewBoxTopY : 0;
+  const fmtVb = (v) => String(Math.round(Number(v) * 100) / 100);
+  clone.setAttribute('viewBox', `${x0} ${fmtVb(vbY)} ${Math.max(1, w - x0 + viewBoxExtraW)} ${fmtVb(Math.max(1, hCrop - vbY))}`);
   clone.setAttribute('width', '100%');
   clone.setAttribute('height', '100%');
   // 0.961: сеточной ячейке картинка прижимается к правому краю бокса —
@@ -28584,7 +28608,17 @@ async function tabThumbRenderPayload(spec, width) {
       : tabThumbNaturalTimeline(anchors, offB, spanB, spec, svgEl)) : null;
   // 0.1005: та же обрезанная высота в метаданные Ленты — срезы полосы
   // делят один crop, геометрия курсора сходится с обрезанным viewBox DOM.
-  if (cropH > 0 && horizontalData && horizontalData.timeline && horizontalData.timeline.viewBox) horizontalData.timeline.viewBox.h = cropH;
+  if (cropH > 0 && horizontalData && horizontalData.timeline && horizontalData.timeline.viewBox) {
+    // 0.1018: в метаданные Ленты — обрезанная геометрия из DOM-viewBox
+    // (низ 0.1005 + верх 0.1018), чтобы срезы полосы делили тот же crop.
+    const vbMatch = String(svg).match(/viewBox="([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)"/);
+    if (vbMatch) {
+      horizontalData.timeline.viewBox.y = Number(vbMatch[2]) || 0;
+      horizontalData.timeline.viewBox.h = Number(vbMatch[4]) || cropH;
+    } else {
+      horizontalData.timeline.viewBox.h = cropH;
+    }
+  }
   const bars = tabThumbBarPoints(anchors, offB, spanB, barRemap);
   const payloadBars = horizontalData ? horizontalData.bars : bars;
   return { svg, ticks: ruler.ticks, subticks: ruler.subticks, counts: ruler.counts, bars: payloadBars, timeline: horizontalData && horizontalData.timeline, rw: widePrintW || 0, strip: !!(spec && spec.strip && horizontalData && horizontalData.timeline && horizontalData.timeline.strip) };
@@ -29212,11 +29246,13 @@ function tabThumbApplyStripSlice(el, payload) {
   }
   const vbWSrc = Number(timeline.viewBox && timeline.viewBox.w) || 0;
   const vbH = Number(timeline.viewBox && timeline.viewBox.h) > 0 ? Number(timeline.viewBox.h) : 100;
+  // 0.1018: срез наследует обрезанный верх полосы, иначе обрезка терялась.
+  const vbY = Number(timeline.viewBox && timeline.viewBox.y) || 0;
   const vbX = Number(timeline.viewBox && timeline.viewBox.x) || 0;
   const sliceX = vbX + (Number(item.slotLeft) || 0);
   const sliceW = Math.max(1, Number(item.slotWidth) || 1);
   let svg = String(payload.svg);
-  svg = svg.replace(/viewBox="[^"]*"/, `viewBox="${sliceX} 0 ${sliceW} ${vbH}"`);
+  svg = svg.replace(/viewBox="[^"]*"/, `viewBox="${sliceX} ${vbY} ${sliceW} ${vbH}"`);
   svg = svg.replace(/preserveAspectRatio="[^"]*"/, 'preserveAspectRatio="xMinYMid meet"');
   el.dataset.thumbDone = '1';
   delete el.dataset.thumbWait;
@@ -29285,7 +29321,7 @@ function tabThumbApplyStripSlice(el, payload) {
     points.push({ start: visBeats, x: endPointX });
   }
   tlCell._tabTimeline = {
-    viewBox: { x: sliceX, y: 0, w: sliceW, h: vbH },
+    viewBox: { x: sliceX, y: vbY, w: sliceW, h: vbH },
     bars,
     points,
     sourceBeats: Number(item.srcBeats) || visBeats,
@@ -75924,8 +75960,11 @@ function tabTimelineGeometry(cell) {
       end: bar.end,
       left: mapX(bar.x0),
       right: mapX(bar.x1),
-      top: mapY(0),
-      bottom: mapY(parts[3]),
+      // 0.1018: верх/низ картинки — по полному диапазону viewBox
+      // (y может быть >0 после обрезки верха); раньше 0..parts[3]
+      // было верно только при vbY=0.
+      top: mapY(parts[1]),
+      bottom: mapY(parts[1] + parts[3]),
     })),
     points: (data.points || []).map((point) => ({ start: point.start, x: mapX(point.x) })),
   };
