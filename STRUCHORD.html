@@ -14166,9 +14166,14 @@ body.is-timeline.is-playing .timeline-playhead {
    0.1008: обрезка по бокам и сверху как прежде, снизу разрешено -6rem:
    вставка absolute свисает в зону стрелок боя и не обрезается краем
    фиксированной ячейки. */
+/* 0.1019: обрезка сверху тоже разрешена (-6rem): сдвинутая вверх
+   вставка рисует дугу лиги над верхней струной в полосе заголовка
+   секции (по макету владельца пик дуги — выше верха ячейки).
+   Курсор/подсветка от этого не страдают: треугольник курсора сидит
+   у верха ячейки (top:0), подсветка зажимается в top>=0 в JS. */
 .tl-cell.tl-cell--tab.tl-tab-gp,
 .tl-cell.tl-cell--tab.tl-tab-gp .tab-insert--lenta {
-  clip-path: inset(0 0 -6rem 0);
+  clip-path: inset(-6rem 0 -6rem 0);
 }
 /* 0.1016: у табов Ленты серого фона нет вообще (решение владельца перед
    макетом): ячейка прозрачна поверх подложки сцены, угловые колпачки
@@ -17276,7 +17281,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1018</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1019</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28001,10 +28006,13 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
   }
   // 0.963: доп. ширина viewBox при расширении под аспект бокса (см. ниже).
   let viewBoxExtraW = 0;
-  // 0.1018: обрезка верха viewBox под стан (Ленте, cropH задан): alphaTab
-  // рисует над станом поле под дуги лиг/номера, и миниатюра уезжала вниз
-  // (по макету владельца стан стоит внутри ряда с малым полем сверху).
-  let viewBoxTopY = 0;
+  // 0.1018/0.1019: сдвиг вставки Ленты вверх под стан (cropH задан):
+  // alphaTab рисует над станом поле под дуги лиг/номера, и миниатюра
+  // уезжала вниз (по макету владельца стан стоит внутри ряда с малым
+  // полем сверху). Режем НЕ viewBox (0.1018 так срезал саму дугу —
+  // владелец указал на её пропажу): сдвиг считает applyTimelineTabStaffShift
+  // по атрибуту data-tab-staff-shift ниже.
+  let staffShiftY = 0;
   // 0.957: закрывающая черта фрагмента. alphaTab рисует финальную
   // LightHeavy (тонкий + толстый rect у правого края) в конце каждого
   // фрагмента — для него фрагмент отдельная партитура. Если таб не
@@ -28053,7 +28061,7 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
       if (lineYs.size >= 3) {
         const marginTop = (staffSpan / (lineYs.size - 1)) * 0.5;
         const y0Top = staffTop - marginTop;
-        if (Number.isFinite(y0Top) && y0Top > 0) viewBoxTopY = y0Top;
+        if (Number.isFinite(y0Top) && y0Top > 0) staffShiftY = y0Top;
       }
     }
     if (Number.isFinite(staffSpan) && staffSpan > 8 && Number.isFinite(staffRight)) {
@@ -28293,12 +28301,14 @@ function tabThumbSvgForCell(svgEl, outFretList = '', offsetLeft = 0, serviceRigh
   // 0.869: `offsetLeft` отрезает левую служебную зону — ключ TAB и размер.
   const x0 = Math.max(0, Math.min(Number(offsetLeft) || 0, Math.max(0, w - 24)));
   // 0.1005: миниатюрам Ленты высота viewBox обрезана под низ содержимого.
-  // 0.1018: и под верх стана (viewBoxTopY из блока выше) — суммарная
-  // высота обрезанного окна от vbY до hCrop, x-геометрия не тронута.
+  // 0.1019: верх viewBox НЕ режем (0.1018 резал — пропадала дуга лиги
+  // над станом): поле верха уезжает сдвигом вставки вверх на
+  // staffShiftY единиц svg (атрибут ниже читает applyTimelineTabStaffShift).
   const hCrop = (Number(cropH) > 0 && Number(cropH) < h) ? Number(cropH) : h;
-  const vbY = (Number(cropH) > 0 && viewBoxTopY > 0 && viewBoxTopY < hCrop) ? viewBoxTopY : 0;
-  const fmtVb = (v) => String(Math.round(Number(v) * 100) / 100);
-  clone.setAttribute('viewBox', `${x0} ${fmtVb(vbY)} ${Math.max(1, w - x0 + viewBoxExtraW)} ${fmtVb(Math.max(1, hCrop - vbY))}`);
+  clone.setAttribute('viewBox', `${x0} 0 ${Math.max(1, w - x0 + viewBoxExtraW)} ${hCrop}`);
+  if (Number(cropH) > 0 && staffShiftY > 0) {
+    clone.setAttribute('data-tab-staff-shift', String(Math.round(staffShiftY * 100) / 100));
+  }
   clone.setAttribute('width', '100%');
   clone.setAttribute('height', '100%');
   // 0.961: сеточной ячейке картинка прижимается к правому краю бокса —
@@ -29260,6 +29270,7 @@ function tabThumbApplyStripSlice(el, payload) {
   el.dataset.tabStripW = String(Math.round(Number(payload.w) || 0));
   el.innerHTML = `<div class="tab-thumb">${svg}</div>`;
   try { if (typeof tabThumbStretchAfterPrint === 'function') tabThumbStretchAfterPrint(el); } catch (_) {}
+  try { applyTimelineTabStaffShift(tlCell); } catch (_) {}
   const visStart = Number(item.visStart) || 0;
   const visBeats = Math.max(1 / 16, Number(item.visBeats) || 1);
   const visEnd = visStart + visBeats;
@@ -29346,6 +29357,26 @@ function tabThumbApplyStripSlice(el, payload) {
   tabThumbScheduleRhythm();
 }
 
+// 0.1019: сдвиг вставки Ленты вверх на поле верха стана (единицы svg —
+// в data-tab-staff-shift картинки, ставит tabThumbSvgForCell): стан
+// встаёт в ряд с малым полем, а дуга лиги над ним остаётся в окне SVG
+// и рисуется над ячейкой (clip-path разрешает вверх, см. CSS).
+// Сдвиг в px — при печати: масштаб по y при зуме не меняется
+// (растяжение только по x), поэтому перестановка при зуме не нужна.
+function applyTimelineTabStaffShift(cell) {
+  if (!cell || !cell.querySelector) return;
+  const insert = cell.querySelector('.tab-insert');
+  const svg = cell.querySelector('.tab-thumb svg');
+  if (!insert || !svg || !insert.style) return;
+  const shiftUnits = Number(svg.getAttribute('data-tab-staff-shift')) || 0;
+  if (!(shiftUnits > 0)) { insert.style.top = ''; return; }
+  const parts = (svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+  const rect = svg.getBoundingClientRect ? svg.getBoundingClientRect() : null;
+  const dispW = rect && rect.width ? rect.width : 0;
+  if (!(dispW > 0) || !(parts[2] > 0)) return;
+  insert.style.top = (-shiftUnits * (dispW / parts[2])) + 'px';
+}
+
 function tabThumbApply(el, payload) {
   if (!el || !el.isConnected || !payload || !payload.svg) return;
   // 0.1000 (шаг 1): срез полосы Ленты — отдельным путём (см. выше).
@@ -29378,6 +29409,7 @@ function tabThumbApply(el, payload) {
   // 0.938: клетке Ленты отдаём позиции тактовых черт — общая линейка
   // переставит «1» и свою черту ровно на черту стана.
   const tlCell = el.closest ? el.closest('.tl-cell--tab') : null;
+  try { applyTimelineTabStaffShift(tlCell); } catch (_) {}
   if (tlCell && payload.timeline) {
     tlCell._tabTimeline = payload.timeline;
     tlCell.dataset.tabVisualBeats = String(payload.timeline.visualBeats || '');
