@@ -579,10 +579,13 @@ function gpNotes(bytes, format) {
     const plainSvg = techMarkup([note(0, 3), note(1, 5, { string: 2 })], 'cell', 200, 96);
     check('digits plain notes have no tech marks',
       !plainSvg.includes('tab-digits-tech') && !plainSvg.includes('tab-digits-pm-dot'), true);
-    // 0.923 (B-137 волна 2, шаг 3): подсветка звучащих цифр — data-tab-pos
-    // в разметке, класс по таймерам schedulePlaybackVisualAt (группа, лига
-    // по сегментам, снятие по длительности), блок не подсвечивается,
-    // clearActiveHighlight снимает класс.
+    // 0.923 (B-137 волна 2, шаг 3) + 0.1021 (ремонт B-137 п.3 по жалобе
+    // владельца): с 0.934 цифры рисует alphaTab, старой разметки
+    // .tab-insert--digits в живом DOM нет, поэтому подсветка красит цифры
+    // готовой alphaTab-картинки карточки сетки (.section-card .tab-insert >
+    // .tab-thumb svg text): группы слева направо = стартам нот, паузы группу
+    // не занимают, блок красится как ячейка (0.932), снятие по длительности;
+    // остановка гасит всё, смена события с исключением своей карточки — нет.
     {
       const hlNotes = [
         note(0, 3, { string: 2 }),
@@ -591,29 +594,28 @@ function gpNotes(bytes, format) {
         note(2, 3, { string: 2 }),
         note(3, 3, { string: 2, tie: true }),
       ];
-      const hlSvg = techMarkup(hlNotes, 'cell', 280, 96);
-      check('highlight digits carry data-tab-pos',
-        hlSvg.includes('data-tab-pos="0"') && hlSvg.includes('data-tab-pos="3"'), true);
       const htmlSrc = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
-      check('highlight CSS rule exists',
-        htmlSrc.includes('.tab-digits-digit.is-sounding') && /fill:\s*var\(--color-accent\)/.test(htmlSrc), true);
+      check('highlight alphatab CSS rule exists',
+        htmlSrc.includes('.tab-insert .tab-thumb svg text.is-sounding') && /fill:\s*var\(--color-accent\)/.test(htmlSrc), true);
       const hlState = () => run(`(() => {
-        const q = (sec, pos) => document.querySelector('.tab-insert--digits[data-sec="' + sec + '"] .tab-digits-digit[data-tab-pos="' + pos + '"]');
-        return [0, 1, 2, 3].map((p) => {
-          const el = q(77, p);
-          return !!(el && el.classList.contains('is-sounding'));
+        return [100, 140, 180, 220].map((x) => {
+          const els = document.querySelectorAll('.section-card .tab-insert[data-sec="77"] .tab-thumb svg text[x="' + x + '"]');
+          return Array.from(els).some((el) => el.classList.contains('is-sounding'));
         });
       })()`, null);
       run(`(() => {
-        const mk = (sec, layout) => {
+        const text = (x, label, y) => '<text x="' + x + '" y="' + y + '">' + label + '</text>';
+        const mk = (sec, cls) => {
           const host = document.createElement('div');
-          host.innerHTML = '<div class="tab-insert tab-insert--digits" data-tab-layout="' + layout + '" data-sec="' + sec + '" data-square="88" data-ei="0">'
-            + tabDigitsSvgMarkup(tabDigitsLayout(__tech, 4, '4/4', { strings: 6 }, { layout: 'cell', width: 280, height: 96 }))
-            + '</div>';
+          host.className = 'section-card';
+          host.innerHTML = '<div class="tab-insert ' + cls + '" data-sec="' + sec + '" data-square="88" data-ei="0">'
+            + '<div class="tab-insert-body"><div class="tab-thumb"><svg>'
+            + text(100, 3, 10) + text(100, 5, 20) + text(140, 7, 10) + text(180, 3, 10) + text(220, 3, 10)
+            + '</svg></div></div></div>';
           document.body.appendChild(host);
         };
-        mk(77, 'cell');
-        mk(78, 'block');
+        mk(77, 'tab-insert--cell');
+        mk(78, '');
         playbackState.isPlaying = true;
         const t0 = performance.now();
         window.__hlCtx = { get currentTime() { return 1000 + (performance.now() - t0) / 1000; }, outputLatency: 0, baseLatency: 0 };
@@ -632,20 +634,45 @@ function gpNotes(bytes, format) {
         return JSON.stringify(hlState()) === JSON.stringify(want);
       };
       check('highlight chord group on', await waitState([true, false, false, false]), true);
+      check('highlight block card highlights too',
+        run(`!!document.querySelector('.section-card .tab-insert[data-sec="78"] .tab-thumb svg text.is-sounding')`, null), true);
       check('highlight next note on, chord off', await waitState([false, true, false, false]), true);
       check('highlight tie first segment on', await waitState([false, false, true, false]), true);
       check('highlight tie second segment on', await waitState([false, false, true, true]), true);
       check('highlight off after duration', await waitState([false, false, false, false]), true);
-      check('highlight block card stays dark',
-        run(`!!document.querySelector('.tab-insert--digits[data-sec="78"] .tab-digits-digit.is-sounding')`, null), false);
+      // 0.1021: смена события не гасит цифры своей карточки, остановка — гасит.
       run(`(() => {
-        const el = document.querySelector('.tab-insert--digits[data-sec="77"] .tab-digits-digit[data-tab-pos="0"]');
+        const el = document.querySelector('.section-card .tab-insert[data-sec="77"] .tab-thumb svg text[x="100"]');
         if (el) el.classList.add('is-sounding');
-        clearActiveHighlight();
-        playbackState.isPlaying = false;
+        clearActiveHighlight(document.querySelector('.section-card .tab-insert[data-sec="77"]'));
       })()`, null);
-      check('highlight cleared by clearActiveHighlight',
-        run(`!document.querySelector('.tab-digits-digit.is-sounding')`, null), true);
+      check('highlight survives event-change clear of its own card',
+        run(`!!document.querySelector('.section-card .tab-insert[data-sec="77"] .tab-thumb svg text[x="100"].is-sounding')`, null), true);
+      run(`(() => { clearActiveHighlight(); playbackState.isPlaying = false; })()`, null);
+      check('highlight cleared by stop clearActiveHighlight',
+        run(`!document.querySelector('.tab-thumb svg text.is-sounding')`, null), true);
+      // Пауза в начале: группу занимает первая цифра, а не старт ноты.
+      run(`(() => {
+        const host = document.createElement('div');
+        host.className = 'section-card';
+        host.innerHTML = '<div class="tab-insert tab-insert--cell" data-sec="79" data-square="88" data-ei="0">'
+          + '<div class="tab-insert-body"><div class="tab-thumb"><svg><text x="100" y="10">7</text></svg></div></div></div>';
+        document.body.appendChild(host);
+        playbackState.isPlaying = true;
+        const pNotes = [{ start: 0, dur: 1, string: 2, fret: 0, pause: true }, { start: 1, dur: 1, string: 2, fret: 7 }];
+        const perf = tabTechPerformance(pNotes, 4);
+        scheduleTabDigitHighlight(window.__hlCtx, { id: 79 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, pNotes);
+      })()`, null);
+      const waitPause = async () => {
+        const deadline = Date.now() + 2500;
+        while (Date.now() < deadline) {
+          if (run(`!!document.querySelector('.section-card .tab-insert[data-sec="79"] .tab-thumb svg text.is-sounding')`, null)) return true;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return false;
+      };
+      check('highlight after leading pause uses first digit group', await waitPause(), true);
+      run(`(() => { clearActiveHighlight(); playbackState.isPlaying = false; })()`, null);
     }
     // 0.924 (B-137 п.8): новый голос той же струны гасит прежний голос той
     // же струны и дорожки; чужие дорожки/струны и отзвучавшие хвосты не тронуты.
