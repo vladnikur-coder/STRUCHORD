@@ -17220,7 +17220,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1000</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1001</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -28340,6 +28340,12 @@ async function tabThumbRenderPayload(spec, width) {
   if (natural && spec && spec.strip && !barRemap) {
     barRemap = tabThumbBarRemap(anchors, offB, Number(spec.b) || 0, spanB);
   }
+  // 0.1001: полосе Ленты — аффинный ремап по тактам, НЕ timeX: внутри
+  // такта естественная раскладка alphaTab одним линейным
+  // преобразованием до границ слота (см. tabThumbStripAffineRemap).
+  if (natural && spec && spec.strip && barRemap) {
+    barRemap = tabThumbStripAffineRemap(barRemap);
+  }
   const horizontalRemap = visualHorizontal ? tabThumbHorizontalRemap(built, anchors, svgEl, offsetLeft, spec) : null;
   if (horizontalRemap) barRemap = horizontalRemap;
   const svg = tabThumbSvgForCell(svgEl, encodeURIComponent(JSON.stringify(outList)), offsetLeft, serviceRight, barRemap, firstBeatX0, !!(spec && spec.end), !!(spec && spec.cell), (spec && spec.rowL) || '', (Number(spec && spec.ar) || 0), Number(spec && spec.bp) || 0, width);
@@ -28650,13 +28656,47 @@ function tabThumbNaturalTimeline(anchors, offsetLeft, spanB, spec, svgEl) {
   };
 }
 
+// 0.1001: полосе Ленты — аффинный ремап по тактам вместо timeX.
+// Контрольные точки — только границы тактов (segs из tabThumbBarRemap:
+// «естественная позиция черты -> граница слота»); внутри такта одно
+// линейное преобразование. Естественная раскладка нот alphaTab
+// сохраняется, как у одиночного блока и в редакторе: штили, флажки,
+// точки и частичные балки едут вместе со своим тактом.
+function tabThumbStripAffineRemap(barRemap) {
+  if (!barRemap || !Array.isArray(barRemap.segs) || !barRemap.segs.length) return barRemap;
+  const ctrl = [];
+  barRemap.segs.forEach((s) => ctrl.push([s.from, s.tFrom]));
+  const lastSeg = barRemap.segs[barRemap.segs.length - 1];
+  ctrl.push([lastSeg.to, lastSeg.tTo]);
+  const spanT = lastSeg.tTo;
+  function apply(x) {
+    if (!Number.isFinite(x)) return x;
+    if (ctrl.length < 2) return x;
+    if (x <= ctrl[0][0]) {
+      const x0 = ctrl[0][0], y0 = ctrl[0][1], x1 = ctrl[1][0], y1 = ctrl[1][1];
+      return y0 + ((x - x0) / Math.max(1e-9, x1 - x0)) * (y1 - y0);
+    }
+    for (let k = 0; k + 1 < ctrl.length; k++) {
+      if (x < ctrl[k + 1][0]) {
+        const x0 = ctrl[k][0], y0 = ctrl[k][1], x1 = ctrl[k + 1][0], y1 = ctrl[k + 1][1];
+        const y = y0 + ((x - x0) / Math.max(1e-9, x1 - x0)) * (y1 - y0);
+        return y > spanT ? spanT : y;
+      }
+    }
+    return spanT;
+  }
+  return Object.assign({}, barRemap, { apply, affine: true });
+}
+
 // 0.1000 (шаг 1, полоса Ленты): таймлайн полосы после тактового ремапа.
 // Координаты x — в пространстве viewBox всей полосы (offB + слоты
 // ремапа), start/end — в визуальных долях от начала полосы; нарезка
 // по ячейкам — в tabThumbApplyStripSlice. Тактовые черты стоят на
-// границах слотов ремапа (slotLeft), ноты едут по функции времени.
+// границах слотов ремапа (slotLeft); точки курсора — якоря нот после
+// аффинной подгонки такта (0.1001), не по функции времени.
 function tabThumbStripTimeline(anchors, offsetLeft, spanB, spec, svgEl, barRemap) {
-  if (!barRemap || !Array.isArray(barRemap.bars) || !barRemap.bars.length || typeof barRemap.timeX !== 'function') return null;
+  if (!barRemap || !Array.isArray(barRemap.bars) || !barRemap.bars.length
+      || (typeof barRemap.apply !== 'function' && typeof barRemap.timeX !== 'function')) return null;
   if (!spec || !Array.isArray(spec.stripItems) || !spec.stripItems.length) return null;
   const list = (Array.isArray(anchors) ? anchors : [])
     .filter((a) => a && Number.isFinite(a.start) && a.dur > 1e-9)
@@ -28698,8 +28738,17 @@ function tabThumbStripTimeline(anchors, offsetLeft, spanB, spec, svgEl, barRemap
       slotWidth: Math.max(1, s1 - s0),
     };
   });
-  const points = list.map((a) => ({ start: a.start * ratio, x: off + barRemap.timeX(a.start) }));
-  if (!points.length || points[0].start > 1e-7) points.unshift({ start: 0, x: off + barRemap.timeX(0) });
+  // 0.1001: точки курсора — сами ноты после аффинной подгонки такта
+  // (onX едет тем же преобразованием, что и картинка), а не timeX.
+  const anchorXAt = (a) => (Number.isFinite(a.onX) ? a.onX : (Number.isFinite(a.x0) ? a.x0 : off));
+  const points = list.map((a) => {
+    const ax = anchorXAt(a);
+    const lx = typeof barRemap.apply === 'function' ? barRemap.apply(ax - off) : barRemap.timeX(a.start);
+    return { start: a.start * ratio, x: off + lx };
+  });
+  if (!points.length || points[0].start > 1e-7) {
+    points.unshift({ start: 0, x: points.length ? points[0].x : off });
+  }
   points.push({ start: visualBeats, x: off + spanB });
   points.sort((a, b) => a.start - b.start || a.x - b.x);
   const uniquePoints = [];
@@ -28975,16 +29024,45 @@ function tabThumbApplyStripSlice(el, payload) {
   if (!bars.length) {
     bars.push({ start: 0, end: visBeats, x0: sliceX, x1: sliceX + sliceW });
   }
-  const points = (timeline.points || [])
-    .filter((p) => p && p.start >= visStart - 1e-7 && p.start < visEnd - 1e-7)
+  // 0.1001: точки курсора среза — из общей функции полосы (ноты после
+  // аффинной подгонки). Концы среза берём интерполяцией между последней
+  // нотой предыдущего такта и первой нотой следующего: курсор плавно
+  // переходит границу ячейки, а не идёт в конце такта к черте и не
+  // стартует от первой ноты со скачком.
+  const globalPoints = (timeline.points || [])
+    .filter((p) => p && Number.isFinite(p.start) && Number.isFinite(p.x))
+    .slice()
+    .sort((a, b) => a.start - b.start || a.x - b.x);
+  const xAtVis = (t) => {
+    if (!globalPoints.length) return sliceX;
+    if (t <= globalPoints[0].start) return globalPoints[0].x;
+    const lastG = globalPoints[globalPoints.length - 1];
+    if (t >= lastG.start) return lastG.x;
+    for (let i = 0; i + 1 < globalPoints.length; i++) {
+      const a = globalPoints[i], b = globalPoints[i + 1];
+      if (t >= a.start && t <= b.start && b.start > a.start) {
+        return a.x + (b.x - a.x) * ((t - a.start) / (b.start - a.start));
+      }
+    }
+    return lastG.x;
+  };
+  const points = globalPoints
+    .filter((p) => p.start >= visStart - 1e-7 && p.start < visEnd - 1e-7)
     .map((p) => ({ start: Math.round((p.start - visStart) * 1e6) / 1e6, x: p.x }));
   if (!points.length || points[0].start > 1e-7) {
-    points.unshift({ start: 0, x: points.length ? points[0].x : sliceX });
+    points.unshift({ start: 0, x: xAtVis(visStart) });
+  } else {
+    points[0].start = 0;
+    points[0].x = xAtVis(visStart);
   }
-  const rightX = sliceX + sliceW;
+  const endPointX = xAtVis(visEnd);
   const lastPoint = points[points.length - 1];
-  if (lastPoint && lastPoint.start > visBeats - 1e-7) lastPoint.x = rightX;
-  else points.push({ start: visBeats, x: rightX });
+  if (lastPoint && lastPoint.start > visBeats - 1e-7) {
+    lastPoint.start = visBeats;
+    lastPoint.x = endPointX;
+  } else {
+    points.push({ start: visBeats, x: endPointX });
+  }
   tlCell._tabTimeline = {
     viewBox: { x: sliceX, y: 0, w: sliceW, h: vbH },
     bars,
@@ -75659,7 +75737,11 @@ function tabTimelineSetCell(cell, fraction, visible = true) {
     highlight.style.bottom = Math.max(0, geometry.height - bar.bottom) + 'px';
     highlight.style.opacity = visible ? '1' : '0';
   }
-  const tabCursorX = Math.max(0, Math.min(geometry.width, tabTimelineXAt(geometry, beat)));
+  // 0.1001: у полосы курсор на стыке ячеек идёт от последней ноты такта
+  // к первой ноте следующего — точка за правым краем среза не зажимается
+  // к черте, иначе глобальный бегунок прыгает на величину отступа d.
+  const cursorLimitX = geometry.data && geometry.data.strip ? Number.POSITIVE_INFINITY : geometry.width;
+  const tabCursorX = Math.max(0, Math.min(cursorLimitX, tabTimelineXAt(geometry, beat)));
   cursor.style.left = tabCursorX + 'px';
   cursor.style.opacity = '0';
   // 0.993: сбрасываем предыдущую таб-ячейку до записи новой позиции playhead,
