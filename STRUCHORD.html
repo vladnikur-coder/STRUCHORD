@@ -17220,7 +17220,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1002</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1003</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -60974,6 +60974,23 @@ function onTimelineManualScroll() {
   }
   found.cell.classList.add('tl-active');
   timelineActiveCell = found.cell;
+  // 0.1003: на паузе (ручная прокрутка и зум в паузе идут через эту
+  // функцию) курсор ставим по ячейке, что сейчас под постоянной
+  // меткой, а не оставляем прежнее положение #timelinePlayhead в
+  // старых пикселях — оно могло остаться за краем экрана. Во время
+  // игры функция выходит в самом начале, умный курсор движения цел.
+  const vpHead = document.getElementById('timelineViewport');
+  if (vpHead) {
+    const posInContent = vpHead.scrollLeft + getTimelineHeadOffset() - timelineShiftApplied;
+    if (found.cell.classList.contains('tl-tab-gp')) {
+      const cellLeft = cellContentLeft(found.cell) - timelineShiftApplied;
+      const frac = Math.max(0, Math.min(1,
+        (posInContent - cellLeft) / Math.max(1, found.cell.offsetWidth || 1)));
+      tabTimelineSetCell(found.cell, frac, true);
+    } else {
+      clearTimelineTabPlayback();
+    }
+  }
   // Отмотали руками в другую секцию — список должен это показать.
   if (typeof updateTimelineSectionNav === 'function') updateTimelineSectionNav();
   if (window.StruChordBackingTrack && typeof window.StruChordBackingTrack.syncPreviewToPosition === 'function') {
@@ -76729,13 +76746,19 @@ function updateTimelineSectionNavFit() {
 
 function positionTimelinePanels() {
   const area = document.getElementById('tlHeadArea');
-  const head = document.getElementById('timelinePlayhead');
   const now = document.getElementById('tlPanelNow');
-  if (!area || !head || !now) return;
+  if (!area || !now) return;
   const areaRect = area.getBoundingClientRect();
-  const headRect = head.getBoundingClientRect();
-  if (!headRect.width && !headRect.height) return;
-  const x = headRect.left + headRect.width / 2 - areaRect.left;
+  // 0.1003: метка постоянная — четверть ширины просмотра
+  // (getTimelineHeadOffset), а НЕ подвижный #timelinePlayhead: на
+  // таб-ячейках курсор ходит по нотам, а после зума/прокрутки на паузе
+  // его прежнее положение могло остаться за краем экрана — панели
+  // уезжали следом, а список разделов получал is-cramped. Сдвиг
+  // вьюпорта относительно области заголовка статичен и курсора не
+  // касается.
+  const vp = document.getElementById('timelineViewport');
+  const vpLeft = vp ? vp.getBoundingClientRect().left - areaRect.left : 0;
+  const x = vpLeft + getTimelineHeadOffset();
   area.style.setProperty('--tl-head-x', x.toFixed(1) + 'px');
   // Пустая панель скрыта через visibility и ширину сохраняет, поэтому
   // измерять можно всегда.
