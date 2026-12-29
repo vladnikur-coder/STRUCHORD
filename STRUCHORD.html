@@ -13805,6 +13805,9 @@ body.is-parts .container {
    перечёркивал панель «Сейчас / Дальше» над лентой. */
 .timeline-stage {
   position: relative;
+  /* 0.1004: сенсорный щипок по сцене ленту/страницу не зумит (пинч в
+     ленте недоступен); у вьюпорта тот же touch-action уже был. */
+  touch-action: pan-x pan-y;
   /* Подложка под всей лентой. Без неё в светлой теме белые ячейки
      лежали на белом листе контейнера (контраст 1.00) и дорожка не
      читалась как отдельный объект — отсюда ощущение, что тёмная тема
@@ -17220,7 +17223,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1003</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1004</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -77160,29 +77163,37 @@ function updateTimelineZoomLabel() {
   if (inn) inn.disabled = timelineZoom >= TIMELINE_ZOOM_MAX - 1e-4;
 }
 
-// Ctrl/⌘ + колесо — то же сочетание, что масштабирует квадраты в
-// редакторе. Щипок на трекпаде браузер шлёт как wheel с ctrlKey,
-// поэтому жест работает и там.
+// 0.1004: пинч в ленте недоступен (решение владельца). Щипок трекпада
+// браузер шлёт как wheel с ctrlKey, Safari дополнительно —
+// gesturestart/gesturechange. Жест над лентой (стейдж и область
+// заголовка) просто глотается preventDefault: не меняется ни масштаб
+// ленты, ни масштаб страницы. Ctrl+колесо мыши неотличимо от пинча
+// трекпада (то же событие), поэтому ленту оно тоже больше не зумит;
+// масштаб ленты — кнопками «+»/«−» в шапке режима.
 function attachTimelineWheelZoom() {
   if (window.__tlWheelReady) return;
   window.__tlWheelReady = true;
+  const overTimeline = (target) => !!(target && target.closest &&
+    (target.closest('.timeline-stage') || target.closest('.tl-timeline-head-area')));
   document.addEventListener(
     'wheel',
     (e) => {
       if (!timelineMode) return;
       if (!e.ctrlKey && !e.metaKey) return;
-      const stage = e.target.closest && e.target.closest('.timeline-stage');
-      if (!stage) return;
+      if (!overTimeline(e.target)) return;
       e.preventDefault();
-      // Шаг пропорционален дельте: у трекпада поток мелких событий, и
-      // фиксированный множитель давал бы рывки (та же причина, что в
-      // жесте зума редактора).
-      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
-      const dy = e.deltaY * unit;
-      setTimelineZoom(timelineZoom * Math.exp(-dy / 400));
     },
     { passive: false }
   );
+  // Safari (десктоп и iOS): щипок приходит gesture-событиями, а не
+  // колесом, — глушим их в том же объёме, что и ctrl+колесо выше.
+  const blockGesture = (e) => {
+    if (!timelineMode) return;
+    if (e.target && !overTimeline(e.target)) return;
+    e.preventDefault();
+  };
+  document.addEventListener('gesturestart', blockGesture, { passive: false });
+  document.addEventListener('gesturechange', blockGesture, { passive: false });
 }
 
 function attachTimelineSongBar() {
