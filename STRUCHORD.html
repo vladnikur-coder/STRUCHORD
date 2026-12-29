@@ -5527,15 +5527,16 @@ body.is-resizing .tab-insert > .chord-ticks-step {
   overflow: visible;
 }
 
-/* Отдельный таб-блок в Ленте повторяет натуральный рендер редактора:
-   высота следует за SVG, чтобы ритм не сжимался в фиксированную клетку.
-   Inline-табы рядом с аккордами эту высоту не меняют. */
-/* 0.994: та же высота auto и для inline-таб-ячеек Ленты (.tl-tab-gp):
-   иначе они зажимались в --tl-cell-height (4.875rem) и сжимались ниже блоков. */
+/* 0.1008: таб-ячейка Ленты — фиксированная высота ряда (--tl-cell-height),
+   как аккордовая: ряд и ритм-полоса стоят на месте независимо от табов.
+   Вставка внутри absolute с height:auto свисает вниз в зону стрелок боя
+   (clip-path ячейки разрешает -6rem под ячейкой, по бокам обрезка как
+   прежде). До 0.1008 высота следовала за SVG (0.994) и таб с длительностями
+   растягивал весь ряд, отрывая линейку счёта от аккордов. */
 .tl-cell.tl-cell--tab.tl-cell--tab-block,
 .tl-cell.tl-cell--tab.tl-tab-gp {
-  height: auto;
-  min-height: var(--tl-cell-height, 4.875rem);
+  height: var(--tl-cell-height, 4.875rem);
+  min-height: 0;
 }
 .tl-cell--tab-block .tab-insert,
 .tl-cell--tab-block .tab-insert-body,
@@ -14151,20 +14152,29 @@ body.is-timeline.is-playing .timeline-playhead {
 /* Горизонтальный GP-фрагмент Ленты обрезается по своей ячейке: соседняя
    аккордовая клетка не должна просвечивать сквозь служебную зону alphaTab.
    clip-path делает ту же обрезку, но не меняет исторический контракт
-   overflow: visible у таб-клетки и её карточки (0.883). */
+   overflow: visible у таб-клетки и её карточки (0.883).
+   0.1008: обрезка по бокам и сверху как прежде, снизу разрешено -6rem:
+   вставка absolute свисает в зону стрелок боя и не обрезается краем
+   фиксированной ячейки. */
 .tl-cell.tl-cell--tab.tl-tab-gp,
 .tl-cell.tl-cell--tab.tl-tab-gp .tab-insert--lenta {
-  clip-path: inset(0);
+  clip-path: inset(0 0 -6rem 0);
 }
 .tl-cell.tl-cell--tab.tl-tab-gp .tab-insert {
-  position: relative;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: auto;
   z-index: 1;
 }
 .tl-tab-bar-highlight,
 .tl-tab-cursor {
   position: absolute;
   top: 0;
-  bottom: 0;
+  /* 0.1008: слои покрывают свисающий таб под фиксированной ячейкой
+     (подсветка тянется JS до низа SVG; курсор — на всю зону clip-path). */
+  bottom: -6rem;
   pointer-events: none;
   opacity: 0;
 }
@@ -17229,7 +17239,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1007</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1008</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -75925,7 +75935,9 @@ function tabTimelineSetCell(cell, fraction, visible = true) {
     highlight.style.left = left + 'px';
     highlight.style.width = Math.max(0, right - left) + 'px';
     highlight.style.top = Math.max(0, bar.top) + 'px';
-    highlight.style.bottom = Math.max(0, geometry.height - bar.bottom) + 'px';
+    // 0.1008: без зажима в ноль — при свисающем табе bar.bottom ниже ячейки,
+    // и подсветка доходит до низа обрезанного SVG (clip-path режет на -6rem).
+    highlight.style.bottom = (geometry.height - bar.bottom) + 'px';
     highlight.style.opacity = visible ? '1' : '0';
   }
   // 0.1001: у полосы курсор на стыке ячеек идёт от последней ноты такта
