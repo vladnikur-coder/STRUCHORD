@@ -17326,7 +17326,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1031</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1032</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -95400,8 +95400,20 @@ toggleTimeAndBeats();
       if (notes.length) rolls[sec.id] = notes;
     }
     let parts = (songData.parts || []).slice();
-    // B-39 STAGE6: главная дорожка уже экспортирована отдельной партией.
-    if (Object.keys(rolls).length && !(window.StruChordExport && window.StruChordExport.hasTracks())) {
+    // B-39 STAGE6: главная дорожка уже экспортирована отдельной партией —
+    // кроме случая, когда buildParts её выкинул из экспорта: замьюченная
+    // главная гитара (как в «Зиме» с бэкинг-треком) перестаёт быть
+    // «дефолтной», hasTracks() становится true, и без этой ветки в GP5
+    // оставались только таб-вставки. Соло чужой дорожки не трогаем.
+    let mainChannelMissing = !(window.StruChordExport && window.StruChordExport.hasTracks());
+    if (!mainChannelMissing && window.StruChordTracks && typeof window.StruChordTracks.state === 'function') {
+      try {
+        const stateNow = window.StruChordTracks.state();
+        const mainTrack = (stateNow.tracks || []).find((t) => t.id === stateNow.mainTrackId);
+        mainChannelMissing = !!mainTrack && mainTrack.instrument === 'guitar' && mainTrack.mute === true;
+      } catch (e) { /* остаётся прежнее поведение */ }
+    }
+    if (Object.keys(rolls).length && mainChannelMissing) {
       parts.push({ name: 'Песня (аккорды)', instrument: 'guitar', viewMode: 'tab',
         strings: gpExportSongTuning(songData), capo: songData.capo || 0,
         gmProgram: gpExportSongProgram(songData.sound), mix: songData.mix || null, rolls });

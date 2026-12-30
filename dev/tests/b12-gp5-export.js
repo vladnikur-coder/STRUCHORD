@@ -467,6 +467,26 @@ w.addEventListener('load', async () => {
     check('GP5: стрелки боя не дают потери направления в отчёте',
       !(strokeExport.report.losses || []).some((x) => /направление и разнос/.test(x.label)));
 
+    // ---------- 7. Замьюченная главная дорожка: аккорды не теряются (0.1032) ----------
+    w.eval(`
+      startNewSongFromHome();addSection('Verse');
+      let s7=sections[0];
+      s7.squares[0].events=[{chord:'C',span:4,timeSig:null,fingering:'x,3,2,0,1,0'}];
+      s7.strumPattern={mode:'strum',subdivision:2,steps:['D','U','D','U','D','U','D','U']};
+      let st7=StruChordTracks.state(); let m7=st7.tracks.find(t=>t.id===st7.mainTrackId);
+      StruChordTracks.setMute(m7.id,true);
+    `);
+    await wait(120);
+    const mutedExport = JSON.parse(w.eval('JSON.stringify(window.gpExportBytesGP5())'));
+    const mutedScore = readScore(Uint8Array.from(mutedExport.bytes));
+    const songTrack = mutedScore.tracks.find((t) => t.name === 'Песня (аккорды)');
+    let mutedBrushes = 0, mutedNotes = 0;
+    if (songTrack) for (const bar of songTrack.staves[0].bars) for (const voice of bar.voices)
+      for (const beat of voice.beats) { mutedNotes += beat.notes.length; if (beat.brushType) mutedBrushes++; }
+    check('GP5: при mute главной дорожки партия «Песня (аккорды)» экспортируется с нотами и стрелками боя',
+      !!songTrack && mutedNotes > 0 && mutedBrushes === 8,
+      `tracks=${mutedScore.tracks.map((t) => t.name).join(',')} notes=${mutedNotes} brushes=${mutedBrushes}`);
+
     check('нет необработанных ошибок jsdom', domErrors.length === 0, domErrors.join(' | '));
 
     console.log(`${pass} ok, ${fail} FAIL`);
