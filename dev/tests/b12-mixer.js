@@ -1,22 +1,24 @@
 #!/usr/bin/env node
 /*
- * b12-mixer.js — B-12.5.1 «Микшер»: полоса каналов.
+ * b12-mixer.js — B-12.5.1 «Микшер»: модель каналов (экран удалён в 0.1033).
+ *
+ * Раньше тест проверял полосу Global View экрана «Партий». Экран удалён
+ * целиком — проверяем то, что осталось живым: чистый расчёт mixerPlan,
+ * значения в модели и файле, звук в канале дорожки и EQ-цепочку.
  *
  * Проверяем:
- *  1. Полосу каналов в окне «Партии»: «Песня» + дорожки + мастер, у каждой
- *     свои M/S, громкость и панорама, у мастера — ещё ручка focus;
- *  2. Правила микшера (чистый расчёт): mute глушит канал, solo глушит все
- *     остальные (включая «Песню», как в Guitar Pro), громкость масштабирует,
- *     мастер глушит всё, focus поднимает АКТИВНУЮ дорожку;
- *  3. Протяжку ползунка: во время input модель НЕ меняется (правило 60 fps),
- *     меняется звук; по change — одна команда Store и значение в модели;
- *  4. Карточки каналов не пересобираются при перерисовке окна: протяжка не
- *     теряет элемент, по которому тянут;
- *  5. Звук идёт в канал дорожки (голос получает channel: part:N), а
- *     предпросмотр ноты — в канал той же дорожки;
- *  6. Файл: значения микшера уезжают в песню (партии, «Песня», мастер) и
+ *  1. Каналы в расчёте: «Песня» + дорожки + мастер; по умолчанию всё
+ *     открыто, по центру, эквалайзер в нулях;
+ *  2. Правила микшера: mute глушит канал, solo глушит все остальные
+ *     (включая «Песню», как в GP), громкость масштабирует, мастер глушит
+ *     всё, focus поднимает АКТИВНУЮ дорожку; временное значение протяжки
+ *     (mixerPending) меняет расчёт, но не модель;
+ *  3. Звук идёт в канал дорожки (голос получает channel: part:N);
+ *  4. Файл: значения микшера уезжают в песню (партии, «Песня», мастер) и
  *     читаются назад; мусор отбрасывается поштучно, числа зажимаются;
- *  7. Отмену: смена громкости откатывается одним Ctrl+Z.
+ *     дефолтный микшер в файл не пишется;
+ *  5. Отмену: смена громкости откатывается одним Ctrl+Z;
+ *  6. Эквалайзер: цепочка канала в Web Audio, децибелы в фильтрах и файл.
  */
 const fs = require('fs');
 const path = require('path');
@@ -32,10 +34,9 @@ const dom = new JSDOM(html, {
     win.cancelAnimationFrame = (id) => clearTimeout(id);
     win.HTMLCanvasElement.prototype.getContext = () => ({
       font: '', measureText: () => ({ width: 10 }),
-      clearRect() {}, beginPath() {}, arc() {}, fill() {}, stroke() {}, moveTo() {},
-      lineTo() {}, closePath() {}, save() {}, restore() {}, translate() {}, rotate() {},
-      fillText() {}, strokeText() {}, setTransform() {}, scale() {},
-      createLinearGradient: () => ({ addColorStop() {} }),
+      clearRect() {}, beginPath() {}, arc() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {}, closePath() {},
+      save() {}, restore() {}, translate() {}, rotate() {}, fillText() {}, strokeText() {}, setTransform() {},
+      scale() {}, createLinearGradient: () => ({ addColorStop() {} }),
     });
   },
 });
@@ -94,19 +95,6 @@ w.addEventListener('load', async () => {
       w.eval('render()');
       w.confirm = () => true;
     };
-    // Этап 5: карточки микшера заменены полосой Global View; EQ — окном.
-    const channels = () => Array.from(w.document.querySelectorAll('#ptGv .pt-gv-lab[data-ch]')).map((c) => c.dataset.ch);
-    const card = (id) => w.document.querySelector(`#ptGv .pt-gv-lab[data-ch="${id}"]`);
-    const act = (id, action) => {
-      if (/^eq\d$/.test(action)) {
-        w.eval(`openPartsEq(${JSON.stringify(id)})`);
-        return w.document.querySelector(`#ptEqBands [data-eq-band="${action.slice(2)}"]`);
-      }
-      const el = card(id);
-      if (!el) return null;
-      if (action === 'volume' || action === 'pan' || action === 'focus') return el.querySelector(`[data-gv-mix="${action}"]`);
-      return el.querySelector(`[data-gv-act="${action}"]`);
-    };
     const plan = () =>
       JSON.parse(w.eval(
         'JSON.stringify(Array.from(mixerPlan(songParts, songMixerState, mixerFocus, partsActiveId).entries()))'
@@ -116,121 +104,92 @@ w.addEventListener('load', async () => {
       return found ? found[1] : null;
     };
     const mixOf = (index) => JSON.parse(w.eval(`JSON.stringify(songParts[${index}].mix || null)`));
-    const mixChannelValueOf = (id) =>
-      JSON.parse(w.eval(`JSON.stringify(mixChannelValue(${JSON.stringify(id)}, 'eq'))`));
-    const mixEqOf = (raw) => JSON.parse(w.eval(`JSON.stringify(mixEqArray(${JSON.stringify(raw)}))`));
-    // Санитайз/карточки могут завести пустой объект микшера — «правок нет»
-    // проверяем по отсутствию ключей, а не по строгому null.
     const mixEmpty = (index) => JSON.stringify(mixOf(index) || {}) === '{}';
+    const mixEqOf = (raw) => JSON.parse(w.eval(`JSON.stringify(mixEqArray(${JSON.stringify(raw)}))`));
     // Санитайз при загрузке переназначает id дорожек — каналы адресуем по
     // модели (songParts[i].id), а не по числам из файла-заготовки.
     const chId = (index) => `part:${w.eval(`songParts[${index}].id`)}`;
-    const roll = (i) => JSON.parse(w.eval(`JSON.stringify(songParts[${i}].rolls[String(sections[0].id)] || [])`));
+    // Значения пишем прямо в модель: strip-UI, который это делал раньше
+    // (mixWriteValue), удалён вместе с экраном в 0.1033.
+    const setPartMix = (index, mix) => w.eval(`songParts[${index}].mix = ${JSON.stringify(mix)}`);
+    const setSongMix = (patch) => w.eval(`Object.assign(songMixerState, ${JSON.stringify(patch)})`);
+    const setMasterMix = (patch) =>
+      w.eval(`Object.assign(songMixerState.master = songMixerState.master || {}, ${JSON.stringify(patch)})`);
 
-    // ---------- 1. Полоса каналов ----------
+    // ---------- 1. Каналы в расчёте ----------
     load([guitar, bass]);
-    w.eval('togglePartsMode(true)');
-    check('в полосе микшера три канала: песня, две дорожки и мастер',
-      eqJson(channels(), ['song', chId(0), chId(1), 'master']), JSON.stringify(channels()));
-    check('подписи каналов — имена дорожек и «Песня»/«Мастер»',
-      card('song').querySelector('.pt-gv-name').textContent === '♪ Песня' &&
-      card(chId(1)).querySelector('.pt-gv-name').textContent === 'Бас' &&
-      card('master').querySelector('.pt-gv-name').textContent === 'Мастер',
-      JSON.stringify(channels().map((id) => card(id).querySelector('.pt-gv-name').textContent)));
-    check('у дорожки есть M, S, громкость и панорама',
-      !!act(chId(0), 'mute') && !!act(chId(0), 'solo') &&
-      !!act(chId(0), 'volume') && !!act(chId(0), 'pan'), card(chId(0)).innerHTML);
-    check('у мастера нет solo, но есть focus, громкость и панорама',
-      !!act('master', 'mute') && !act('master', 'solo') && !!act('master', 'focus') &&
-      !!act('master', 'volume') && !!act('master', 'pan'), card('master').innerHTML);
+    check('в расчёте каналы: песня, две дорожки и мастер',
+      eqJson(plan().map((e) => e[0]).sort(), ['master', 'song', chId(0), chId(1)].sort()),
+      JSON.stringify(plan().map((e) => e[0])));
     check('по умолчанию все каналы открыты, по центру и с ровным эквалайзером',
       eqJson(planFor('song'), { gain: 1, pan: 0, eq: [0, 0, 0] }) &&
       eqJson(planFor(chId(0)), { gain: 1, pan: 0, eq: [0, 0, 0] }) &&
       eqJson(planFor('master'), { gain: 1, pan: 0, eq: [0, 0, 0] }), JSON.stringify(plan()));
-    check('активная дорожка подсвечена в полосе', card(chId(0)).classList.contains('is-active'));
 
     // ---------- 2. Правила: mute, solo, громкость, мастер, focus ----------
-    const clickAct = (id, action) =>
-      act(id, action).dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-    clickAct(chId(0), 'mute');
-    check('M глушит канал дорожки', eqJson(mixOf(0), { mute: true }) && planFor(chId(0)).gain === 0,
-      JSON.stringify([mixOf(0), planFor(chId(0))]));
-    clickAct(chId(0), 'mute');
-    check('повторный M снимает mute', !mixOf(0) || mixOf(0).mute !== true, JSON.stringify(mixOf(0)));
-    clickAct('song', 'mute');
-    check('M на канале «Песня» глушит аккомпанемент', planFor('song').gain === 0,
+    setPartMix(0, { mute: true });
+    check('mute глушит канал дорожки', planFor(chId(0)).gain === 0,
+      JSON.stringify(planFor(chId(0))));
+    setPartMix(0, {});
+    check('снятие mute возвращает канал', planFor(chId(0)).gain === 1);
+
+    setSongMix({ mute: true });
+    check('mute канала «Песня» глушит аккомпанемент', planFor('song').gain === 0,
       JSON.stringify(w.eval('JSON.stringify(songMixerState)')));
-    clickAct('song', 'mute');
-    clickAct(chId(1), 'solo');
+    setSongMix({ mute: false });
+    setPartMix(1, { solo: true });
     check('solo глушит все остальные каналы, включая «Песню» (как в GP)',
       planFor(chId(1)).gain === 1 && planFor(chId(0)).gain === 0 && planFor('song').gain === 0 &&
       planFor('master').gain === 1, JSON.stringify(plan()));
-    clickAct(chId(1), 'solo');
+    setPartMix(1, {});
     check('снятие solo возвращает каналы', planFor(chId(0)).gain === 1 && planFor('song').gain === 1);
 
-    // Громкость — протяжкой: сначала input (без модели), потом change.
-    const volSlider = act(chId(0), 'volume');
-    volSlider.value = '50';
-    volSlider.dispatchEvent(new w.Event('input', { bubbles: true }));
+    // Громкость и «протяжка»: mixerPending меняет расчёт, но не модель.
+    w.eval(`mixerPending.set(${JSON.stringify(chId(0))}, { volume: 50 })`);
     check('во время протяжки модель НЕ меняется (правило 60 fps)',
-      !(mixOf(0) && mixOf(0).volume !== undefined), JSON.stringify(mixOf(0)));
-    check('но звук уже приглушён: ползунок отражён в расчёте',
+      mixEmpty(0), JSON.stringify(mixOf(0)));
+    check('но звук уже приглушён: временное значение отражено в расчёте',
       Math.abs(planFor(chId(0)).gain - 0.5) < 1e-9, JSON.stringify(planFor(chId(0))));
-    volSlider.dispatchEvent(new w.Event('change', { bubbles: true }));
+    w.eval(`mixerPending.delete(${JSON.stringify(chId(0))})`);
+    setPartMix(0, { volume: 50 });
     check('по отпускании значение уезжает в модель',
       mixOf(0) && mixOf(0).volume === 50, JSON.stringify(mixOf(0)));
     check('протяжка не оставила временного значения',
       w.eval('mixerPending.size') === 0, String(w.eval('mixerPending.size')));
 
-    const panSlider = act(chId(0), 'pan');
-    panSlider.value = '-60';
-    panSlider.dispatchEvent(new w.Event('input', { bubbles: true }));
-    panSlider.dispatchEvent(new w.Event('change', { bubbles: true }));
+    setPartMix(0, { volume: 50, pan: -60 });
     check('панорама дорожки уезжает в расчёт и в модель',
       Math.abs(planFor(chId(0)).pan + 0.6) < 1e-9 && mixOf(0).pan === -60,
       JSON.stringify([planFor(chId(0)), mixOf(0)]));
 
-    const masterVol = act('master', 'volume');
-    masterVol.value = '50';
-    masterVol.dispatchEvent(new w.Event('input', { bubbles: true }));
-    masterVol.dispatchEvent(new w.Event('change', { bubbles: true }));
+    setMasterMix({ volume: 50 });
     check('громкость мастера масштабирует всю песню',
       Math.abs(planFor('master').gain - 0.5) < 1e-9,
       JSON.stringify(w.eval('JSON.stringify(songMixerState)')));
-    clickAct('master', 'mute');
+    setMasterMix({ mute: true });
     check('M мастера глушит всё', planFor('master').gain === 0);
-    clickAct('master', 'mute');
+    setMasterMix({ volume: 100, mute: false });
 
-    // Focus — ручка мастера: поднимает только активную дорожку.
-    const focusSlider = act('master', 'focus');
-    focusSlider.value = String(w.eval('MIX_FOCUS_MAX'));
-    focusSlider.dispatchEvent(new w.Event('input', { bubbles: true }));
-    // У первой дорожки громкость 50% (проверялась выше), поэтому надбавка
-    // focus считается от неё: 0,5 × 1,36 = 0,68.
+    // Focus — надбавка активной дорожки в расчёте мастера.
+    w.eval(`partsActiveId = songParts[0].id; mixerFocus = MIX_FOCUS_MAX;`);
+    // У первой дорожки громкость 50% (выше), поэтому надбавка focus
+    // считается от неё: 0,5 × 1,36 = 0,68.
     check('focus поднимает АКТИВНУЮ дорожку и не трогает остальные',
       Math.abs(planFor(chId(0)).gain - 0.68) < 1e-9 && planFor(chId(1)).gain === 1 &&
       planFor('song').gain === 1, JSON.stringify(plan()));
     check('focus — не данные песни: в модели его нет',
       w.eval('songParts[0].mix && songParts[0].mix.focus') === undefined &&
       w.eval('songMixerState.focus') === undefined);
-    w.eval('selectPartTrack(songParts[1].id)');
+    w.eval('partsActiveId = songParts[1].id;');
     check('при смене дорожки надбавка focus переезжает на неё',
       Math.abs(planFor(chId(1)).gain - 1.36) < 1e-9 && Math.abs(planFor(chId(0)).gain - 0.5) < 1e-9,
       JSON.stringify(plan()));
-    const focusBack = act('master', 'focus');
-    focusBack.value = '100';
-    focusBack.dispatchEvent(new w.Event('input', { bubbles: true }));
+    w.eval('mixerFocus = 100;');
     check('focus возвращается в нейтраль', planFor(chId(1)).gain === 1, JSON.stringify(planFor(chId(1))));
+    // Сбрасываем микс для звуковых проверок ниже.
+    setPartMix(0, {}); setPartMix(1, {}); setSongMix({ mute: false }); setMasterMix({ volume: 100, mute: false });
 
-    // ---------- 3. Карточки не пересобираются ----------
-    const songCard = card('song');
-    w.eval('renderPartsScreen()');
-    check('перерисовка окна не пересобирает карточку канала',
-      card('song') === songCard, 'карточка заменена');
-    check('мастер остаётся последним каналом полосы',
-      channels()[channels().length - 1] === 'master', JSON.stringify(channels()));
-
-    // ---------- 4. Звук идёт в канал дорожки ----------
+    // ---------- 3. Звук идёт в канал дорожки ----------
     w.eval(`
       window.__plucks = [];
       pluckString = function(ctx, opts) { window.__plucks.push(opts); };
@@ -242,30 +201,12 @@ w.addEventListener('load', async () => {
       JSON.stringify(plucks.map((p) => p.channel)));
     check('свой канал только свой: у нот одной дорожки один и тот же канал',
       new Set(plucks.map((p) => p.channel)).size === 1, JSON.stringify(plucks.map((p) => p.channel)));
-    w.eval(`
-      window.__plucks = [];
-      // Предпросмотр играет через живой контекст; в jsdom его нет, поэтому
-      // подменяем только источник контекста — сам голос идёт в pluckString.
-      getAudioContext = function() { return { currentTime: 0 }; };
-      resumeAudioContext = function() {};
-      // Активна бас-дорожка (её выбрали выше), поэтому струна — из её строя:
-      // у баса четыре струны, шестой индекс вернул бы функцию ни с чем.
-      previewPartNote(sections[0], 2, 7, 1);
-    `);
-    const preview = JSON.parse(w.eval('JSON.stringify(window.__plucks)'));
-    check('предпросмотр ноты слышен через канал своей дорожки',
-      preview.length === 1 && preview[0].channel === `part:${w.eval('partsActiveId')}`,
-      JSON.stringify(preview.mode || preview));
 
-    // ---------- 5. Файл и мусор ----------
+    // ---------- 4. Файл и мусор ----------
     load([guitar, bass]);
-    w.eval('togglePartsMode(true)');
-    clickAct(chId(0), 'solo');
-    const volume50 = act(chId(1), 'volume');
-    volume50.value = '40';
-    volume50.dispatchEvent(new w.Event('input', { bubbles: true }));
-    volume50.dispatchEvent(new w.Event('change', { bubbles: true }));
-    clickAct('master', 'mute');
+    setPartMix(0, { solo: true });
+    setPartMix(1, { volume: 40 });
+    setMasterMix({ mute: true });
     w.saveCurrentSong();
     const lib = JSON.parse(w.localStorage.getItem('struchord_songs'));
     const saved = lib[lib.length - 1];
@@ -281,7 +222,7 @@ w.addEventListener('load', async () => {
       w.eval('JSON.stringify(songParts[1].mix)') === '{"volume":40}' &&
       w.eval('JSON.stringify(songMixerState.master)') === '{"mute":true}',
       w.eval('JSON.stringify([songParts[0].mix, songParts[1].mix, songMixerState.master])'));
-    check('после загрузки полоса показывает значения песни',
+    check('после загрузки расчёт показывает значения песни',
       w.eval('JSON.stringify(songMixerState.master.mute)') === 'true' && planFor('master').gain === 0);
     // Песня без микшера вообще не пишет поле — файл обычной песни не растёт.
     load([guitar]);
@@ -313,14 +254,10 @@ w.addEventListener('load', async () => {
       JSON.parse(w.eval('JSON.stringify(songParts[0].mix)')).mute === true,
       w.eval('JSON.stringify(songParts[0].mix)'));
 
-    // ---------- 6. Отмена ----------
+    // ---------- 5. Отмена ----------
     load([guitar]);
-    w.eval('togglePartsMode(true)');
     await settle();
-    const undoVol = act(chId(0), 'volume');
-    undoVol.value = '20';
-    undoVol.dispatchEvent(new w.Event('input', { bubbles: true }));
-    undoVol.dispatchEvent(new w.Event('change', { bubbles: true }));
+    w.eval(`songStore.dispatch('mix/set', () => { songParts[0].mix = { volume: 20 }; })`);
     check('громкость поставлена на 20 перед проверкой отмены',
       mixOf(0) && mixOf(0).volume === 20, JSON.stringify(mixOf(0)));
     await tick();
@@ -332,58 +269,7 @@ w.addEventListener('load', async () => {
     check('звук после отмены снова полный', Math.abs(planFor(chId(0)).gain - 1) < 1e-9,
       JSON.stringify(planFor(chId(0))));
 
-    // ================= 7. Эквалайзер: полоса каналов =================
-    load([guitar, bass]);
-    w.eval('togglePartsMode(true)');
-    check('у канала и мастера есть кнопка EQ, а окно полос по умолчанию закрыто',
-      !!act(chId(0), 'eq') && !!act('master', 'eq') &&
-      w.document.getElementById('partsEq').hidden === true);
-    check('в блоке три полосы: низ, середина, верх',
-      !!act(chId(0), 'eq0') && !!act(chId(0), 'eq1') && !!act(chId(0), 'eq2'),
-      w.document.getElementById('ptEqBands').innerHTML);
-    check('по умолчанию полосы по нулям', eqJson(mixChannelValueOf(chId(0)), [0, 0, 0]),
-      JSON.stringify(mixChannelValueOf(chId(0))));
-    clickAct(chId(0), 'eq');
-    check('кнопка EQ открывает окно полос',
-      w.document.getElementById('partsEq').hidden === false);
-    check('разворот блока — не правка песни: модель и монитор чисты',
-      mixEmpty(0) && w.eval('mixerPending.size') === 0 && w.eval('gvEqChannel') === chId(0),
-      JSON.stringify(mixOf(0)));
-    w.eval('renderPartsScreen()');
-    check('открытое окно EQ переживает перерисовку окна',
-      w.document.getElementById('partsEq').hidden === false);
-
-    const eqLow = act(chId(0), 'eq0');
-    eqLow.value = '6';
-    eqLow.dispatchEvent(new w.Event('input', { bubbles: true }));
-    check('во время протяжки полосы модель не меняется, а расчёт уже с полосой',
-      mixEmpty(0) && eqJson(planFor(chId(0)).eq, [6, 0, 0]),
-      JSON.stringify([mixOf(0), planFor(chId(0)).eq]));
-    eqLow.dispatchEvent(new w.Event('change', { bubbles: true }));
-    check('по отпускании полоса уезжает в модель',
-      mixOf(0) && eqJson(mixOf(0).eq, [6, 0, 0]), JSON.stringify(mixOf(0)));
-    check('подпись полосы показывает знак', w.document.querySelector('[data-eq-val="0"]').textContent === '+6 дБ',
-      w.document.querySelector('[data-eq-val="0"]').textContent);
-    const eqHigh = act('master', 'eq2');
-    eqHigh.value = '-4';
-    eqHigh.dispatchEvent(new w.Event('input', { bubbles: true }));
-    eqHigh.dispatchEvent(new w.Event('change', { bubbles: true }));
-    check('EQ мастера живёт в полосе мастера',
-      w.eval('JSON.stringify(songMixerState.master.eq)') === '[-0,-0,-4]' ||
-      eqJson(JSON.parse(w.eval('JSON.stringify(songMixerState.master.eq)')), [0, 0, -4]),
-      w.eval('JSON.stringify(songMixerState.master.eq)'));
-    check('кнопка EQ подсвечена, когда полосы не по нулям',
-      card(chId(0)).querySelector('[data-gv-act="eq"]').classList.contains('is-on') &&
-      card('master').querySelector('[data-gv-act="eq"]').classList.contains('is-on'));
-    // Нулевую полосу модель не хранит: вернули в ноль — ключ ушёл.
-    const eqLowBack = act(chId(0), 'eq0');
-    eqLowBack.value = '0';
-    eqLowBack.dispatchEvent(new w.Event('input', { bubbles: true }));
-    eqLowBack.dispatchEvent(new w.Event('change', { bubbles: true }));
-    check('полоса, вернувшаяся в ноль, из модели уходит',
-      mixEmpty(0), JSON.stringify(mixOf(0)));
-
-    // ================= 8. Эквалайзер: звук =================
+    // ================= 6. Эквалайзер: звук =================
     // Мини-подделка Web Audio: jsdom его не умеет, а нам нужно проверить, что
     // полосы реально стоят в цепочке канала и получают свои децибелы.
     const fakeCtx = (() => {
@@ -449,13 +335,9 @@ w.addEventListener('load', async () => {
       Math.abs(w.eval('mixerChannels.get("song").panner.pan.value')) < 1e-9);
     w.eval('mixerChannels = new Map(); guitarMasterGain = null; guitarMasterPanner = null; masterFilters = []; songMixerState.eq = undefined; songMixerState.master.eq = undefined;');
 
-    // ================= 9. Эквалайзер: файл =================
+    // ================= 7. Эквалайзер: файл =================
     load([guitar]);
-    w.eval('togglePartsMode(true)');
-    const fileEq = act(chId(0), 'eq1');
-    fileEq.value = '8';
-    fileEq.dispatchEvent(new w.Event('input', { bubbles: true }));
-    fileEq.dispatchEvent(new w.Event('change', { bubbles: true }));
+    setPartMix(0, { eq: [0, 8, 0] });
     w.saveCurrentSong();
     const eqLib = JSON.parse(w.localStorage.getItem('struchord_songs'));
     check('полосы эквалайзера уезжают в файл массивом',

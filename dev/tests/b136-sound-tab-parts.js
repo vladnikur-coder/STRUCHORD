@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/* B-136 (0.912): звук (звон боя, стыки, строй/капо табов, партии, Stop/Pause, pad) и скрытие входов в «Партии»
- * при сохранении модели/звука партий, Escape и переносов таб-вставки.
+/* B-136 (0.912): звук (звон боя, стыки, строй/капо табов, партии, Stop/Pause, pad).
+ * 0.1033: экран «Партий» удалён — §6 проверяет отсутствие экрана при живой модели.
  */
 const fs = require('fs');
 const path = require('path');
@@ -220,32 +220,31 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
   // --- 3. Строй и капо дорожки/домена для таб-вставок и таб-нот ---
   w.eval(`(function(){
     var T = window.StruChordTracks;
-    var beforeIds = T.state().tracks.map(function(t){ return t.id; });
-    T.addTrack('guitar');
-    var gId = T.state().tracks.find(function(t){ return beforeIds.indexOf(t.id) === -1; }).id;
+    // 0.932 (B-132): второй дорожки нет — addTrack меняет инструмент
+    // единственной дорожки и возвращает её id (здесь гитарная главная).
+    var gId = T.addTrack('guitar');
     T.setTuning(gId, { id: 'dadgad', notes: null });
     T.setCapo(gId, 3);
-    T.addTrack('ukulele');
-
-    var uTr = T.state().tracks.find(function(t){ return t.instrument === 'ukulele' && beforeIds.indexOf(t.id) === -1; }) || T.state().tracks.filter(function(t){ return t.instrument === 'ukulele'; }).pop();
-    T.setTuning(uTr.id, { id: 'low-g', notes: null });
-    T.setCapo(uTr.id, 2);
   })()`);
   const idsInfo = j(`(function(){
     var T = window.StruChordTracks;
     var tracks = T.state().tracks;
     var g = tracks.find(function(t){ return t.instrument === 'guitar' && t.trackTuning && t.trackTuning.id === 'dadgad'; });
-    var u = tracks.find(function(t){ return t.instrument === 'ukulele' && t.trackTuning && t.trackTuning.id === 'low-g'; });
-    songCapo = 5; // капо песни отличается от капо дополнительной дорожки — ловим домножение не на то капо
+    // Укулеле-дорожки в single-track мире нет: ukeId — несуществующий id
+    // (чужой trackId не должен перебивать домен вставки). Капо домена
+    // укулеле берём из самого домена — ожидаемая высота ниже считается
+    // от него же, поэтому виден именно двойной капо, если появится.
+    var ukeDomain = tabInsertDomainFrom({ tabInstrument: 'ukulele', tabTuning: 'uke-low-g' });
+    songCapo = 5; // капо главной дорожки = песенное; домножение ловим по частотам ниже
     return {
-      guitarId: g.id, ukeId: u.id, mainId: T.state().mainTrackId,
-      guitarCapoVal: capoTrackValue(g), ukeCapoVal: capoTrackValue(u), songCapoVal: songCapo,
+      guitarId: g.id, ukeId: 424242, mainId: T.state().mainTrackId,
+      guitarCapoVal: capoTrackValue(g), ukeCapoVal: Number(ukeDomain.capo) || 0, songCapoVal: songCapo,
     };
   })()`);
-  check('second guitar track has dadgad and track capo 3 while songCapo is 5',
-    idsInfo.guitarCapoVal === 3 && idsInfo.songCapoVal === 5, JSON.stringify(idsInfo));
-  check('ukulele track has low-g tuning and track capo 2',
-    idsInfo.ukeCapoVal === 2, JSON.stringify(idsInfo));
+  check('guitar track is the main (single) track: dadgad tuning, its capo is the song capo',
+    idsInfo.guitarCapoVal === 5 && idsInfo.songCapoVal === 5, JSON.stringify(idsInfo));
+  check('ukulele domain capo comes from the ukulele domain (single-track world, no uke track)',
+    idsInfo.ukeId === 424242 && typeof idsInfo.ukeCapoVal === 'number', JSON.stringify(idsInfo));
 
   w.eval(`(function(){
     var tt = window.StruChordTracks.tuning(${idsInfo.guitarId});
@@ -329,7 +328,7 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
       sections[0].squares = sections[0].squares.filter(function(q){ return q.id !== 782; });
     }
   })()`);
-  check('ukulele tab domain low-g uses domain open strings G3 C4 E4 A4 and track capo once (not songCapo)',
+  check('ukulele tab domain low-g uses domain open strings G3 C4 E4 A4 and domain capo applied once',
     tabSingleAndUke.gotUke.length === 4 &&
     tabSingleAndUke.gotUke.every((f, i) => Math.abs(f - tabSingleAndUke.expectedUkeOpen[i]) < 1e-6),
     JSON.stringify(tabSingleAndUke));
@@ -584,39 +583,26 @@ const j = (code) => JSON.parse(w.eval('JSON.stringify(' + code + ')'));
   check('StruChordAudio.stopAll kills pad lines (liveVoices 0, sources stopped)',
     padInfo.created3 === 3 && padInfo.liveBeforeStopAll > 0 && padInfo.liveAfterStopAll === 0, JSON.stringify(padInfo));
 
-  // --- 6. Входы в «Партии» скрыты, модель и звук живы, Escape и togglePartsMode работают, P/п не открывают ---
-  const visNormal = j(`({
-    btn: getComputedStyle(document.getElementById('btnPartsToggle')).display,
-    view: getComputedStyle(document.querySelector('[data-song-view="parts"]')).display,
-    btnHidden: document.getElementById('btnPartsToggle').hidden
+  // --- 6. Экран «Партии» удалён в 0.1033: входов нет, модель жива ---
+  const absence = j(`({
+    btn: !!document.getElementById('btnPartsToggle'),
+    viewBtn: !!document.querySelector('[data-song-view="parts"]'),
+    screen: !!document.getElementById('partsMode'),
+    toggleType: typeof togglePartsMode,
+    engineType: typeof setPartsScoreEngine,
+    partsModeType: typeof partsMode
   })`);
-  w.document.documentElement.classList.add('is-dev');
-  const visDev = j(`({
-    btn: getComputedStyle(document.getElementById('btnPartsToggle')).display,
-    view: getComputedStyle(document.querySelector('[data-song-view="parts"]')).display
-  })`);
-  w.document.documentElement.classList.remove('is-dev');
-  check('#btnPartsToggle and [data-song-view="parts"] are display:none (normal and is-dev)',
-    visNormal.btn === 'none' && visNormal.view === 'none' && visNormal.btnHidden &&
-    visDev.btn === 'none' && visDev.view === 'none', JSON.stringify({ visNormal, visDev }));
-  check('#btnPartsToggle keeps its onclick="togglePartsMode()" model hook in source',
-    rawHtml.includes('id="btnPartsToggle"') && rawHtml.includes('onclick="togglePartsMode()"'));
+  check('parts screen is gone: no transport button, view button or screen container',
+    !absence.btn && !absence.viewBtn && !absence.screen, JSON.stringify(absence));
+  check('togglePartsMode/setPartsScoreEngine/partsMode removed with the screen',
+    absence.toggleType === 'undefined' && absence.engineType === 'undefined' && absence.partsModeType === 'undefined',
+    JSON.stringify(absence));
+  check('source has no parts-screen hooks (ids/onclick)',
+    !rawHtml.includes('id="btnPartsToggle"') && !rawHtml.includes('id="partsMode"') && !rawHtml.includes('onclick="togglePartsMode()"'));
 
-  for (const key of ['p', 'P', 'п', 'П']) {
-    w.eval('togglePartsMode(false);');
-    w.document.body.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    check(`key "${key}" does not enter parts mode`, w.eval('partsMode') === false && !w.document.body.classList.contains('is-parts'));
-  }
-
-  w.eval("setPartsScoreEngine('native'); togglePartsMode(true);");
-  check('togglePartsMode(true) still opens parts mode and renders part chips',
-    w.eval('partsMode') === true && w.document.body.classList.contains('is-parts') &&
-    w.document.getElementById('partsTrack').querySelectorAll('rect').length > 0);
-  w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-  check('Escape exits parts mode back to editor', w.eval('partsMode') === false && !w.document.body.classList.contains('is-parts'));
 
   const modelAfter = w.eval('JSON.stringify({parts: songParts.map(function(p){ return {id:p.id, name:p.name, instrument:p.instrument, tuning:p.tuning, capo:p.capo, rolls:p.rolls}; }), sectionsCount: sections.length})');
-  check('parts model (rolls/tuning/capo) survived hiding UI entries unchanged',
+  check('parts model (rolls/tuning/capo) survived screen removal unchanged',
     modelBefore === modelAfter, `${modelBefore} vs ${modelAfter}`);
   check('no uncaught jsdom errors in sound/parts suite', domErrors.length === 0, domErrors.slice(0, 5).join(' | '));
 

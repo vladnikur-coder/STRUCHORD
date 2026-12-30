@@ -11,8 +11,8 @@
  *  3. Транспонирование двигает записанные ноты вместе с аккордом.
  *  4. Растяжение/усадка (вариант A): ноты остаются на своих долях;
  *     усадка не показывает ноты за новой границей ячейки.
- *  5. Сдвиг ноты аккомпанемента (время и высота) — тот же вход, что
- *     у партий.
+ *  5. Сдвиг ноты аккомпанемента — удалён в 0.1033 вместе с экраном
+ *     «Партий» (экранный ввод нот).
  */
 const fs = require('fs');
 const path = require('path');
@@ -134,21 +134,6 @@ w.addEventListener('load', async () => {
   check('шаг3: растяжение квадрата — ноты на своих долях', JSON.stringify(stretch.afterStretch) === JSON.stringify(stretch.before), JSON.stringify(stretch));
   check('шаг3: усадка ячейки не показывает ноты за границей', stretch.rollShrunk.filter((x) => x < 4).length === 1 && stretch.rollShrunk[0] === 0, JSON.stringify(stretch));
 
-  // ---------- 5. Сдвиг ноты ----------
-  const move = w.eval(`(function () {
-    loadSong(0);
-    const sec = sections[0];
-    togglePartsMode(true);
-    partsCursor = { partId: 'accomp', secId: sec.id, pass: 0, string: 0, pos: 0, pitch: null, staffPitch: null, staffClef: null };
-    const okTime = moveSelectedPartNote('time', 1);
-    const ev = sec.squares[0].events[0];
-    // Сдвиг момента выразим боем: запись нормализуется в кастомный
-    // ритм, а нота в звучащем рулоне стоит на новом месте.
-    const roll = accompCellNotes(sec, sec.squares[0], ev, 0).filter((n) => n.string === 0);
-    const firstStart = roll.length ? roll[0].start : -1;
-    return { okTime, firstStart };
-  })()`);
-  check('шаг3: сдвиг ноты по времени работает на аккомпанементе', move.okTime === true && move.firstStart > 0.01, JSON.stringify(move));
 
   console.log('\nИТОГО: ' + pass + ' ok, ' + fail + ' FAIL');
   process.exit(fail ? 1 : 0);

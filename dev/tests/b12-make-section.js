@@ -17,6 +17,14 @@ const dom = new JSDOM(html, {
   pretendToBeVisual: true,
   url: 'https://localhost/',
   beforeParse(win) {
+    // jsdom не умеет matchMedia — без заглушки таймер подгонки панели
+    // секций ронял процесс до конца файла (предсуществующе, до 0.1033).
+    win.matchMedia = (q) => ({
+      matches: false, media: q, onchange: null,
+      addListener() {}, removeListener() {},
+      addEventListener() {}, removeEventListener() {},
+      dispatchEvent: () => false,
+    });
     win.requestAnimationFrame = (cb) => setTimeout(cb, 0);
     win.cancelAnimationFrame = (id) => clearTimeout(id);
     win.HTMLCanvasElement.prototype.getContext = () => ({
@@ -144,32 +152,6 @@ function clickAt(target, type, x, shiftKey = false) {
   check('команда из контекстного меню открывает компактный выбор типа',
     !!w.document.querySelector('.make-section-overlay'));
   w.document.querySelector('.make-section-overlay .section-range-clear').click();
-
-  // Tablature: один непрерывный горизонтальный score, маркеры секций сверху.
-  loadSong(baseSong([
-    makeSection(1, 'Verse', [makeEvent('C', 4), makeEvent('G', 4)]),
-    makeSection(2, 'Chorus', [makeEvent('F', 4)], null, { repeat: 2 }),
-  ], { parts: [{ id: 50, name: 'Гитара', instrument: 'guitar', visible: true,
-    tuning: null, rolls: { '1': [{ start: 0, dur: 1, string: 5, fret: 3 }] }, pitchRolls: {} }] }));
-  w.eval('togglePartsMode(true)');
-  w.eval("setPartsScoreEngine('native')"); // тест родной ленты: вид «Обычный»
-  const partTrack = w.document.getElementById('partsTrack');
-  check('табулатуры идут одной непрерывной лентой без карточек .pt-system',
-    partTrack.querySelectorAll('.pt-continuous-body').length === 1 &&
-      partTrack.querySelectorAll('.pt-system').length === 0,
-    `continuous=${partTrack.querySelectorAll('.pt-continuous-body').length}, block=${partTrack.querySelectorAll('.pt-system').length}`);
-  check('границы/названия секций — маячки над непрерывными табами',
-    partTrack.querySelectorAll('.pt-score-marker').length === 3 &&
-      partTrack.querySelectorAll('.pt-section-segment').length === 3 &&
-      partTrack.querySelector('.pt-score-marker').textContent.includes('Куплет'),
-    `markers=${partTrack.querySelectorAll('.pt-score-marker').length}`);
-  let svg = partTrack.querySelector('.pt-svg');
-  svg.getBoundingClientRect = () => ({ left: 0, right: 400, top: 0, bottom: 100, width: 400, height: 100 });
-  clickAt(svg, 'pointerdown', 20, false);
-  clickAt(svg, 'pointerdown', 240, true);
-  const tabSummary = w.document.getElementById('partsSectionRangeSummary').textContent;
-  check('Shift-клик в табулатуре выделяет такты той же адресации',
-    tabSummary.includes('Выбрано 2 такта') && partTrack.querySelector('.pt-measure-selection')?.getAttribute('d'), tabSummary);
 
   // Реальное split/merge: исходная секция режется на префикс, новую секцию и суффикс.
   const source = baseSong([
@@ -364,9 +346,9 @@ function clickAt(target, type, x, shiftKey = false) {
   console.log(`\nитого: ${pass} ok, ${fail} FAIL`);
   await wait(150);
   dom.window.close();
-  process.exitCode = fail ? 1 : 0;
+  process.exit(fail ? 1 : 0);
 })().catch((error) => {
   console.error(error.stack || error);
   dom.window.close();
-  process.exitCode = 1;
+  process.exit(1);
 });

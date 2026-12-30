@@ -212,12 +212,20 @@ function baselineSong() {
     report.textContent.includes('Ладов выше 24 сохранено: 2') && report.textContent.includes('Распознанных пометок/приёмов нот перенесено') &&
     report.textContent.includes('Динамики pitch-дорожек преобразованы в velocity'), report.textContent);
   closeReport();
-  w.eval('togglePartsMode(true); renderPartsScreen()');
-  w.eval("setPartsScoreEngine('native')"); // тест родной ленты: вид «Обычный»
-  check('high frets remain visible with the unplayable dashed style',
-    w.document.querySelectorAll('.pt-note.is-unplayable').length >= 2,
-    String(w.document.querySelectorAll('.pt-note.is-unplayable').length));
-  w.eval('togglePartsMode(false)');
+  // Экран «Партий» удалён в 0.1033: ноты выше лимита ладов дорожки
+  // остаются в модели как есть (раньше это показывал пунктир .is-unplayable).
+  const overLimit = w.eval(`(function(){
+    var n = 0;
+    songParts.forEach(function(p){
+      var lim = partFretLimit(p);
+      Object.keys(p.rolls || {}).forEach(function(k){
+        (p.rolls[k] || []).forEach(function(note){ if (typeof note.fret === 'number' && note.fret > lim) n++; });
+      });
+    });
+    return n;
+  })()`);
+  check('high frets stay in the model above the part fret limit (were rendered dashed-unplayable)',
+    overLimit >= 2, String(overLimit));
 
   // Overlay import: one existing measure receives the first source measure;
   // the extra GP measures become new sections after the existing material.
