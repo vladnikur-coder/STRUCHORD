@@ -17326,7 +17326,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1026</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1027</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -60182,6 +60182,7 @@ function editorTabCursorPoints(card, notes, totalBeats, perf) {
   if (vbParts.length !== 4 || !vbParts.every(Number.isFinite) || !(vbParts[2] > 0)) return null;
   const vb = { x: vbParts[0], y: vbParts[1], w: vbParts[2], h: vbParts[3] };
   const texts = [];
+  const restGlyphs = [];
   // 0.1024: центр цифры — по экранным прямоугольникам текста и картинки,
   // пересчитанный в единицы viewBox: одинаково во всех браузерах и при
   // любом растяжении. getCTM/getBBox не используем — их шкала расходилась
@@ -60189,7 +60190,12 @@ function editorTabCursorPoints(card, notes, totalBeats, perf) {
   let svgRect = null;
   try { svgRect = svg.getBoundingClientRect ? svg.getBoundingClientRect() : null; } catch (_) {}
   svg.querySelectorAll('text').forEach((el) => {
-    if (!tabThumbIsNoteText(el.textContent)) return;
+    // 0.1027: глиф паузы (SMuFL, одиночный символ U+E000..U+F8FF) —
+    // якорь сетки на своей паузе, как точка Ленты. Без него курсор
+    // в паузе в начале вставки стоял на первой цифре и «ждал».
+    const rawText = String(el.textContent || '').trim();
+    const isRestGlyph = rawText.length === 1 && rawText.codePointAt(0) >= 0xE000 && rawText.codePointAt(0) <= 0xF8FF;
+    if (!isRestGlyph && !tabThumbIsNoteText(el.textContent)) return;
     let cx = NaN;
     try {
       const r = el.getBoundingClientRect && el.getBoundingClientRect();
@@ -60201,7 +60207,10 @@ function editorTabCursorPoints(card, notes, totalBeats, perf) {
       const x = parseFloat(el.getAttribute && el.getAttribute('x'));
       if (Number.isFinite(x)) cx = x + vb.x + String(el.textContent || '').trim().length * 3;
     }
-    if (Number.isFinite(cx)) texts.push({ cx, paren: /^\(.*\)$/.test(String(el.textContent || '').trim()) });
+    if (Number.isFinite(cx)) {
+      if (isRestGlyph) restGlyphs.push(cx);
+      else texts.push({ cx, paren: /^\(.*\)$/.test(rawText) });
+    }
   });
   texts.sort((a, b) => a.cx - b.cx);
   const groups = [];
@@ -60264,7 +60273,46 @@ function editorTabCursorPoints(card, notes, totalBeats, perf) {
     const x1 = cxOf(groups[groups.length - 1]);
     points = starts.map((st) => ({ start: st, x: totalBeats > 0 ? x0 + (x1 - x0) * (st / totalBeats) : x0 }));
   }
-  if (points[0].start > 0) points.unshift({ start: 0, x: points[0].x });
+  // 0.1027: паузы — якоря по глифам печати (как точки Ленты).
+  // Глифы садятся на паузы модели по порядку; пауза через тактовую
+  // черту печать режет на две — ожидаемые старты режутся по чертам
+  // payload.bars. При несовпадении числа глифов и пауз якоря не
+  // ставим: лучше прежний ход, чем чужие точки.
+  if (restGlyphs.length) {
+    const barlineBeats = [...new Set((Array.isArray(card._tabEditorBars) ? card._tabEditorBars : [])
+      .map((b) => (b && Number.isFinite(Number(b.start)) ? Number(b.start) : NaN))
+      .filter((v) => Number.isFinite(v) && v > 0))].sort((a, b) => a - b);
+    const engraved = [];
+    (Array.isArray(notes) ? notes : []).forEach((n) => {
+      if (!n || !n.pause) return;
+      const st = Number(n.start);
+      const du = Number(n.dur);
+      if (!Number.isFinite(st) || st < 0) return;
+      engraved.push(st);
+      barlineBeats.forEach((b) => { if (b > st && b < st + (Number.isFinite(du) && du > 0 ? du : 1)) engraved.push(b); });
+    });
+    engraved.sort((a, b) => a - b);
+    if (engraved.length === restGlyphs.length) {
+      const glyphXs = [...restGlyphs].sort((a, b) => a - b);
+      engraved.forEach((st, i) => {
+        if (!points.some((p) => Math.abs(p.start - st) < 1e-9)) points.push({ start: st, x: glyphXs[i] });
+      });
+      points.sort((a, b) => a.start - b.start);
+    }
+  }
+  if (points[0].start > 0) {
+    // 0.1027: нулевая доля без глифа паузы (gap без pause-ноты) —
+    // экстраполяция назад от первых точек, зажатая между тактовой
+    // чертой начала и первой цифрой: черта едет, а не стоит на цифре.
+    const p0 = points[0];
+    const p1 = points[1];
+    const slope0 = p1 && p1.start > p0.start ? (p1.x - p0.x) / (p1.start - p0.start) : 0;
+    let startX = p0.x - slope0 * p0.start;
+    const bar0 = (Array.isArray(card._tabEditorBars) ? card._tabEditorBars : []).find((b) => b && Number(b.start) === 0 && Number.isFinite(Number(b.frac)));
+    const minX = bar0 ? vb.x + Math.max(0, Math.min(1, Number(bar0.frac))) * vb.w : vb.x;
+    startX = Math.max(minX, Math.min(p0.x, startX));
+    points.unshift({ start: 0, x: startX });
+  }
   // 0.1023: конечная точка в конце вставки — как у курсора Ленты, черта
   // докатывается до черты такта, а не замирает на последней цифре.
   if (totalBeats > 0) {

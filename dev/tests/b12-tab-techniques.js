@@ -799,6 +799,58 @@ function gpNotes(bytes, format) {
       })();
       check('editor cursor scheduled by positional helper', helperCursor, '1');
       run(`(() => { playbackState.isPlaying = false; clearActiveHighlight(); clearEditorTabCursorState(); const h = document.getElementById('__cur84'); if (h) h.remove(); })()`, null);
+      // 0.1027: паузы в сетке — якоря по глифам пауз печати (как точки
+      // Ленты): при паузе в начале курсор едет от глифа паузы к первой
+      // цифре, а не стоит на цифре.
+      run(`(() => {
+        const host = document.createElement('div');
+        host.id = '__cur85';
+        host.className = 'section-card';
+        host.innerHTML = '<div class="tab-insert tab-insert--cell" data-sec="85" data-square="90" data-ei="0">'
+          + '<div class="tab-insert-body"><div class="tab-thumb"><svg viewBox="0 0 400 100">'
+          + '<text x="90" y="10">\uE4E5</text><text x="200" y="10">3</text><text x="240" y="10">5</text>'
+          + '<text x="300" y="10">\uE4E5</text><text x="340" y="10">7</text><text x="380" y="10">2</text>'
+          + '</svg></div></div></div>';
+        document.body.appendChild(host);
+        const card85 = host.querySelector('.tab-insert');
+        card85._tabEditorBars = [{ start: 0, frac: 0.05 }, { start: 4, frac: 0.5 }, { start: 8, frac: 1 }];
+        const svg85 = card85.querySelector('.tab-thumb svg');
+        svg85.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 100, right: 400, bottom: 100 });
+        card85.querySelectorAll('text').forEach((el) => {
+          const x = parseFloat(el.getAttribute('x'));
+          el.getBoundingClientRect = () => ({ left: x - 5, top: 0, width: 10, height: 10, right: x + 5, bottom: 10 });
+        });
+        playbackState.isPlaying = true;
+        const pNotes = [
+          { start: 0, dur: 2, pause: true },
+          { start: 2, dur: 1, string: 2, fret: 3 },
+          { start: 3, dur: 1, string: 1, fret: 5 },
+          { start: 4, dur: 2, pause: true },
+          { start: 6, dur: 1, string: 2, fret: 7 },
+          { start: 7, dur: 1, string: 3, fret: 2 },
+        ];
+        const pPerf = tabTechPerformance(pNotes, 8);
+        scheduleEditorTabCursor(window.__curCtx, { id: 85 }, { id: 90, type: 'tab' }, 0, pPerf, 0.25, window.__curCtx.currentTime, pNotes, 8);
+      })()`, null);
+      const pauseMeta = await (async () => {
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          const meta = run(`(() => {
+            const card = document.querySelector('.section-card .tab-insert[data-sec="85"]');
+            if (!card || !card._tabTimeline || !card._tabTimeline.points) return null;
+            return {
+              starts: card._tabTimeline.points.map((p) => p.start),
+              xs: card._tabTimeline.points.map((p) => Math.round(p.x)),
+            };
+          })()`, null);
+          if (meta && meta.starts.length >= 7) return meta;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return null;
+      })();
+      check('editor cursor pause anchors from rest glyphs', pauseMeta && pauseMeta.starts, [0, 2, 3, 4, 6, 7, 8]);
+      check('editor cursor pause points sit on glyphs and digits', pauseMeta && pauseMeta.xs, [90, 200, 240, 300, 340, 380, 400]);
+      run(`(() => { playbackState.isPlaying = false; clearActiveHighlight(); clearEditorTabCursorState(); const h = document.getElementById('__cur85'); if (h) h.remove(); })()`, null);
       // preserveAspectRatio="none" (зум сетки): геометрия курсора — независимые
       // шкалы по осям без meet-сдвига; meet-ветка Ленты не меняется.
       run(`(() => {
