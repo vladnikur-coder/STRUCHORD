@@ -584,7 +584,8 @@ function gpNotes(bytes, format) {
     // плавная черта с подсветкой такта по точкам временной сетки карточки
     // (центры групп цифр готовой alphaTab-картинки, спаренные со стартами
     // звучащих нот; паузы и связные продолжения точку не занимают, лига —
-    // одна цифра). В режиме Ленты курсор редактора не появляется.
+    // одна цифра; центры — по экранным прямоугольникам, полоса — по
+    // настоящим тактовым чертам). В режиме Ленты курсор редактора не появляется.
     {
       const htmlSrc = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
       check('tab digit highlight function removed',
@@ -661,6 +662,14 @@ function gpNotes(bytes, format) {
           + '<text x="100" y="10">3</text><text x="140" y="10">7</text><text x="180" y="10">5</text>'
           + '</svg></div></div></div>';
         document.body.appendChild(host);
+        const card81 = host.querySelector('.tab-insert');
+        card81._tabEditorBars = [{ start: 0, frac: 0.125 }, { start: 2, frac: 0.5 }, { start: 4, frac: 1 }];
+        const svg81 = card81.querySelector('.tab-thumb svg');
+        svg81.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 100, right: 300, bottom: 100 });
+        card81.querySelectorAll('text').forEach((el) => {
+          const x = parseFloat(el.getAttribute('x'));
+          el.getBoundingClientRect = () => ({ left: x - 5, top: 0, width: 10, height: 10, right: x + 5, bottom: 10 });
+        });
         playbackState.isPlaying = true;
         const tNotes = [
           { start: 0, dur: 1, string: 2, fret: 3 },
@@ -671,21 +680,59 @@ function gpNotes(bytes, format) {
         const perf = tabTechPerformance(tNotes, 4);
         scheduleEditorTabCursor(window.__curCtx, { id: 81 }, { id: 88, type: 'chord' }, 0, perf, 0.25, window.__curCtx.currentTime, tNotes, 4);
       })()`, null);
-      const tiePts = await (async () => {
+      const tieMeta = await (async () => {
         const deadline = Date.now() + 3000;
         while (Date.now() < deadline) {
-          const pts = run(`(() => {
+          const meta = run(`(() => {
             const card = document.querySelector('.section-card .tab-insert[data-sec="81"]');
-            return card && card._tabTimeline && card._tabTimeline.points
-              ? card._tabTimeline.points.map((p) => p.start) : null;
+            if (!card || !card._tabTimeline || !card._tabTimeline.points) return null;
+            return {
+              starts: card._tabTimeline.points.map((p) => p.start),
+              xs: card._tabTimeline.points.map((p) => Math.round(p.x)),
+              bars: card._tabTimeline.bars,
+            };
           })()`, null);
-          if (pts && pts.length >= 4) return pts;
+          if (meta && meta.starts.length >= 4) return meta;
           await new Promise((r) => setTimeout(r, 25));
         }
         return null;
       })();
-      check('editor cursor timeline points skip tie destination', tiePts, [0, 1, 3, 4]);
+      check('editor cursor timeline points skip tie destination', tieMeta && tieMeta.starts, [0, 1, 3, 4]);
+      check('editor cursor points from screen rects', tieMeta && tieMeta.xs, [100, 140, 180, 200]);
+      check('editor cursor bars follow real barlines', tieMeta && tieMeta.bars,
+        [{ start: 0, end: 2, x0: 37.5, x1: 150 }, { start: 2, end: 4, x0: 150, x1: 300 }]);
       run(`(() => { playbackState.isPlaying = false; clearActiveHighlight(); clearEditorTabCursorState(); })()`, null);
+      // preserveAspectRatio="none" (зум сетки): геометрия курсора — независимые
+      // шкалы по осям без meet-сдвига; meet-ветка Ленты не меняется.
+      run(`(() => {
+        const cell = document.createElement('div');
+        cell.id = '__geoPar';
+        cell._tabTimeline = {
+          viewBox: { x: 76, y: 0, w: 260, h: 131 },
+          bars: [{ start: 0, end: 2, x0: 76, x1: 336 }],
+          points: [{ start: 0, x: 76 }, { start: 2, x: 336 }],
+          visualBeats: 2, beatOffset: 0, natural: false, strip: false,
+        };
+        cell.innerHTML = '<div class="tab-thumb"><svg viewBox="76 0 260 131" preserveAspectRatio="none"></svg></div>';
+        document.body.appendChild(cell);
+        const svg = cell.querySelector('svg');
+        cell.getBoundingClientRect = () => ({ left: 10, top: 0, width: 232, height: 100, right: 242, bottom: 100 });
+        svg.getBoundingClientRect = () => ({ left: 20, top: 5, width: 260, height: 90, right: 280, bottom: 95 });
+        window.__geoCell = cell;
+      })()`, null);
+      check('geometry PAR none maps without meet offset',
+        run(`(() => {
+          const g = tabTimelineGeometry(window.__geoCell);
+          return !!(g && g.points[0].x === 10 && g.points[1].x === 270 && g.bars[0].left === 10 && g.bars[0].right === 270);
+        })()`, null), true);
+      check('geometry meet keeps centered offset',
+        run(`(() => {
+          const svg = window.__geoCell.querySelector('svg');
+          svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+          const g = tabTimelineGeometry(window.__geoCell);
+          return !!(g && g.points[0].x > 40);
+        })()`, null), true);
+      run(`(() => { window.__geoCell.remove(); })()`, null);
       // Режим Ленты: курсор редактора не создаётся (там свой бегунок).
       run(`(() => {
         const host = document.createElement('div');
