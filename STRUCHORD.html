@@ -17326,7 +17326,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1025</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1026</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -56382,9 +56382,13 @@ function scheduleNextEvent(ctx) {
   // Холодный расчёт следующего Em в ленте может занять >120 мс: если
   // отложить щипки до него, первая нота окажется запланирована в прошлом.
   if (next.event.isTab && !btSoloBlocksMain) playTabNotesAt(next.square, evStart, bpm, ts, next.section, next.event, next.eventIndex, next.event.trackId != null ? next.event.trackId : ((next.square && next.square.trackId != null) ? next.square.trackId : null));
-  // 0.1023: событие не таб (или таб заблокирован дорожкой) — курсор редактора
-  // предыдущей таб-ячейки гаснет в момент этого события.
-  if (!next.event.isTab || btSoloBlocksMain) {
+  // 0.1026: курсор редактора идёт по позиции события, а не по звуку:
+  // заглушенное микшером таб-событие тоже получает курсор (как бегунок
+  // Ленты), звук при этом по-прежнему гейтится btSoloBlocksMain выше.
+  if (next.event.isTab) scheduleTabEventEditorCursor(ctx, next.square, evStart, bpm, ts, next.section, next.event, next.eventIndex);
+  // 0.1023: событие не таб — курсор редактора предыдущей таб-ячейки
+  // гаснет в момент этого события.
+  if (!next.event.isTab) {
     schedulePlaybackVisualAt(ctx, evStart, () => clearEditorTabCursorState());
   }
   // B-38 (0.154): старт/длительность текущей ячейки — питание кругляшка
@@ -60384,6 +60388,26 @@ function editorTabCursorStep() {
   if (editorTabCursorPending > 0) editorTabCursorRaf = requestAnimationFrame(editorTabCursorStep);
 }
 
+function scheduleTabEventEditorCursor(ctx, sq, evStart, bpm, ts, section, inlineEv, eventIdx) {
+  // 0.1026: курсор таб-карточки сетки — позиционный, как бегунок Ленты:
+  // планируется для каждого таб-события независимо от звука. Раньше он
+  // жил в конце playTabNotesAt, и когда микшер/backing-соло глушили
+  // главную дорожку (btSoloBlocksMain), событие не вызывало
+  // playTabNotesAt вовсе — курсора на песне не было (напр. «Зима» с
+  // mute главной дорожки в файле). Звук по-прежнему гейтится в
+  // scheduleNextEvent; здесь — только визуал по тем же моментам.
+  if (!ctx || !sq || !section) return;
+  const parentTs = section.timeSig || ts || globalTimeSig;
+  const secondsPerUnit = getGridUnitDurationSeconds(bpm, parentTs);
+  const isInline = isInlineTabEvent(inlineEv) && sq.type !== 'tab';
+  const totalBeats = isInline ? Math.max(1 / 16, Number(inlineEv.span) || 1) : getTabInsertBeats(sq, parentTs);
+  const rawNotes = isInline ? (inlineEv.tabNotes || []) : sq.notes;
+  const domain = tabInsertDomainFrom(isInline ? inlineEv : sq);
+  const notes = tabInsertCleanNotes(rawNotes, totalBeats, parentTs, domain);
+  const perf = tabTechPerformance(notes, totalBeats);
+  scheduleEditorTabCursor(ctx, section, sq, eventIdx, perf, secondsPerUnit, evStart, notes, totalBeats);
+}
+
 function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx, trackId) {
   const ctx = getAudioContext();
   if (!ctx || !sq) return;
@@ -60404,8 +60428,9 @@ function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx, track
     const options=tabTechSoundOptions(event,secondsPerUnit,freqs,evStart,sound,domain);
     if(options){ pluckString(ctx,options); sounded.push(event); }
   }
-  // 0.1023: курсор таб-карточки сетки (в Ленте свой бегунок) — те же моменты.
-  scheduleEditorTabCursor(ctx, section, sq, eventIdx, sounded, secondsPerUnit, evStart, notes, totalBeats);
+  // 0.1026: курсор таб-карточки сетки планирует scheduleNextEvent
+  // через scheduleTabEventEditorCursor — позиционно, как бегунок
+  // Ленты, в т.ч. когда событие заглушено микшером и сюда не доходит.
 }
 
 // Вычисляет громкость, которую в момент времени t уже имеет голос,

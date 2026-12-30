@@ -758,6 +758,47 @@ function gpNotes(bytes, format) {
       check('editor cursor tie-chain paren anchor points', chainMeta && chainMeta.starts, [0, 1, 2, 4, 5, 6, 7, 8]);
       check('editor cursor tie-chain points sit on digits', chainMeta && chainMeta.xs, [50, 90, 130, 210, 250, 290, 330, 370]);
       run(`(() => { playbackState.isPlaying = false; clearActiveHighlight(); clearEditorTabCursorState(); const h = document.getElementById('__cur83'); if (h) h.remove(); })()`, null);
+      // 0.1026: курсор редактора планирует scheduleTabEventEditorCursor
+      // (позиционно, как бегунок Ленты) — прямой вызов ставит курсор на
+      // карточку; звуковой путь playTabNotesAt курсор больше не планирует.
+      run(`(() => {
+        const host = document.createElement('div');
+        host.id = '__cur84';
+        host.className = 'section-card';
+        host.innerHTML = '<div class="tab-insert tab-insert--cell" data-sec="84" data-square="89" data-ei="0">'
+          + '<div class="tab-insert-body"><div class="tab-thumb"><svg viewBox="0 0 300 100">'
+          + '<text x="80" y="10">3</text><text x="140" y="10">5</text><text x="200" y="10">7</text>'
+          + '</svg></div></div></div>';
+        document.body.appendChild(host);
+        const card84 = host.querySelector('.tab-insert');
+        const svg84 = card84.querySelector('.tab-thumb svg');
+        svg84.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 100, right: 300, bottom: 100 });
+        card84.querySelectorAll('text').forEach((el) => {
+          const x = parseFloat(el.getAttribute('x'));
+          el.getBoundingClientRect = () => ({ left: x - 5, top: 0, width: 10, height: 10, right: x + 5, bottom: 10 });
+        });
+        playbackState.isPlaying = true;
+        const sq84 = { id: 89, type: 'tab', beats: 4, notes: [
+          { start: 0, dur: 1, string: 2, fret: 3 },
+          { start: 1, dur: 1, string: 1, fret: 5 },
+          { start: 2, dur: 1, string: 2, fret: 7 },
+        ] };
+        scheduleTabEventEditorCursor(window.__curCtx, sq84, window.__curCtx.currentTime + 0.05, 240, '4/4', { id: 84 }, null, 0);
+      })()`, null);
+      const helperCursor = await (async () => {
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          const op = run(`(() => {
+            const c = document.querySelector('.section-card .tab-insert[data-sec="84"] .tab-editor-cursor');
+            return c ? c.style.opacity : '';
+          })()`, null);
+          if (op === '1') return op;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return '';
+      })();
+      check('editor cursor scheduled by positional helper', helperCursor, '1');
+      run(`(() => { playbackState.isPlaying = false; clearActiveHighlight(); clearEditorTabCursorState(); const h = document.getElementById('__cur84'); if (h) h.remove(); })()`, null);
       // preserveAspectRatio="none" (зум сетки): геометрия курсора — независимые
       // шкалы по осям без meet-сдвига; meet-ветка Ленты не меняется.
       run(`(() => {
