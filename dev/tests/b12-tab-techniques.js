@@ -579,121 +579,89 @@ function gpNotes(bytes, format) {
     const plainSvg = techMarkup([note(0, 3), note(1, 5, { string: 2 })], 'cell', 200, 96);
     check('digits plain notes have no tech marks',
       !plainSvg.includes('tab-digits-tech') && !plainSvg.includes('tab-digits-pm-dot'), true);
-    // 0.923 (B-137 волна 2, шаг 3) + 0.1021 (ремонт B-137 п.3 по жалобе
-    // владельца) + 0.1022 (Лента и связки): с 0.934 цифры рисует alphaTab,
-    // старой разметки .tab-insert--digits в живом DOM нет, поэтому подсветка
-    // красит цифры готовой alphaTab-картинки: в сетке — карточку редактора
-    // (.section-card .tab-insert > .tab-thumb svg text), группы слева направо
-    // = стартам звучащих нот (паузы и связные продолжения группу не занимают:
-    // alphaTab лигу рисует ОДНОЙ цифрой — в фикстурах ниже глифов четыре,
-    // а не пять); в Ленте — видимую ячейку по точкам _tabTimeline. Блок
-    // красится как ячейка (0.932), снятие по длительности; остановка гасит
-    // всё, смена события с исключением своей карточки (по узлу в сетке, по
-    // ключу sec/square/ei в Ленте) — нет.
+    // 0.1023 (B-137 п.3, решение владельца): подсветку звучащих цифр убрать
+    // полностью — вместо неё в таб-карточках сетки курсор как в Ленте:
+    // плавная черта с подсветкой такта по точкам временной сетки карточки
+    // (центры групп цифр готовой alphaTab-картинки, спаренные со стартами
+    // звучащих нот; паузы и связные продолжения точку не занимают, лига —
+    // одна цифра). В режиме Ленты курсор редактора не появляется.
     {
-      const hlNotes = [
+      const htmlSrc = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
+      check('tab digit highlight function removed',
+        run(`typeof scheduleTabDigitHighlight`, null), 'undefined');
+      check('tab digit highlight CSS removed',
+        !htmlSrc.includes('text.is-sounding') && !htmlSrc.includes('digit.is-sounding'), true);
+      const curNotes = [
         note(0, 3, { string: 2 }),
         note(0, 5, { string: 1 }),
         note(1, 7, { string: 2 }),
         note(2, 3, { string: 2 }),
         note(3, 3, { string: 2, tie: true }),
       ];
-      const htmlSrc = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
-      check('highlight alphatab CSS rule exists',
-        htmlSrc.includes('.tab-insert .tab-thumb svg text.is-sounding') && /fill:\s*var\(--color-accent\)/.test(htmlSrc), true);
-      const hlState = () => run(`(() => {
-        return [100, 140, 180].map((x) => {
-          const els = document.querySelectorAll('.section-card .tab-insert[data-sec="77"] .tab-thumb svg text[x="' + x + '"]');
-          return Array.from(els).some((el) => el.classList.contains('is-sounding'));
-        });
-      })()`, null);
       run(`(() => {
         const text = (x, label, y) => '<text x="' + x + '" y="' + y + '">' + label + '</text>';
-        const mk = (sec, cls) => {
-          const host = document.createElement('div');
-          host.className = 'section-card';
-          host.innerHTML = '<div class="tab-insert ' + cls + '" data-sec="' + sec + '" data-square="88" data-ei="0">'
-            + '<div class="tab-insert-body"><div class="tab-thumb"><svg>'
-            + text(100, 3, 10) + text(100, 5, 20) + text(140, 7, 10) + text(180, 3, 10)
-            + '</svg></div></div></div>';
-          document.body.appendChild(host);
-        };
-        mk(77, 'tab-insert--cell');
-        mk(78, '');
-        playbackState.isPlaying = true;
-        const t0 = performance.now();
-        window.__hlCtx = { get currentTime() { return 1000 + (performance.now() - t0) / 1000; }, outputLatency: 0, baseLatency: 0 };
-        const perf = tabTechPerformance(__tech, 4);
-        scheduleTabDigitHighlight(window.__hlCtx, { id: 77 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, __tech);
-        scheduleTabDigitHighlight(window.__hlCtx, { id: 78 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, __tech);
-      })()`, hlNotes);
-      // Опрашиваем состояние до ожидаемой картины (окна по 250 мс): стенд
-      // под нагрузкой может отставать, а порядок переходов важнее миллисекунд.
-      const waitState = async (want) => {
-        const deadline = Date.now() + 2500;
-        while (Date.now() < deadline) {
-          if (JSON.stringify(hlState()) === JSON.stringify(want)) return true;
-          await new Promise((r) => setTimeout(r, 25));
-        }
-        return JSON.stringify(hlState()) === JSON.stringify(want);
-      };
-      check('highlight chord group on', await waitState([true, false, false]), true);
-      check('highlight block card highlights too',
-        run(`!!document.querySelector('.section-card .tab-insert[data-sec="78"] .tab-thumb svg text.is-sounding')`, null), true);
-      check('highlight next note on, chord off', await waitState([false, true, false]), true);
-      check('highlight tie first segment on merged digit', await waitState([false, false, true]), true);
-      // 0.1022: второй сегмент лиги остаётся на той же единственной цифре
-      // alphaTab (прежняя нумерация красила несуществующую пятую группу).
-      check('highlight tie second segment stays on merged digit', await waitState([false, false, true]), true);
-      check('highlight off after duration', await waitState([false, false, false]), true);
-      // 0.1021: смена события не гасит цифры своей карточки, остановка — гасит.
-      run(`(() => {
-        const el = document.querySelector('.section-card .tab-insert[data-sec="77"] .tab-thumb svg text[x="100"]');
-        if (el) el.classList.add('is-sounding');
-        clearActiveHighlight(document.querySelector('.section-card .tab-insert[data-sec="77"]'));
-      })()`, null);
-      check('highlight survives event-change clear of its own card',
-        run(`!!document.querySelector('.section-card .tab-insert[data-sec="77"] .tab-thumb svg text[x="100"].is-sounding')`, null), true);
-      run(`(() => { clearActiveHighlight(); playbackState.isPlaying = false; })()`, null);
-      check('highlight cleared by stop clearActiveHighlight',
-        run(`!document.querySelector('.tab-thumb svg text.is-sounding')`, null), true);
-      // Пауза в начале: группу занимает первая цифра, а не старт ноты.
-      run(`(() => {
         const host = document.createElement('div');
+        host.id = '__cur77';
         host.className = 'section-card';
-        host.innerHTML = '<div class="tab-insert tab-insert--cell" data-sec="79" data-square="88" data-ei="0">'
-          + '<div class="tab-insert-body"><div class="tab-thumb"><svg><text x="100" y="10">7</text></svg></div></div></div>';
+        host.innerHTML = '<div class="tab-insert tab-insert--cell" data-sec="77" data-square="88" data-ei="0">'
+          + '<div class="tab-insert-body"><div class="tab-thumb"><svg viewBox="0 0 300 100">'
+          + text(100, 3, 10) + text(100, 5, 20) + text(140, 7, 10) + text(180, 3, 10)
+          + '</svg></div></div></div>';
         document.body.appendChild(host);
         playbackState.isPlaying = true;
-        const pNotes = [{ start: 0, dur: 1, string: 2, fret: 0, pause: true }, { start: 1, dur: 1, string: 2, fret: 7 }];
-        const perf = tabTechPerformance(pNotes, 4);
-        scheduleTabDigitHighlight(window.__hlCtx, { id: 79 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, pNotes);
+        window.__curT0 = performance.now();
+        const t0 = performance.now();
+        window.__curCtx = { get currentTime() { return 1000 + (performance.now() - t0) / 1000; }, outputLatency: 0, baseLatency: 0 };
+        const perf = tabTechPerformance(__tech, 4);
+        scheduleEditorTabCursor(window.__curCtx, { id: 77 }, { id: 88, type: 'chord' }, 0, perf, 0.25, window.__curCtx.currentTime, __tech, 4);
+      })()`, curNotes);
+      const curState = () => run(`(() => {
+        const card = document.querySelector('.section-card .tab-insert[data-sec="77"]');
+        const cursor = card && card.querySelector('.tab-editor-cursor');
+        const bar = card && card.querySelector('.tab-editor-bar-highlight');
+        return {
+          exists: !!cursor,
+          op: cursor ? cursor.style.opacity : '',
+          left: cursor ? parseFloat(cursor.style.left) || 0 : 0,
+          barOp: bar ? bar.style.opacity : '',
+        };
       })()`, null);
-      const waitPause = async () => {
-        const deadline = Date.now() + 2500;
+      const waitCur = async (pred, minMs = 0) => {
+        const deadline = Date.now() + 3000;
         while (Date.now() < deadline) {
-          if (run(`!!document.querySelector('.section-card .tab-insert[data-sec="79"] .tab-thumb svg text.is-sounding')`, null)) return true;
+          const past = run(`performance.now() - window.__curT0`, null) >= minMs;
+          const st = curState();
+          if (past && pred(st)) return st;
           await new Promise((r) => setTimeout(r, 25));
         }
-        return false;
+        return curState();
       };
-      check('highlight after leading pause uses first digit group', await waitPause(), true);
-      run(`(() => { clearActiveHighlight(); playbackState.isPlaying = false; })()`, null);
-      // 0.1022: связка в середине таба. Глифов три (3, 7, 5): лига 7→7 рисует
-      // одну цифру 7. Вторая половина лиги обязана остаться на цифре 7
-      // (гейт по времени отличает от прежней нумерации, красивший цифру 5
-      // раньше времени и терявший её саму), а нота после лиги — на своей.
+      const first = await waitCur((s) => s.exists && s.op === '1');
+      check('editor tab cursor appears on cell card', first.op, '1');
+      check('editor tab cursor bar highlight on', first.barOp, '1');
+      check('no digit sounding classes while cursor plays',
+        run(`!document.querySelector('text.is-sounding')`, null), true);
+      const later = await waitCur((s) => s.op === '1' && s.left > first.left, 650);
+      check('editor tab cursor moves over time', later.left > first.left, true);
+      // Остановка гасит курсор.
+      run(`(() => { playbackState.isPlaying = false; clearActiveHighlight(); clearEditorTabCursorState(); })()`, null);
+      check('editor tab cursor hidden after stop',
+        run(`(() => {
+          const c = document.querySelector('.section-card .tab-insert[data-sec="77"] .tab-editor-cursor');
+          return !c || c.style.opacity === '0';
+        })()`, null), true);
+      // Связка в середине: точки сетки по стартам 0,1,3 + конечная точка такта
+      // (связная нота свою точку не занимает — на картинке её цифры нет).
       run(`(() => {
         const host = document.createElement('div');
-        host.id = '__hl81';
+        host.id = '__cur81';
         host.className = 'section-card';
         host.innerHTML = '<div class="tab-insert tab-insert--cell" data-sec="81" data-square="88" data-ei="0">'
-          + '<div class="tab-insert-body"><div class="tab-thumb"><svg>'
+          + '<div class="tab-insert-body"><div class="tab-thumb"><svg viewBox="0 0 300 100">'
           + '<text x="100" y="10">3</text><text x="140" y="10">7</text><text x="180" y="10">5</text>'
           + '</svg></div></div></div>';
         document.body.appendChild(host);
         playbackState.isPlaying = true;
-        window.__tieT0 = performance.now();
         const tNotes = [
           { start: 0, dur: 1, string: 2, fret: 3 },
           { start: 1, dur: 1, string: 2, fret: 7 },
@@ -701,104 +669,47 @@ function gpNotes(bytes, format) {
           { start: 3, dur: 1, string: 1, fret: 5 },
         ];
         const perf = tabTechPerformance(tNotes, 4);
-        scheduleTabDigitHighlight(window.__hlCtx, { id: 81 }, { id: 88, type: 'chord' }, 0, true, perf, 0.25, window.__hlCtx.currentTime, tNotes);
+        scheduleEditorTabCursor(window.__curCtx, { id: 81 }, { id: 88, type: 'chord' }, 0, perf, 0.25, window.__curCtx.currentTime, tNotes, 4);
       })()`, null);
-      const tieState = () => run(`(() => {
-        return [100, 140, 180].map((x) => {
-          const els = document.querySelectorAll('.section-card .tab-insert[data-sec="81"] .tab-thumb svg text[x="' + x + '"]');
-          return Array.from(els).some((el) => el.classList.contains('is-sounding'));
-        });
-      })()`, null);
-      const waitTie = async (minMs, want) => {
+      const tiePts = await (async () => {
         const deadline = Date.now() + 3000;
         while (Date.now() < deadline) {
-          const past = run(`performance.now() - window.__tieT0`, null) >= minMs;
-          if (past && JSON.stringify(tieState()) === JSON.stringify(want)) return true;
+          const pts = run(`(() => {
+            const card = document.querySelector('.section-card .tab-insert[data-sec="81"]');
+            return card && card._tabTimeline && card._tabTimeline.points
+              ? card._tabTimeline.points.map((p) => p.start) : null;
+          })()`, null);
+          if (pts && pts.length >= 4) return pts;
           await new Promise((r) => setTimeout(r, 25));
         }
-        return false;
-      };
-      check('highlight tie-middle first note', await waitTie(0, [true, false, false]), true);
-      check('highlight tie-middle tie first half on merged digit', await waitTie(300, [false, true, false]), true);
-      check('highlight tie-middle tie second half stays on merged digit', await waitTie(560, [false, true, false]), true);
-      check('highlight tie-middle note after tie on own digit', await waitTie(820, [false, false, true]), true);
-      check('highlight tie-middle off after duration', await waitTie(1080, [false, false, false]), true);
-      run(`(() => { clearActiveHighlight(); playbackState.isPlaying = false; const h = document.getElementById('__hl81'); if (h) h.remove(); })()`, null);
-      // 0.1022: Лента. Видимая (активная) ячейка получает краску по точкам
-      // временной сетки _tabTimeline: центры цифр из среза (viewBox.x=76)
-      // сравниваются с точками полосы; неактивная ячейка с тем же ключом
-      // краску не получает, а смена события с её карточкой-исключением
-      // (ключ sec/square/ei совпал) звучащую группу не гасит.
+        return null;
+      })();
+      check('editor cursor timeline points skip tie destination', tiePts, [0, 1, 3, 4]);
+      run(`(() => { playbackState.isPlaying = false; clearActiveHighlight(); clearEditorTabCursorState(); })()`, null);
+      // Режим Ленты: курсор редактора не создаётся (там свой бегунок).
       run(`(() => {
-        const svg = '<svg viewBox="76 0 260 100">'
-          + '<text x="24" y="10">3</text><text x="24" y="20">5</text>'
-          + '<text x="64" y="10">7</text><text x="104" y="10">3</text></svg>';
-        const mkCell = (active, withSvg) => {
-          const cell = document.createElement('div');
-          cell.className = 'tl-cell tl-cell--tab' + (active ? ' tl-active' : '');
-          cell.innerHTML = '<div class="tab-insert tab-insert--lenta" data-sec="80" data-square="88" data-ei="0">'
-            + '<div class="tab-insert-body">' + (withSvg ? '<div class="tab-thumb">' + svg + '</div>' : '<span>Нет нот</span>') + '</div></div>';
-          document.body.appendChild(cell);
-          return cell;
-        };
-        window.__tlIdle = mkCell(false, false);
-        const act = mkCell(true, true);
-        act._tabTimeline = {
-          viewBox: { x: 76, y: 0, w: 260, h: 100 },
-          bars: [{ start: 0, end: 4, x0: 76, x1: 336 }],
-          points: [
-            { start: 0, x: 103 }, { start: 1, x: 143 }, { start: 2, x: 183 },
-            { start: 3, x: 263 }, { start: 4, x: 323 },
-          ],
-          visualBeats: 4, beatOffset: 0, natural: true, strip: true,
-        };
-        window.__tlActive = act;
+        const host = document.createElement('div');
+        host.id = '__cur82';
+        host.className = 'section-card';
+        host.innerHTML = '<div class="tab-insert tab-insert--cell" data-sec="82" data-square="88" data-ei="0">'
+          + '<div class="tab-insert-body"><div class="tab-thumb"><svg viewBox="0 0 300 100"><text x="100" y="10">7</text></svg></div></div></div>';
+        document.body.appendChild(host);
         timelineMode = true;
         playbackState.isPlaying = true;
-        window.__tlT0 = performance.now();
-        const perf = tabTechPerformance(__tech, 4);
-        scheduleTabDigitHighlight(window.__hlCtx, { id: 80 }, { id: 88, type: 'tab' }, 0, false, perf, 0.25, window.__hlCtx.currentTime, __tech);
-      })()`, hlNotes);
-      const tlState = () => run(`(() => {
-        return [24, 64, 104].map((x) => {
-          const els = window.__tlActive.querySelectorAll('.tab-thumb svg text[x="' + x + '"]');
-          return Array.from(els).some((el) => el.classList.contains('is-sounding'));
-        });
+        const n82 = [{ start: 0, dur: 1, string: 2, fret: 7 }];
+        const perf = tabTechPerformance(n82, 4);
+        scheduleEditorTabCursor(window.__curCtx, { id: 82 }, { id: 88, type: 'chord' }, 0, perf, 0.25, window.__curCtx.currentTime, n82, 4);
       })()`, null);
-      const waitTl = async (minMs, want) => {
-        const deadline = Date.now() + 3000;
-        while (Date.now() < deadline) {
-          const past = run(`performance.now() - window.__tlT0`, null) >= minMs;
-          if (past && JSON.stringify(tlState()) === JSON.stringify(want)) return true;
-          await new Promise((r) => setTimeout(r, 25));
-        }
-        return false;
-      };
-      check('highlight timeline chord group on active cell', await waitTl(0, [true, false, false]), true);
-      check('highlight timeline paints only active cell',
-        run(`!window.__tlIdle.querySelector('text.is-sounding')`, null), true);
-      check('highlight timeline next note by timeline points', await waitTl(300, [false, true, false]), true);
-      check('highlight timeline tie stays on merged digit', await waitTl(560, [false, false, true]), true);
-      check('highlight timeline tie second segment same digit', await waitTl(820, [false, false, true]), true);
-      check('highlight timeline off after duration', await waitTl(1080, [false, false, false]), true);
-      // Исключение по ключу: карточка неактивной ячейки (другой узел, тот же
-      // sec/square/ei) не гасит краску активной ячейки; полный сброс — гасит.
+      await new Promise((r) => setTimeout(r, 400));
+      check('editor cursor not created in timeline mode',
+        run(`!document.querySelector('.section-card .tab-insert[data-sec="82"] .tab-editor-cursor')`, null), true);
       run(`(() => {
-        const el = window.__tlActive.querySelector('.tab-thumb svg text[x="24"]');
-        if (el) el.classList.add('is-sounding');
-        clearActiveHighlight(window.__tlIdle.querySelector('.tab-insert'));
-      })()`, null);
-      check('highlight timeline survives event-change clear by cell key',
-        run(`!!window.__tlActive.querySelector('.tab-thumb svg text[x="24"].is-sounding')`, null), true);
-      run(`(() => {
-        clearActiveHighlight();
         timelineMode = false;
         playbackState.isPlaying = false;
-        window.__tlIdle.remove();
-        window.__tlActive.remove();
+        clearActiveHighlight();
+        clearEditorTabCursorState();
+        ['__cur77', '__cur81', '__cur82'].forEach((id) => { const h = document.getElementById(id); if (h) h.remove(); });
       })()`, null);
-      check('highlight timeline cleared by stop clearActiveHighlight',
-        run(`!document.querySelector('.tl-cell text.is-sounding')`, null), true);
     }
     // 0.924 (B-137 п.8): новый голос той же струны гасит прежний голос той
     // же струны и дорожки; чужие дорожки/струны и отзвучавшие хвосты не тронуты.

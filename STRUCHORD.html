@@ -5417,12 +5417,43 @@ body.is-resizing .tab-insert > .chord-ticks-step {
   font-weight: 600;
 }
 .tab-digits-digit.is-out { fill: var(--color-danger); }
-/* 0.923 (B-137 волна 2, шаг 3): звучащая цифра при игре — акцентным цветом,
-   класс ставит таймер schedulePlaybackVisualAt, стан не перерисовывается. */
-.tab-digits-digit.is-sounding { fill: var(--color-accent); font-weight: 700; }
-/* 0.1021 (ремонт B-137 п.3): звучащие цифры alphaTab-картинки сетки —
-   класс ставит таймер scheduleTabDigitHighlight, стан не перерисовывается. */
-.tab-insert .tab-thumb svg text.is-sounding { fill: var(--color-accent); }
+/* 0.1023 (B-137 п.3): курсор таб-карточки сетки при игре — тёплая черта
+   со шляпкой и лёгкая полоса такта под ней (как бегунок Ленты
+   .tl-tab-cursor); двигает rAF-цикл editorTabCursorStep. */
+.tab-editor-bar-highlight,
+.tab-editor-cursor {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+}
+.tab-editor-bar-highlight {
+  z-index: 2;
+  left: 0;
+  width: 0;
+  background: rgba(var(--color-accent-warm-rgb), 0.13);
+  mix-blend-mode: multiply;
+}
+html[data-theme='dark'] .tab-editor-bar-highlight {
+  background: rgba(var(--color-accent-warm-rgb), 0.17);
+  mix-blend-mode: screen;
+}
+.tab-editor-cursor {
+  z-index: 3;
+  left: 0;
+  width: 0.125rem;
+  margin-left: -0.0625rem;
+  background: var(--color-accent-warm);
+}
+.tab-editor-cursor::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -0.3125rem;
+  border-left: 0.375rem solid transparent;
+  border-right: 0.375rem solid transparent;
+  border-top: 0.5rem solid var(--color-accent-warm);
+  z-index: 7;
+}
 /* Пауза — короткая приглушённая чёрточка на средней линии. */
 .tab-digits-pause { stroke: var(--color-text-secondary); stroke-linecap: round; opacity: 0.6; }
 /* 0.932 (B-137 п.2): техника у цифры — владелец: мелко и почти не видно при игре. */
@@ -17295,7 +17326,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1022</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1023</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -56346,6 +56377,11 @@ function scheduleNextEvent(ctx) {
   // Холодный расчёт следующего Em в ленте может занять >120 мс: если
   // отложить щипки до него, первая нота окажется запланирована в прошлом.
   if (next.event.isTab && !btSoloBlocksMain) playTabNotesAt(next.square, evStart, bpm, ts, next.section, next.event, next.eventIndex, next.event.trackId != null ? next.event.trackId : ((next.square && next.square.trackId != null) ? next.square.trackId : null));
+  // 0.1023: событие не таб (или таб заблокирован дорожкой) — курсор редактора
+  // предыдущей таб-ячейки гаснет в момент этого события.
+  if (!next.event.isTab || btSoloBlocksMain) {
+    schedulePlaybackVisualAt(ctx, evStart, () => clearEditorTabCursorState());
+  }
   // B-38 (0.154): старт/длительность текущей ячейки — питание кругляшка
   // «до смены аккорда» в превью закреплённого ряда (та же семантика,
   // что у tl-next-timer ленты).
@@ -56440,7 +56476,7 @@ function scheduleNextEvent(ctx) {
     if (!playbackState.isPlaying) return;
     updateTimelinePanels(next);
     if (newWrapper && newWrapper.isConnected) {
-      clearActiveHighlight(newWrapper);
+      clearActiveHighlight();
       newWrapper.classList.add('playback-active');
       playbackState.activeElements.push(newWrapper);
       // B-64: подсветка секции меняется вместе со слышимым событием.
@@ -56628,26 +56664,13 @@ function scheduleNextEvent(ctx) {
   const tWait = Math.max(0, (nextEventTime - ctx.currentTime) * 1000 - PLAYBACK_SCHEDULER_LOOKAHEAD_MS);
   playbackState.schedulerTimer = setTimeout(() => scheduleNextEvent(ctx), tWait);
 }
-function clearActiveHighlight(exceptCard) {
+function clearActiveHighlight() {
   playbackState.activeElements.forEach((el) => el.classList.remove('playback-active'));
   playbackState.activeElements = [];
-  // 0.923 (B-137 волна 2, шаг 3): подсвеченные звучащие цифры гаснут здесь же —
-  // при смене события и при остановке игры (таймеры уже отменены поколением).
-  // 0.1021 (B-137 п.3): при смене события вызывающий передаёт новую карточку —
-  // её цифры не гасим: краска первой группы стоит на этот же момент и могла
-  // проиграть сбросу по порядку регистрации таймеров. Снятие по длительности
-  // каждой группы делают свои paint-выкл; остановка зовёт без исключения.
-  // 0.1022: исключение сравниваем и по ключу карточки (sec/square/ei): в Ленте
-  // краска стоит на карточке ленты, а смена события передаёт карточку редактора.
-  const exceptKey = exceptCard && exceptCard.dataset
-    ? [exceptCard.dataset.sec, exceptCard.dataset.square, exceptCard.dataset.ei] : null;
-  document.querySelectorAll('.tab-thumb svg text.is-sounding, .tab-digits-digit.is-sounding').forEach((el) => {
-    if (exceptCard && exceptCard.contains && exceptCard.contains(el)) return;
-    if (exceptKey) {
-      const owner = el.closest && el.closest('.tab-insert');
-      if (owner && owner.dataset.sec === exceptKey[0] && owner.dataset.square === exceptKey[1] && owner.dataset.ei === exceptKey[2]) return;
-    }
-    el.classList.remove('is-sounding');
+  // 0.1023: курсоры таб-карточек редактора гаснут при смене события и при
+  // остановке; цикл курсора в ближайшем кадре покажет курсор текущей ноты.
+  document.querySelectorAll('.tab-editor-cursor, .tab-editor-bar-highlight').forEach((el) => {
+    el.style.opacity = '0';
   });
 
   // Скрываем все тултипы при смене аккорда
@@ -60093,195 +60116,215 @@ function playTabNote(stringIdx, fret) {
 
 // Проигрывает все ноты таб-квадрата в момент времени evStart, позиционируя
 // каждую ноту по явному start; точка/триоль изменяют звучащую длительность.
-// 0.923 (B-137 волна 2, шаг 3): подсвечивать звучащие цифры только сменой
-// класса у уже нарисованных цифр — без перерисовки стана и без innerHTML
-// на горячем пути. Таймеры — те же, что у остальных визуалов игры
-// (schedulePlaybackVisualAt): остановка отменяет их поколением.
-// 0.1021 (B-137 п.3, ремонт по жалобе владельца «подсветка табов не
-// работает», R8 final=yes — сначала сетка): с 0.934 цифры рисует alphaTab,
-// старой разметки .tab-insert--digits в живом DOM нет — красим цифры
-// готовой картинки карточки (см. тело функции).
-// 0.1022 (B-137 п.3, шаг 2 — Лента; повторная жалоба владельца «подсветки
-// нет» проверена в Chromium: в сетке краска живая, в Ленте видимая
-// карточка её не получала никогда): цель выбирается по режиму, в Ленте
-// цифра находится по точкам временной сетки ячейки (_tabTimeline).
-function scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, perf, unit, evStart, notes) {
-  // 0.1021: карточки с 0.934 рисует alphaTab, поэтому прежний селектор
-  // .tab-insert--digits[data-tab-pos] ничего не находил. Теперь в момент ноты
-  // находим цифры на готовой картинке. 0.1022: цель — по режиму (сетка —
-  // .section-card, Лента — видимая .tl-cell по точкам _tabTimeline), а группы
-  // считаем без связных продолжений: alphaTab лигу рисует одной цифрой, и
-  // прежняя нумерация по всем стартам после связки уезжала на соседнюю ноту.
-  if (!ctx || !section || !sq) return;
-  if (typeof schedulePlaybackVisualAt !== 'function' || !Array.isArray(perf) || !perf.length) return;
-  const ei = Number.isInteger(eventIdx) ? eventIdx : 0;
-  const findCard = () => {
-    const attrs = `[data-sec="${section.id}"][data-square="${sq.id}"][data-ei="${ei}"]`;
-    if (typeof timelineMode !== 'undefined' && timelineMode) {
-      // Сначала активная ячейка: повторы развёрнуты в несколько ячеек с теми
-      // же ключами, красить надо ту, что играет сейчас.
-      return document.querySelector(`.tl-cell.tl-active .tab-insert${attrs}`)
-        || document.querySelector(`.tl-cell .tab-insert${attrs}`);
+// 0.1023 (B-137 п.3, решение владельца: подсветку цифр убрать полностью,
+// в таб-ячейках редактора — курсор как в Ленте): плавная тёплая черта с
+// подсветкой такта внутри таб-карточки сетки (.section-card .tab-insert:
+// ячейки и блоки; окно редактора вставки сюда не попадает). Двигает её
+// rAF-цикл по аудио-часам от момента события; позиция — по точкам
+// временной сетки карточки: центры групп цифр готовой картинки, спаренные
+// со стартами звучащих нот (паузы и связные продолжения точку не занимают).
+// Геометрия — общая с Лентой (tabTimelineGeometry/tabTimelineXAt читают
+// синтетическую _tabTimeline карточки). В режиме Ленты молчит: там бегунок.
+let editorTabCursorActive = null;
+let editorTabCursorPending = 0;
+let editorTabCursorRaf = 0;
+
+function editorTabCursorSpans(card) {
+  if (!card || !card.querySelector) return null;
+  let bar = card.querySelector('.tab-editor-bar-highlight');
+  let cursor = card.querySelector('.tab-editor-cursor');
+  if (!bar) {
+    bar = document.createElement('span');
+    bar.className = 'tab-editor-bar-highlight';
+    card.appendChild(bar);
+  }
+  if (!cursor) {
+    cursor = document.createElement('span');
+    cursor.className = 'tab-editor-cursor';
+    card.appendChild(cursor);
+  }
+  return { bar, cursor };
+}
+
+function editorTabCursorHide(card) {
+  if (!card || !card.querySelectorAll) return;
+  card.querySelectorAll('.tab-editor-cursor, .tab-editor-bar-highlight').forEach((el) => {
+    el.style.opacity = '0';
+  });
+}
+
+function clearEditorTabCursorState() {
+  const st = editorTabCursorActive;
+  editorTabCursorActive = null;
+  if (st && st.card) editorTabCursorHide(st.card);
+}
+
+function editorTabCursorPoints(card, notes, totalBeats, perf) {
+  // Точки временной сетки карточки по уже нарисованным цифрам. Кэшируются
+  // на печати (svg): перепечатка создаёт новый svg — точки пересчитаются.
+  const svg = card && card.querySelector ? card.querySelector('.tab-thumb svg') : null;
+  if (!svg) return null;
+  if (card._tabEditorCursorSvg === svg && card._tabTimeline
+    && Array.isArray(card._tabTimeline.points) && card._tabTimeline.points.length) {
+    return card._tabTimeline;
+  }
+  const vbParts = String(svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+  if (vbParts.length !== 4 || !vbParts.every(Number.isFinite) || !(vbParts[2] > 0)) return null;
+  const vb = { x: vbParts[0], y: vbParts[1], w: vbParts[2], h: vbParts[3] };
+  const texts = [];
+  svg.querySelectorAll('text').forEach((el) => {
+    if (!tabThumbIsNoteText(el.textContent)) return;
+    let cx = NaN;
+    try {
+      const box = el.getBBox && el.getBBox();
+      if (box && box.width > 0) {
+        const lx = box.x + box.width / 2;
+        const ly = box.y + box.height / 2;
+        let mtx = null;
+        try { mtx = el.getCTM && el.getCTM(); } catch (_) {}
+        // 0.1022: центр из getCTM отсчитывается от левого края viewBox —
+        // прибавляем vb.x, чтобы точка была в координатах viewBox.
+        if (mtx) cx = mtx.a * lx + mtx.c * ly + mtx.e + vb.x;
+        else if (typeof tabThumbSvgPlacementCx === 'function') cx = tabThumbSvgPlacementCx(el, lx);
+        else cx = lx;
+      }
+    } catch (_) {}
+    if (!Number.isFinite(cx)) {
+      const x = parseFloat(el.getAttribute && el.getAttribute('x'));
+      if (Number.isFinite(x)) cx = x + vb.x + String(el.textContent || '').trim().length * 3;
     }
-    // Префикс .section-card — как у newWrapper в scheduleNextEvent: иначе при
-    // переключении режимов первой могла оказаться скрытая карточка ленты.
-    return document.querySelector(`.section-card .tab-insert${attrs}`);
-  };
-  const byStart = (onlySounding, skip) => {
-    const map = new Map();
-    const seen = new Set();
-    const starts = [];
-    (Array.isArray(notes) ? notes : []).forEach((n) => {
-      if (!n) return;
-      if (onlySounding && n.pause) return;
-      if (skip && skip.has(n)) return;
-      const st = Number(n.start);
-      if (!Number.isFinite(st) || st < 0) return;
-      const key = Math.round(st * 1e6);
-      if (seen.has(key)) return;
-      seen.add(key);
-      starts.push([key, st]);
-    });
-    starts.sort((a, b) => a[1] - b[1]).forEach(([key], i) => map.set(key, i));
-    return map;
-  };
-  // Связные продолжения (сегменты perf дальше первого) свою цифру на картинке
-  // не занимают — их старты группу не получают; краска сегмента идёт в группу
-  // исходной ноты события (она уже звучит, снятие — в конце слитой ноты).
+    if (Number.isFinite(cx)) texts.push(cx);
+  });
+  texts.sort((a, b) => a - b);
+  const groups = [];
+  texts.forEach((cx) => {
+    const g = groups[groups.length - 1];
+    if (g && cx - g.last <= 4) { g.sum += cx; g.n++; g.last = cx; }
+    else groups.push({ sum: cx, n: 1, last: cx });
+  });
+  if (!groups.length) return null;
   const tieDests = new Set();
-  perf.forEach((ev) => {
+  (Array.isArray(perf) ? perf : []).forEach((ev) => {
     if (ev && Array.isArray(ev.segments)) {
       ev.segments.forEach((s, i) => { if (i > 0 && s && s.note) tieDests.add(s.note); });
     }
   });
-  const clusterByStart = byStart(true, tieDests);
-  const posByStart = byStart(false, null);
-  const viewBoxOf = (card) => {
-    const svg = card.querySelector('.tab-thumb svg');
-    if (!svg || typeof svg.getAttribute !== 'function') return null;
-    const parts = String(svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
-    return parts.length === 4 && parts.every(Number.isFinite)
-      ? { x: parts[0], y: parts[1], w: parts[2], h: parts[3] } : null;
-  };
-  const groupsOf = (card) => {
-    const texts = [];
-    // 0.1022: центр из getCTM в срезе полосы отсчитывается от левого края среза,
-    // а точки сетки Ленты (_tabTimeline.points) — в координатах всей полосы:
-    // прибавляем viewBox.x среза, иначе ближайшая группа промахивается ровно
-    // на сдвиг среза (замер в Chromium: центры 13.6/71.7 против точек 90/148).
-    const vbX = (viewBoxOf(card) || {}).x || 0;
-    card.querySelectorAll('.tab-thumb svg text').forEach((el) => {
-      if (!tabThumbIsNoteText(el.textContent)) return;
-      let cx = NaN;
-      try {
-        const box = el.getBBox && el.getBBox();
-        if (box && box.width > 0) {
-          const lx = box.x + box.width / 2;
-          const ly = box.y + box.height / 2;
-          let mtx = null;
-          try { mtx = el.getCTM && el.getCTM(); } catch (_) {}
-          if (mtx) cx = mtx.a * lx + mtx.c * ly + mtx.e + vbX;
-          else if (typeof tabThumbSvgPlacementCx === 'function') cx = tabThumbSvgPlacementCx(el, lx);
-          else cx = lx;
-        }
-      } catch (_) {}
-      if (!Number.isFinite(cx)) {
-        // Без метрик (например, скрытая карточка): x у alphaTab — левый край,
-        // для группировки важна близость, поэтому центр оцениваем грубо.
-        const x = parseFloat(el.getAttribute && el.getAttribute('x'));
-        if (Number.isFinite(x)) cx = x + vbX + String(el.textContent || '').trim().length * 3;
-      }
-      if (Number.isFinite(cx)) texts.push({ el, cx });
-    });
-    texts.sort((a, b) => a.cx - b.cx);
-    const groups = [];
-    texts.forEach((t) => {
-      const g = groups[groups.length - 1];
-      // Цифры одной доли стоят одним центром (разброс — метрика шрифта, доли
-      // единицы); соседняя доля заметно дальше даже в тесной клетке.
-      if (g && t.cx - g.lastCx <= 4) { g.items.push(t.el); g.sumCx += t.cx; g.lastCx = t.cx; }
-      else groups.push({ items: [t.el], sumCx: t.cx, lastCx: t.cx });
-    });
-    return groups.map((g) => ({ items: g.items, cx: g.sumCx / g.items.length }));
-  };
-  const xAtPoint = (points, t) => {
-    const first = points[0];
-    const last = points[points.length - 1];
-    if (t <= first.start) return first.x;
-    if (t >= last.start) return last.x;
-    for (let i = 0; i + 1 < points.length; i++) {
-      const a = points[i], b = points[i + 1];
-      if (t >= a.start && t <= b.start && b.start > a.start) {
-        return a.x + (b.x - a.x) * ((t - a.start) / (b.start - a.start));
-      }
-    }
-    return last.x;
-  };
-  const paint = (cluster, legacyPos, perfStart, on, offAt, retried) => {
-    if (cluster == null && legacyPos == null) return;
-    const card = findCard();
-    if (!card || !card.isConnected) return;
-    const groups = groupsOf(card);
-    if (groups.length) {
-      let els = null;
-      const tlCell = card.closest && card.closest('.tl-cell');
-      const meta = tlCell && tlCell._tabTimeline;
-      if (meta && Array.isArray(meta.points) && meta.points.length && Number.isFinite(perfStart)) {
-        // Лента: цель — ближайшая группа цифр к точке временной сетки ячейки
-        // (те же точки, что ведут курсор ленты); чужие ячейки полосы отсекаются
-        // самим расстоянием, порядковая нумерация среза не нужна.
-        const tx = xAtPoint(meta.points, perfStart);
-        let best = null, bd = Infinity;
-        groups.forEach((g) => {
-          const d = Math.abs(g.cx - tx);
-          if (d < bd) { bd = d; best = g; }
-        });
-        if (best && bd <= 24) els = best.items;
-      }
-      if (!els) {
-        let list = groups;
-        if (tlCell) {
-          const vb = viewBoxOf(card);
-          if (vb) list = groups.filter((g) => g.cx >= vb.x - 2 && g.cx <= vb.x + vb.w + 2);
-        }
-        els = cluster == null ? null : (list[cluster] ? list[cluster].items : null);
-      }
-      if (els) els.forEach((el) => el.classList.toggle('is-sounding', on));
-      return;
-    }
-    if (legacyPos != null) {
-      const legacy = card.querySelectorAll(`.tab-digits-digit[data-tab-pos="${legacyPos}"]`);
-      if (legacy.length) {
-        legacy.forEach((el) => el.classList.toggle('is-sounding', on));
-        return;
-      }
-    }
-    // Картинка alphaTab ещё не напечатана (печать асинхронна): один повтор
-    // внутри звучания этой ноты, чтобы первая группа не терялась.
-    if (on && !retried) {
-      const now = Number(ctx.currentTime);
-      const retryAt = Math.min(now + 0.12, offAt - 0.005);
-      if (Number.isFinite(now) && retryAt > now + 0.01) {
-        schedulePlaybackVisualAt(ctx, retryAt, () => paint(cluster, legacyPos, perfStart, true, offAt, true));
-      }
-    }
-  };
-  perf.forEach((event) => {
-    if (!event || !event.note) return;
-    const offAt = evStart + (event.start + event.duration) * unit;
-    const segs = Array.isArray(event.segments) && event.segments.length
-      ? event.segments
-      : [{ note: event.note, offset: 0 }];
-    segs.forEach((seg, segIdx) => {
-      const segKey = Math.round(Number(seg.note.start) * 1e6);
-      const effStart = segIdx === 0 ? Number(seg.note.start) : Number(event.note.start);
-      const cluster = clusterByStart.get(Math.round(effStart * 1e6));
-      const legacyPos = posByStart.get(segKey);
-      if (cluster == null && legacyPos == null) return;
-      schedulePlaybackVisualAt(ctx, evStart + (event.start + (Number(seg.offset) || 0)) * unit, () => paint(cluster, legacyPos, effStart, true, offAt, false));
-      schedulePlaybackVisualAt(ctx, offAt, () => paint(cluster, legacyPos, effStart, false, offAt, true));
-    });
+  const seen = new Set();
+  const starts = [];
+  (Array.isArray(notes) ? notes : []).forEach((n) => {
+    if (!n || n.pause || tieDests.has(n)) return;
+    const st = Number(n.start);
+    if (!Number.isFinite(st) || st < 0) return;
+    const key = Math.round(st * 1e6);
+    if (seen.has(key)) return;
+    seen.add(key);
+    starts.push(st);
   });
+  starts.sort((a, b) => a - b);
+  if (!starts.length) return null;
+  const cxOf = (g) => g.sum / g.n;
+  let points;
+  if (groups.length === starts.length) {
+    points = starts.map((st, i) => ({ start: st, x: cxOf(groups[i]) }));
+  } else {
+    // Число цифр не совпало со стартами нот — равномерные точки по стартам
+    // между крайними цифрами (курсор всё равно едет по нотам).
+    const x0 = cxOf(groups[0]);
+    const x1 = cxOf(groups[groups.length - 1]);
+    points = starts.map((st) => ({ start: st, x: totalBeats > 0 ? x0 + (x1 - x0) * (st / totalBeats) : x0 }));
+  }
+  if (points[0].start > 0) points.unshift({ start: 0, x: points[0].x });
+  // 0.1023: конечная точка в конце вставки — как у курсора Ленты, черта
+  // докатывается до черты такта, а не замирает на последней цифре.
+  if (totalBeats > 0) {
+    const lastP = points[points.length - 1];
+    if (lastP.start < totalBeats - 1e-9) {
+      const prevP = points[points.length - 2] || { start: 0, x: lastP.x };
+      const slope = lastP.start > prevP.start ? (lastP.x - prevP.x) / (lastP.start - prevP.start) : 0;
+      const endX = Math.max(vb.x, Math.min(vb.x + vb.w, lastP.x + slope * (totalBeats - lastP.start)));
+      points.push({ start: totalBeats, x: endX });
+    }
+  }
+  const meta = {
+    viewBox: vb,
+    bars: [{ start: 0, end: Math.max(1 / 16, Number(totalBeats) || 0), x0: vb.x, x1: vb.x + vb.w }],
+    points,
+    visualBeats: Math.max(1 / 16, Number(totalBeats) || 0),
+    beatOffset: 0,
+    natural: false,
+    strip: false,
+  };
+  card._tabTimeline = meta;
+  card._tabEditorCursorSvg = svg;
+  return meta;
+}
+
+function scheduleEditorTabCursor(ctx, section, sq, eventIdx, perf, unit, evStart, notes, totalBeats) {
+  if (!ctx || !section || !sq) return;
+  if (typeof timelineMode !== 'undefined' && timelineMode) return;
+  if (typeof schedulePlaybackVisualAt !== 'function') return;
+  const ei = Number.isInteger(eventIdx) ? eventIdx : 0;
+  const card = document.querySelector(`.section-card .tab-insert[data-sec="${section.id}"][data-square="${sq.id}"][data-ei="${ei}"]`);
+  if (!card || !card.isConnected) return;
+  const spans = editorTabCursorSpans(card);
+  if (!spans) return;
+  const beats = Math.max(1 / 16, Number(totalBeats) || 1);
+  const st = {
+    card, bar: spans.bar, cursor: spans.cursor, ctx,
+    evStart: Number(evStart) || 0,
+    unit: Number(unit) > 0 ? Number(unit) : 0.5,
+    totalBeats: beats, notes, perf,
+  };
+  editorTabCursorPending++;
+  schedulePlaybackVisualAt(ctx, evStart, () => {
+    editorTabCursorPending = Math.max(0, editorTabCursorPending - 1);
+    if (editorTabCursorActive && editorTabCursorActive.card !== card) editorTabCursorHide(editorTabCursorActive.card);
+    editorTabCursorActive = st;
+    editorTabCursorPoints(card, notes, beats, perf);
+    startEditorTabCursorLoop();
+  });
+}
+
+function startEditorTabCursorLoop() {
+  if (editorTabCursorRaf || typeof requestAnimationFrame !== 'function') return;
+  editorTabCursorRaf = requestAnimationFrame(editorTabCursorStep);
+}
+
+function editorTabCursorStep() {
+  editorTabCursorRaf = 0;
+  if (!playbackState.isPlaying) { editorTabCursorActive = null; return; }
+  const st = editorTabCursorActive;
+  if (st && st.card && st.card.isConnected) {
+    if (st.bar && !st.bar.isConnected) {
+      const sp = editorTabCursorSpans(st.card);
+      if (sp) { st.bar = sp.bar; st.cursor = sp.cursor; }
+    }
+    if (!st.card._tabTimeline || !Array.isArray(st.card._tabTimeline.points) || !st.card._tabTimeline.points.length) {
+      editorTabCursorPoints(st.card, st.notes, st.totalBeats, st.perf);
+    }
+    const geo = typeof tabTimelineGeometry === 'function' ? tabTimelineGeometry(st.card) : null;
+    if (geo && st.bar && st.cursor && st.bar.isConnected && st.cursor.isConnected) {
+      const beat = Math.max(0, Math.min(st.totalBeats, (visualAudioContextTime(st.ctx) - st.evStart) / st.unit));
+      const bar = geo.bars.find((b) => beat >= b.start - 1e-7 && beat < b.end - 1e-7) || geo.bars[geo.bars.length - 1];
+      if (bar) {
+        const left = Math.max(0, Math.min(geo.width, bar.left));
+        const right = Math.max(left, Math.min(geo.width, bar.right));
+        st.bar.style.left = left + 'px';
+        st.bar.style.width = Math.max(0, right - left) + 'px';
+        st.bar.style.top = Math.max(0, bar.top) + 'px';
+        st.bar.style.bottom = (geo.height - bar.bottom) + 'px';
+        st.bar.style.opacity = '1';
+        const cx = Math.max(0, Math.min(geo.width, tabTimelineXAt(geo, beat)));
+        st.cursor.style.left = cx + 'px';
+        st.cursor.style.top = Math.max(0, bar.top) + 'px';
+        st.cursor.style.bottom = (geo.height - bar.bottom) + 'px';
+        st.cursor.style.opacity = '1';
+      }
+    }
+    editorTabCursorRaf = requestAnimationFrame(editorTabCursorStep);
+    return;
+  }
+  if (editorTabCursorPending > 0) editorTabCursorRaf = requestAnimationFrame(editorTabCursorStep);
 }
 
 function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx, trackId) {
@@ -60304,8 +60347,8 @@ function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx, track
     const options=tabTechSoundOptions(event,secondsPerUnit,freqs,evStart,sound,domain);
     if(options){ pluckString(ctx,options); sounded.push(event); }
   }
-  // 0.923: подсветка звучащих цифр теми же моментами, что у звука выше.
-  scheduleTabDigitHighlight(ctx, section, sq, eventIdx, isInline, sounded, secondsPerUnit, evStart, notes);
+  // 0.1023: курсор таб-карточки сетки (в Ленте свой бегунок) — те же моменты.
+  scheduleEditorTabCursor(ctx, section, sq, eventIdx, sounded, secondsPerUnit, evStart, notes, totalBeats);
 }
 
 // Вычисляет громкость, которую в момент времени t уже имеет голос,
