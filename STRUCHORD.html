@@ -17326,7 +17326,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1027</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1028</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -59865,8 +59865,14 @@ function pluckString(ctx, opts) {
   const trackBusNode = b39GuitarTrackId != null ? b39TrackBusFor(ctx, b39GuitarTrackId, channel) : null;
   // 0.932 (B-137 п.4): повторный щипок той же струны, пока старая ещё звучит
   // громко, бьём тише и мягче — без «лесенки» громкости на переборах.
+  // 0.1028: смягчение — только для боев (isStrum). У щипков перебора
+  // старый голос той же струны и так заменяется ровно в момент нового
+  // щипка (dampRingingVoicesAt ниже), поэтому «лесенки» из наложенных
+  // хвостов там быть не может; а приглушение атаки давало слышимый
+  // провал и «заново играющуюся» ноту на плотных переборах — на
+  // настоящей гитаре повторный щипок струны бьётся в полную силу.
   let repeatSoft = 1;
-  if (opts.stringKey && typeof computeEnvValueAt === 'function') {
+  if (opts.isStrum && opts.stringKey && typeof computeEnvValueAt === 'function') {
     let worst = 0;
     for (const v of ringingVoices) {
       if (v.stringKey === opts.stringKey && v.trackId === b39GuitarTrackId && v.decayEnd > startTime && v.startTime <= startTime) {
@@ -63946,7 +63952,12 @@ function schedulePatternForEvent(chord, evStart, dur, posCtx, pattern, bpm, ts, 
           pluckSingleGuitarString(ctx, shape, chord, key, stringNum, t, pickDur, pickGain);
         });
       } else if (symbol === 'X') {
-        dampRingingVoicesAt(ctx, t);
+        // 0.1028: X глушит только стра́м-голоса (как B-130 на стыке ячеек
+        // и как превью паттерна в редакторе): щипки перебора, партии и
+        // таб-ноты продолжают звенеть сквозь «чанк». Раньше глушилось всё
+        // подряд — каждая X на плотном переборе слышно душила ещё
+        // звенящие ноты («микропауза», затем нота «заново»).
+        dampRingingVoicesAt(ctx, t, 0.035, undefined, true);
         strumMute(ctx, shape, chord, key, t, 0.4);
       } else if (symbol === 'D' || symbol === 'U') {
         // Тот же принцип для боя: реальное время звучания удара фиксировано

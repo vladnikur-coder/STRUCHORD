@@ -941,6 +941,38 @@ function gpNotes(bytes, format) {
       check('p8 other string untouched', res[2].calls === 0 && res[2].stops === 0, true);
       check('p8 decayed voices untouched', res[3].calls === 0 && res[4].calls === 0, true);
     }
+    // 0.1028: повторный щипок перебора бьётся в полную силу (repeatSoft —
+    // только для боев), а шаг X паттерна глушит только стра́м-голоса —
+    // щипки перебора и табы звенят сквозь «чанк», как на стыке ячеек B-130
+    // и в превью паттерна. Раньше каждый повтор струны на плотном переборе
+    // давал провал («микропауза и заново нота»), а X душила все голоса.
+    {
+      const htmlSrc1028 = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
+      check('1028 repeatSoft only for strums',
+        htmlSrc1028.includes("if (opts.isStrum && opts.stringKey && typeof computeEnvValueAt === 'function')"), true);
+      check('1028 pattern X damps strums only',
+        htmlSrc1028.includes('dampRingingVoicesAt(ctx, t, 0.035, undefined, true);'), true);
+      const res = run(`(() => {
+        const mk = (o) => Object.assign({
+          env: { gain: { calls: [], cancelScheduledValues(t) { this.calls.push(['cancel', t]); }, setValueAtTime(vv, t) { this.calls.push(['set', vv, t]); }, exponentialRampToValueAtTime(vv, t) { this.calls.push(['ramp', vv, t]); } } },
+          src: { stops: [], stop(t) { this.stops.push(t); } },
+          startTime: 0, attackEnd: 0.006, peakGain: 0.22, floorGain: 0.0006, decayEnd: 10,
+          trackId: 't1', stringKey: 'guitar:2', isStrum: false,
+        }, o || {});
+        const saved = ringingVoices.slice();
+        const pick = mk({});
+        const strum = mk({ isStrum: true, stringKey: 'guitar:4' });
+        ringingVoices.length = 0;
+        ringingVoices.push(pick, strum);
+        dampRingingVoicesAt({}, 1, 0.035, undefined, true);
+        const out = { pickCalls: pick.env.gain.calls.length, strumCalls: strum.env.gain.calls.length };
+        ringingVoices.length = 0;
+        saved.forEach((v) => ringingVoices.push(v));
+        return out;
+      })()`, null);
+      check('1028 X spares pick voices', res.pickCalls === 0, true);
+      check('1028 X damps strum voices', res.strumCalls === 3, true);
+    }
     console.log(`${checks} PASS / 0 FAIL`);
   } finally {
     dom.window.close();
