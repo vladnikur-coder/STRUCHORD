@@ -17326,7 +17326,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1028</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1029</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -59974,9 +59974,23 @@ function pluckString(ctx, opts) {
   let stopAt = startTime + tail;
   if (releaseAt > startTime && releaseAt < decayEnd) {
     const rel = Math.max(0.01, releaseTime);
-    const cut = valueAt(releaseAt);
+    // 0.1029: та же отмена, что в dampRingingVoicesAt: cancel сносит
+    // decay-рампу, и без восстановления кривой громкость висела бы на
+    // пике до releaseAt. cut — по истинной кривой (атака/fadeIn/fadeOut),
+    // рампа к нему восстанавливает прежний спад (в атаке/fadeIn — линейная).
+    const fadeInEndT = fadeIn ? startTime + Math.min(0.3, Math.max(0.05, duration * 0.6)) : 0;
+    const cut = voiceEnvValueAt({
+      startTime, attackEnd, peakGain: gain, floorGain, envDecayEnd: decayEnd,
+      fadeInEnd: fadeInEndT,
+      fadeOutFrom: fadeOut ? startTime + Math.max(0.02, duration * 0.45) : 0,
+      fadeOutTarget: fadeOut ? Math.max(0.0004, gain * 0.02) : 0,
+    }, releaseAt);
     env.gain.cancelScheduledValues(releaseAt);
-    env.gain.setValueAtTime(cut, releaseAt);
+    if (releaseAt <= attackEnd || (fadeInEndT > 0 && releaseAt < fadeInEndT)) {
+      env.gain.linearRampToValueAtTime(Math.max(cut, 0), releaseAt);
+    } else {
+      env.gain.exponentialRampToValueAtTime(Math.max(cut, 0.0004), releaseAt);
+    }
     env.gain.exponentialRampToValueAtTime(Math.max(cut * 0.05, 0.0004), releaseAt + rel);
     stopAt = releaseAt + rel + 0.02;
   }
@@ -60053,6 +60067,12 @@ function pluckString(ctx, opts) {
     // Оборванный голос «живёт» до своего обрыва: иначе глушение ладонью
     // считало бы его ещё звучащим и тянуло бы из него громкость впустую.
     decayEnd: releaseAt > startTime && releaseAt < decayEnd ? releaseAt : decayEnd,
+    // 0.1029: естественный конец огибающей и форма кривой для
+    // voiceEnvValueAt (decayEnd выше может быть укорочен релизом).
+    envDecayEnd: decayEnd,
+    fadeInEnd: fadeIn ? startTime + Math.min(0.3, Math.max(0.05, duration * 0.6)) : 0,
+    fadeOutFrom: fadeOut ? startTime + Math.max(0.02, duration * 0.45) : 0,
+    fadeOutTarget: fadeOut ? Math.max(0.0004, gain * 0.02) : 0,
   });
   // Периодическая уборка отзвучавших голосов, чтобы массив не рос бесконечно.
   if (ringingVoices.length > 400) {
@@ -60491,11 +60511,45 @@ function playTabNotesAt(sq, evStart, bpm, ts, section, inlineEv, eventIdx, track
 // затухающий по экспоненте от peakGain (в attackEnd) до floorGain (в
 // decayEnd) — нужно, чтобы оборвать ноту не щелчком, а с той громкости,
 // на которой она реально сейчас звучит.
+// 0.1029: истинная громкость голоса в момент t по его реальной кривой
+// (линейная атака/fadeIn, экспоненциальный decay, fadeOut-сегмент от
+// якоря valueAt(from) и уже начатое гашение) — в отличие от прежней
+// «средней» экспоненты, которая для фазы атаки и fadeIn/fadeOut давала
+// чужое значение. Поля — из записи голоса в ringingVoices: envDecayEnd
+// — естественный конец огибающей (decayEnd там может быть укорочен
+// релизом или гашением); у записей без полей кривая — обычная.
+function voiceEnvValueAt(voice, t) {
+  const peak = voice.peakGain || 0;
+  if (!(peak > 0)) return 0;
+  const floor = voice.floorGain || 0.0006;
+  if (voice.dampedAt != null && t >= voice.dampedAt) {
+    if (t >= voice.dampedEnd) return voice.dampedTarget;
+    const r = (t - voice.dampedAt) / Math.max(1e-6, voice.dampedEnd - voice.dampedAt);
+    return voice.dampedFrom * Math.pow(Math.max(voice.dampedTarget, 1e-9) / Math.max(voice.dampedFrom, 1e-9), r);
+  }
+  const start = voice.startTime;
+  const fadeInEnd = voice.fadeInEnd || 0;
+  const introEnd = fadeInEnd > 0 ? fadeInEnd : voice.attackEnd;
+  if (t <= introEnd) {
+    if (t <= start) return 0;
+    return peak * (t - start) / Math.max(1e-6, introEnd - start);
+  }
+  const naturalEnd = voice.envDecayEnd || voice.decayEnd;
+  const outFrom = voice.fadeOutFrom || 0;
+  if (outFrom > 0 && t > outFrom) {
+    const outTarget = voice.fadeOutTarget || Math.max(0.0004, peak * 0.02);
+    if (t >= naturalEnd) return outTarget;
+    const fromVal = peak * Math.pow(floor / peak, (outFrom - voice.attackEnd) / Math.max(1e-6, naturalEnd - voice.attackEnd));
+    const r = (t - outFrom) / Math.max(1e-6, naturalEnd - outFrom);
+    return fromVal * Math.pow(outTarget / Math.max(fromVal, 1e-9), r);
+  }
+  if (t >= naturalEnd) return floor;
+  const ratio = (t - introEnd) / Math.max(1e-6, naturalEnd - introEnd);
+  return peak * Math.pow(floor / peak, ratio);
+}
+
 function computeEnvValueAt(voice, t) {
-  if (t <= voice.attackEnd) return voice.peakGain;
-  if (t >= voice.decayEnd) return voice.floorGain;
-  const ratio = (t - voice.attackEnd) / (voice.decayEnd - voice.attackEnd);
-  return voice.peakGain * Math.pow(voice.floorGain / voice.peakGain, ratio);
+  return voiceEnvValueAt(voice, t);
 }
 
 // Глушение ладонью (X): обрывает то, что СЕЙЧАС РЕАЛЬНО СЛЫШНО из
@@ -60520,7 +60574,7 @@ function dampRingingVoicesAt(ctx, t, fadeTime = 0.035, trackId, onlyStrum, strin
     // щипки перебора, партии и таб-ноты (без isStrum) продолжают звенеть.
     if (onlyStrum === true && !voice.isStrum) return;
     if (voice.decayEnd <= t || voice.startTime > t) return; // уже не звучит или ещё не началось
-    const val = computeEnvValueAt(voice, t);
+    const val = voiceEnvValueAt(voice, t);
     // Голос и так уже практически неслышен (естественно затух) — трогать
     // не нужно, иначе именно принудительный "подъём" таких тихих хвостов
     // перед обрывом и создавал слышимый синхронный провал громкости.
@@ -60531,15 +60585,35 @@ function dampRingingVoicesAt(ctx, t, fadeTime = 0.035, trackId, onlyStrum, strin
     const jitter = stringKey != null ? 0 : Math.random() * 0.02;
     const localFade = stringKey != null ? fadeTime : fadeTime * (0.85 + Math.random() * 0.3);
     const startAt = t + jitter;
+    // 0.1029: cancelScheduledValues(startAt) сносит и decay-рампу голоса
+    // (её конец позже startAt) — после отмены громкость висит на
+    // последнем якоре (пике после атаки), и прежний setValueAtTime(val,
+    // startAt) давал скачок вниз ровно в startAt: гаснущая нота перед
+    // повторным щипком успевала «заново» прозвучать в полную силу.
+    // Прежнюю кривую до startAt восстанавливаем рампой к истинному
+    // значению в startAt: экспонента от якоря атаки/fadeOut/предыдущего
+    // гашения лежит на той же кривой; в фазе атаки и fadeIn якорь — нуль
+    // в startTime, там рампа линейная. cancelAndHoldAtTime не используем
+    // (есть не во всех браузерах).
+    const intoVal = voiceEnvValueAt(voice, startAt);
+    const fadeInEnd = voice.fadeInEnd || 0;
+    const linearIntro = voice.dampedAt == null
+      && (startAt <= voice.attackEnd || (fadeInEnd > 0 && startAt < fadeInEnd));
+    const dampTarget = Math.max(intoVal * 0.05, 0.0004);
     try {
       voice.env.gain.cancelScheduledValues(startAt);
-      voice.env.gain.setValueAtTime(val, startAt);
-      voice.env.gain.exponentialRampToValueAtTime(Math.max(val * 0.05, 0.0004), startAt + localFade);
+      if (linearIntro) voice.env.gain.linearRampToValueAtTime(Math.max(intoVal, 0), startAt);
+      else voice.env.gain.exponentialRampToValueAtTime(Math.max(intoVal, 0.0004), startAt);
+      voice.env.gain.exponentialRampToValueAtTime(dampTarget, startAt + localFade);
     } catch (e) {}
     try {
       voice.src.stop(startAt + localFade + 0.02);
     } catch (e) {}
     voice.decayEnd = startAt + localFade;
+    voice.dampedAt = startAt;
+    voice.dampedFrom = intoVal;
+    voice.dampedTarget = dampTarget;
+    voice.dampedEnd = startAt + localFade;
   });
 }
 

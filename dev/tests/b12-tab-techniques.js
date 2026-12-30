@@ -973,6 +973,55 @@ function gpNotes(bytes, format) {
       check('1028 X spares pick voices', res.pickCalls === 0, true);
       check('1028 X damps strum voices', res.strumCalls === 3, true);
     }
+    // 0.1029: гашение восстанавливает прежнюю кривую рампой к истинному
+    // voiceEnvValueAt-значению (cancel сносил decay-рампу — громкость
+    // висела на пике до startAt и скачком падала), в атаке/fadeIn — линейной
+    // рампой; повторное гашение идёт по рампе первого. Релиз в pluckString —
+    // та же схема (исходная проверка ниже; живой рендер — в
+    // b12-damp-curve-offline.js).
+    {
+      const htmlSrc1029 = fs.readFileSync(path.join(__dirname, '../../STRUCHORD.html'), 'utf8');
+      check('1029 release reconstructs curve',
+        htmlSrc1029.includes('env.gain.exponentialRampToValueAtTime(Math.max(cut, 0.0004), releaseAt);'), true);
+      const res = run(`(() => {
+        const mkGain = () => ({ calls: [], cancelScheduledValues(t) { this.calls.push(['cancel', t]); }, setValueAtTime(vv, t) { this.calls.push(['set', vv, t]); }, exponentialRampToValueAtTime(vv, t) { this.calls.push(['ramp', vv, t]); }, linearRampToValueAtTime(vv, t) { this.calls.push(['lin', vv, t]); } });
+        const mk = (o) => Object.assign({ env: { gain: mkGain() }, src: { stops: [], stop(t) { this.stops.push(t); } }, startTime: 0, attackEnd: 0.006, peakGain: 0.22, floorGain: 0.0006, decayEnd: 10, envDecayEnd: 10, trackId: 't1', stringKey: 'guitar:2', isStrum: false }, o || {});
+        const saved = ringingVoices.slice();
+        const plain = mk({});
+        const expectedPlain = voiceEnvValueAt(plain, 1);
+        const fade = mk({ stringKey: 'guitar:3', fadeInEnd: 2.0 });
+        const expectedFade = voiceEnvValueAt(fade, 1);
+        const atk = mk({ stringKey: 'guitar:4', startTime: 5, attackEnd: 5.006 });
+        const expectedAtk = voiceEnvValueAt(atk, 5.003);
+        ringingVoices.length = 0;
+        ringingVoices.push(plain, fade, atk);
+        dampRingingVoicesAt({}, 1, 0.04, 't1', false, 'guitar:2');
+        const plainCalls = plain.env.gain.calls.map((c) => c.slice());
+        const expectedSecond = voiceEnvValueAt(plain, 1.02);
+        const naturalSecond = computeEnvValueAt(mk({}), 1.02);
+        dampRingingVoicesAt({}, 1.02, 0.04, 't1', false, 'guitar:2');
+        const plainCalls2 = plain.env.gain.calls.map((c) => c.slice());
+        dampRingingVoicesAt({}, 1, 0.04, 't1', false, 'guitar:3');
+        const fadeCalls = fade.env.gain.calls.map((c) => c.slice());
+        dampRingingVoicesAt({}, 5.003, 0.04, 't1', false, 'guitar:4');
+        const atkCalls = atk.env.gain.calls.map((c) => c.slice());
+        ringingVoices.length = 0;
+        saved.forEach((v) => ringingVoices.push(v));
+        return { plainCalls, plainCalls2, fadeCalls, atkCalls, expectedPlain, expectedSecond, naturalSecond, expectedFade, expectedAtk };
+      })()`, null);
+      check('1029 damp: exp ramp to true value, no peak-hold step',
+        res.plainCalls[0][0] === 'cancel' && res.plainCalls[1][0] === 'ramp'
+        && Math.abs(res.plainCalls[1][1] - res.expectedPlain) < 1e-9 && res.plainCalls[1][2] === 1
+        && res.plainCalls.every((c) => c[0] !== 'set') && res.expectedPlain < 0.22 * 0.6, true);
+      check('1029 re-damp follows first damp curve',
+        res.plainCalls2.length === 6 && res.plainCalls2[4][0] === 'ramp'
+        && Math.abs(res.plainCalls2[4][1] - res.expectedSecond) < 1e-9
+        && res.expectedSecond < res.naturalSecond * 0.5, true);
+      check('1029 fadeIn damp uses linear ramp',
+        res.fadeCalls[1][0] === 'lin' && Math.abs(res.fadeCalls[1][1] - res.expectedFade) < 1e-9 && Math.abs(res.expectedFade - 0.11) < 1e-9, true);
+      check('1029 attack-phase damp uses linear ramp',
+        res.atkCalls[1][0] === 'lin' && Math.abs(res.atkCalls[1][1] - res.expectedAtk) < 1e-9, true);
+    }
     console.log(`${checks} PASS / 0 FAIL`);
   } finally {
     dom.window.close();
