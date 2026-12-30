@@ -702,6 +702,62 @@ function gpNotes(bytes, format) {
       check('editor cursor bars follow real barlines', tieMeta && tieMeta.bars,
         [{ start: 0, end: 2, x0: 37.5, x1: 150 }, { start: 2, end: 4, x0: 150, x1: 300 }]);
       run(`(() => { playbackState.isPlaying = false; clearActiveHighlight(); clearEditorTabCursorState(); })()`, null);
+      // 0.1025: цепочка связок через тактовую черту печатается последней
+      // нотой-назначением в скобках — «(7)» на черте такта. Скобочная
+      // группа — якорь сетки, а не старт звучания: без этого курсор
+      // уходил в равномерный ход и расходился с цифрами («Зима»).
+      run(`(() => {
+        const host = document.createElement('div');
+        host.id = '__cur83';
+        host.className = 'section-card';
+        host.innerHTML = '<div class="tab-insert tab-insert--cell" data-sec="83" data-square="88" data-ei="0">'
+          + '<div class="tab-insert-body"><div class="tab-thumb"><svg viewBox="0 0 400 100">'
+          + '<text x="50" y="10">3</text><text x="90" y="10">5</text><text x="130" y="10">7</text>'
+          + '<text x="210" y="10">(7)</text>'
+          + '<text x="250" y="10">5</text><text x="290" y="10">3</text><text x="330" y="10">8</text>'
+          + '</svg></div></div></div>';
+        document.body.appendChild(host);
+        const card82 = host.querySelector('.tab-insert');
+        card82._tabEditorBars = [{ start: 0, frac: 0 }, { start: 4, frac: 0.5 }, { start: 8, frac: 1 }];
+        const svg82 = card82.querySelector('.tab-thumb svg');
+        svg82.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 100, right: 400, bottom: 100 });
+        card82.querySelectorAll('text').forEach((el) => {
+          const x = parseFloat(el.getAttribute('x'));
+          el.getBoundingClientRect = () => ({ left: x - 5, top: 0, width: 10, height: 10, right: x + 5, bottom: 10 });
+        });
+        playbackState.isPlaying = true;
+        const cNotes = [
+          { start: 0, dur: 1, string: 2, fret: 3 },
+          { start: 1, dur: 1, string: 1, fret: 5 },
+          { start: 2, dur: 1, string: 2, fret: 7 },
+          { start: 3, dur: 1, string: 2, fret: 7, tie: true },
+          { start: 4, dur: 1, string: 2, fret: 7, tie: true },
+          { start: 5, dur: 1, string: 1, fret: 5 },
+          { start: 6, dur: 1, string: 2, fret: 3 },
+          { start: 7, dur: 1, string: 3, fret: 8 },
+        ];
+        const cPerf = tabTechPerformance(cNotes, 8);
+        scheduleEditorTabCursor(window.__curCtx, { id: 83 }, { id: 88, type: 'chord' }, 0, cPerf, 0.25, window.__curCtx.currentTime, cNotes, 8);
+      })()`, null);
+      const chainMeta = await (async () => {
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          const meta = run(`(() => {
+            const card = document.querySelector('.section-card .tab-insert[data-sec="83"]');
+            if (!card || !card._tabTimeline || !card._tabTimeline.points) return null;
+            return {
+              starts: card._tabTimeline.points.map((p) => p.start),
+              xs: card._tabTimeline.points.map((p) => Math.round(p.x)),
+            };
+          })()`, null);
+          if (meta && meta.starts.length >= 8) return meta;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return null;
+      })();
+      check('editor cursor tie-chain paren anchor points', chainMeta && chainMeta.starts, [0, 1, 2, 4, 5, 6, 7, 8]);
+      check('editor cursor tie-chain points sit on digits', chainMeta && chainMeta.xs, [50, 90, 130, 210, 250, 290, 330, 370]);
+      run(`(() => { playbackState.isPlaying = false; clearActiveHighlight(); clearEditorTabCursorState(); const h = document.getElementById('__cur83'); if (h) h.remove(); })()`, null);
       // preserveAspectRatio="none" (зум сетки): геометрия курсора — независимые
       // шкалы по осям без meet-сдвига; meet-ветка Ленты не меняется.
       run(`(() => {

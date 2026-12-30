@@ -17326,7 +17326,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1024</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1025</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -60197,14 +60197,14 @@ function editorTabCursorPoints(card, notes, totalBeats, perf) {
       const x = parseFloat(el.getAttribute && el.getAttribute('x'));
       if (Number.isFinite(x)) cx = x + vb.x + String(el.textContent || '').trim().length * 3;
     }
-    if (Number.isFinite(cx)) texts.push(cx);
+    if (Number.isFinite(cx)) texts.push({ cx, paren: /^\(.*\)$/.test(String(el.textContent || '').trim()) });
   });
-  texts.sort((a, b) => a - b);
+  texts.sort((a, b) => a.cx - b.cx);
   const groups = [];
-  texts.forEach((cx) => {
+  texts.forEach((t) => {
     const g = groups[groups.length - 1];
-    if (g && cx - g.last <= 4) { g.sum += cx; g.n++; g.last = cx; }
-    else groups.push({ sum: cx, n: 1, last: cx });
+    if (g && t.cx - g.last <= 4) { g.sum += t.cx; g.n++; g.last = t.cx; g.plain = g.plain || !t.paren; }
+    else groups.push({ sum: t.cx, n: 1, last: t.cx, plain: !t.paren });
   });
   if (!groups.length) return null;
   const tieDests = new Set();
@@ -60228,7 +60228,30 @@ function editorTabCursorPoints(card, notes, totalBeats, perf) {
   if (!starts.length) return null;
   const cxOf = (g) => g.sum / g.n;
   let points;
-  if (groups.length === starts.length) {
+  // 0.1025: цепочка связок через тактовую черту печатается последней
+  // нотой-назначением в скобках — «(7)». Группа из одних скобочных
+  // цифр — не старт звучания (он уже исключён по tieDests), а якорь
+  // временной сетки на своей ноте-назначении. Раньше такая группа
+  // ломала пару «группы==старты», курсор уходил в равномерный ход
+  // и расходился с цифрами по ходу вставки (песня «Зима»).
+  const plainGroups = groups.filter((g) => g.plain);
+  const parenGroups = groups.filter((g) => !g.plain);
+  if (plainGroups.length === starts.length) {
+    points = starts.map((st, i) => ({ start: st, x: cxOf(plainGroups[i]) }));
+    if (parenGroups.length) {
+      const destStarts = [...new Set([...tieDests].map((n) => Number(n.start)).filter((v) => Number.isFinite(v) && v >= 0))].sort((a, b) => a - b);
+      const barStarts = new Set((Array.isArray(card._tabEditorBars) ? card._tabEditorBars : []).map((b) => (b && Number.isFinite(Number(b.start)) ? Math.round(Number(b.start) * 1e6) : NaN)));
+      const locked = destStarts.length === parenGroups.length
+        ? destStarts
+        : destStarts.filter((st) => barStarts.has(Math.round(st * 1e6)));
+      if (locked.length === parenGroups.length) {
+        locked.forEach((st, i) => {
+          if (!points.some((p) => Math.abs(p.start - st) < 1e-9)) points.push({ start: st, x: cxOf(parenGroups[i]) });
+        });
+        points.sort((a, b) => a.start - b.start);
+      }
+    }
+  } else if (groups.length === starts.length) {
     points = starts.map((st, i) => ({ start: st, x: cxOf(groups[i]) }));
   } else {
     // Число цифр не совпало со стартами нот — равномерные точки по стартам
