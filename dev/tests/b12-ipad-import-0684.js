@@ -265,32 +265,27 @@ async function captureAcceptForProfile(browser, profile) {
         addSection('Verse'); // есть секция и пустой квадрат (такты есть, но ни одного аккорда/ноты нет!)
         const r5 = window.exportGuitarPro5();
         const toast5 = window.__toasts[window.__toasts.length - 1] || '';
-        const r6 = window.exportGuitarPro();
-        const toast6 = window.__toasts[window.__toasts.length - 1] || '';
-        return { r5, r6, toast5, toast6, downloads: window.__downloads.slice() };
+        return { r5, toast5, downloads: window.__downloads.slice() };
       } finally {
         HTMLAnchorElement.prototype.click = origAnchorClick;
       }
     });
     check(
-      'Пустая секция без аккордов и нот: экспорт .gp5 и .gpx не скачивает битый файл и показывает понятную подсказку',
+      'Пустая секция без аккордов и нот: экспорт .gp5 не скачивает битый файл и показывает понятную подсказку',
       emptyExportRes.r5 === null &&
-        emptyExportRes.r6 === null &&
         emptyExportRes.downloads.length === 0 &&
-        emptyExportRes.toast5.includes('добавьте хотя бы один аккорд или таб') &&
-        emptyExportRes.toast6.includes('добавьте хотя бы один аккорд или таб'),
+        emptyExportRes.toast5.includes('добавьте хотя бы один аккорд или таб'),
       JSON.stringify(emptyExportRes),
     );
 
-    // А после добавления аккорда Em экспорт .gp5 и .gpx проходит и читается обратно!
+    // А после добавления аккорда Em экспорт .gp5 проходит и читается обратно!
     const nonEmptyExportOk = await macDesktop.page.evaluate(() => {
       sections[0].squares[0].events[0].chord = 'Em';
       render();
       const gp5 = window.gpExportBytesGP5();
-      const gpx = window.gpExportBytes();
-      return gp5.bytes.length > 200 && gpx.bytes.length > 200;
+      return gp5.bytes.length > 200;
     });
-    check('Песня с аккордом Em: экспорт .gp5 и .gpx успешно создаёт читаемые файлы', nonEmptyExportOk);
+    check('Песня с аккордом Em: экспорт .gp5 успешно создаёт читаемый файл', nonEmptyExportOk);
     check('Mac (компьютер): нет ошибок JavaScript', macDesktop.errors.length === 0, macDesktop.errors.join(' | '));
     await macDesktop.page.close();
 

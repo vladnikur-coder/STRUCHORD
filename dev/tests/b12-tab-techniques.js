@@ -41,11 +41,7 @@ function fixture(notes, beats = 4) {
   );
 }
 function gpNotes(bytes, format) {
-  let score;
-  if (format === 'GPX') {
-    const f = codec.readContainer(Uint8Array.from(bytes)).entries.find((f) => f.name === 'score.gpif');
-    score = readScore(gpifZip(new TextDecoder().decode(f.data || f.bytes)));
-  } else score = readScore(bytes);
+  const score = readScore(bytes);
   return score.tracks.flatMap((t) =>
     t.staves.flatMap((s) => s.bars.flatMap((b) => b.voices.flatMap((v) => v.beats.flatMap((b) => b.notes)))),
   );
@@ -195,8 +191,8 @@ function gpNotes(bytes, format) {
           ? [note(0, 3, { slide }), note(1, 7)]
           : [note(0), note(1, 7, { slide })],
       );
-      for (const format of ['GP5', 'GPX']) {
-        const result = run(format === 'GP5' ? 'gpExportBytesGP5()' : 'gpExportBytes()');
+      for (const format of ['GP5']) {
+        const result = run('gpExportBytesGP5()');
         const ns = gpNotes(result.bytes, format),
           link = ['legato', 'shift'].includes(slide);
         check(format + ' ' + slide + ' input', ns[1].slideInType, inType);
@@ -248,8 +244,8 @@ function gpNotes(bytes, format) {
       ],
     ]) {
       fixture([note(0, 7, { bend: { type, points } })]);
-      for (const format of ['GP5', 'GPX']) {
-        const r = run(format === 'GP5' ? 'gpExportBytesGP5()' : 'gpExportBytes()'),
+      for (const format of ['GP5']) {
+        const r = run('gpExportBytesGP5()'),
           ns = gpNotes(r.bytes, format);
         check(
           format + ' ' + type + ' endpoints',
@@ -262,28 +258,26 @@ function gpNotes(bytes, format) {
       }
     }
     fixture([note(0, 3, { slur: true }), note(1, 7)]);
-    for (const format of ['GP5', 'GPX']) {
-      const r = run(format === 'GP5' ? 'gpExportBytesGP5()' : 'gpExportBytes()'),
+    for (const format of ['GP5']) {
+      const r = run('gpExportBytesGP5()'),
         ns = gpNotes(r.bytes, format);
-      if (format === 'GPX') check('GPX separate phrasing', ns[0].beat.isLegatoOrigin, true);
-      else
-        check(
-          'GP5 honest separate phrasing limitation',
-          r.report.losses.some((l) => /фразировочная/.test(l.label)),
-          true,
-        );
+      check(
+        'GP5 honest separate phrasing limitation',
+        r.report.losses.some((l) => /фразировочная/.test(l.label)),
+        true,
+      );
       check(format + ' phrase not hammer', ns[0].isHammerPullOrigin, false);
       check(format + ' phrase not tie', ns[1].isTieDestination, false);
     }
     fixture([note(0, 3, { legato: true })]);
     check(
       'unfinished source link export warning',
-      run('gpExportBytes().report.losses.some(l=>/незавершённая связь/.test(l.label))'),
+      run('gpExportBytesGP5().report.losses.some(l=>/незавершённая связь/.test(l.label))'),
       true,
     );
     fixture([note(0, 12, { harm: { type: 'natural' } })]);
-    for (const f of ['GP5', 'GPX']) {
-      const r = run(f === 'GP5' ? 'gpExportBytesGP5()' : 'gpExportBytes()');
+    for (const f of ['GP5']) {
+      const r = run('gpExportBytesGP5()');
       check(f + ' NH', gpNotes(r.bytes, f)[0].harmonicType, 1);
     }
     // Все целочисленные узлы: настоящий звук и три независимых чтения файлов.
@@ -307,8 +301,8 @@ function gpNotes(bytes, format) {
       [24, 24],
     ]) {
       fixture([note(0, fret, { harm: { type: 'natural' } })]);
-      for (const format of ['GP5', 'GPX']) {
-        const result = run(format === 'GP5' ? 'gpExportBytesGP5()' : 'gpExportBytes()');
+      for (const format of ['GP5']) {
+        const result = run('gpExportBytesGP5()');
         check(
           format + ' NH pitch at fret ' + fret,
           gpNotes(result.bytes, format)[0].realValue,
@@ -372,7 +366,7 @@ function gpNotes(bytes, format) {
     fixture([note(0, 11, { harm: { type: 'natural' } })]);
     check(
       'invalid saved NH has an export warning',
-      run('gpExportBytes().report.losses.some(l=>/флажолет.*не экспортирована/.test(l.label))'),
+      run('gpExportBytesGP5().report.losses.some(l=>/флажолет.*не экспортирована/.test(l.label))'),
       true,
     );
     check(
@@ -381,8 +375,8 @@ function gpNotes(bytes, format) {
       true,
     );
     fixture([note(0, 12, { harm: { type: 'artificial', note: 'E4' } })]);
-    for (const f of ['GP5', 'GPX']) {
-      const r = run(f === 'GP5' ? 'gpExportBytesGP5()' : 'gpExportBytes()');
+    for (const f of ['GP5']) {
+      const r = run('gpExportBytesGP5()');
       check(f + ' artificial harmonic actual pitch', gpNotes(r.bytes, f)[0].realValue, 64);
     }
     for (const [target, pitch] of [
@@ -395,8 +389,8 @@ function gpNotes(bytes, format) {
       ['E6', 88],
     ]) {
       fixture([note(0, 12, { harm: { type: 'artificial', note: target } })]);
-      for (const format of ['GP5', 'GPX']) {
-        const result = run(format === 'GP5' ? 'gpExportBytesGP5()' : 'gpExportBytes()');
+      for (const format of ['GP5']) {
+        const result = run('gpExportBytesGP5()');
         check(format + ' AH actual pitch ' + target, gpNotes(result.bytes, format)[0].realValue, pitch);
       }
       const midi = require('midi-file').parseMidi(Uint8Array.from(run('midiExportBytes().bytes')));
@@ -427,8 +421,8 @@ function gpNotes(bytes, format) {
       true,
     );
     check(
-      'GPX unsupported AH interval explicit',
-      run('gpExportBytes().report.losses.some(l=>/искусственный флажолет/.test(l.label))'),
+      'GP5 unsupported AH interval explicit',
+      run('gpExportBytesGP5().report.losses.some(l=>/искусственный флажолет/.test(l.label))'),
       true,
     );
     fixture([
@@ -446,9 +440,9 @@ function gpNotes(bytes, format) {
       }),
     ]);
     check(
-      'GPX complex curve approximation explicit',
-      run('gpExportBytes().report.losses.some(l=>/сложная кривая/.test(l.label))'),
-      true,
+      'GP5 complex curve encoded natively (no approximation loss)',
+      run('gpExportBytesGP5().report.losses.some(l=>/сложная кривая/.test(l.label))'),
+      false,
     );
     const flags = {
       pm: true,
@@ -459,8 +453,8 @@ function gpNotes(bytes, format) {
       letRing: true,
     };
     fixture([note(0, 12, flags), note(1, 12, { tie: true, ...flags })]);
-    for (const f of ['GP5', 'GPX']) {
-      const r = run(f === 'GP5' ? 'gpExportBytesGP5()' : 'gpExportBytes()');
+    for (const f of ['GP5']) {
+      const r = run('gpExportBytesGP5()');
       check(f + ' explicit tie destination', gpNotes(r.bytes, f)[1].isTieDestination, true);
     }
     const song = await w.exportStruchordFile();

@@ -207,11 +207,12 @@ w.addEventListener('load', async () => {
     w.exportSong();
     await wait(120);
     const formatDialog = Array.from(w.document.querySelectorAll('.strum-modal-content'))
-      .find((item) => item.querySelector('#gpExportGpBtn'));
+      .find((item) => item.querySelector('#gpExportGp5Btn'));
     check('кнопка «Экспорт» открывает окно выбора формата', !!formatDialog);
-    check('в окне четыре формата: STRUCHORD, GP6, GP5 и MIDI',
+    check('в окне три формата: STRUCHORD, GP5 и MIDI; GP6/GP7 убраны',
       !!formatDialog && !!formatDialog.querySelector('#gpExportStruchordBtn')
-      && !!formatDialog.querySelector('#gpExportGp5Btn') && !!formatDialog.querySelector('#gpExportMidiBtn'));
+      && !!formatDialog.querySelector('#gpExportGp5Btn') && !!formatDialog.querySelector('#gpExportMidiBtn')
+      && !formatDialog.querySelector('#gpExportGpBtn') && !formatDialog.querySelector('#gpExportGp7Btn'));
     check('подпись пункта GP5 обещает настоящий бинарный .gp5',
       !!formatDialog && /бинарный файл \.gp5/.test(formatDialog.querySelector('#gpExportGp5Btn')
         .parentElement.textContent));

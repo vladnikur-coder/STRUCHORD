@@ -291,28 +291,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             .map((el) => el.textContent.trim())
         : [];
       const gp5 = gpExportBytesGP5();
-      const gpx = gpExportBytes();
       const midi = midiExportBytes();
       return {
         editorOpen,
         savedFrets: sq.notes.map((n) => n.fret),
         redMini,
         gp5Bytes: gp5.bytes.length,
-        gpxBytes: gpx.bytes.length,
         midiBytes: midi.bytes.length,
       };
     });
     check(
-      '«Применить» сохраняет лад 27 в песню, мини-таб подсвечивает «27» красным, экспорт GP5/GPX/MIDI проходит без сбоев',
+      '«Применить» сохраняет лад 27 в песню, мини-таб подсвечивает «27» красным, экспорт GP5/MIDI проходит без сбоев',
       [
         savedSongCheck.editorOpen,
         savedSongCheck.savedFrets,
         savedSongCheck.redMini,
         savedSongCheck.gp5Bytes > 100,
-        savedSongCheck.gpxBytes > 100,
         savedSongCheck.midiBytes > 40,
       ],
-      [false, [0, 27, 5, 7], ['27'], true, true, true],
+      [false, [0, 27, 5, 7], ['27'], true, true],
     );
     await page.screenshot({ path: path.join(OUT_DIR, '03-saved-mini-tab-red-27.png') });
 

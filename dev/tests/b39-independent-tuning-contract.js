@@ -1,7 +1,7 @@
 const { chromeOptions } = require('./helpers/chrome-options'); // учитывает process.env.PUPPETEER_EXECUTABLE_PATH и Chrome (macOS) / Chromium (Linux)
 /* Живой контракт будущего независимого строя (проверяет рабочую реализацию). */
 const assert=require('assert'),puppeteer=require('puppeteer'),{parseMidi}=require('midi-file');
-const {readScore,gpifZip,notes}=require('./helpers/export-oracle'),codec=require('../gpx-bcfz-runtime');
+const {readScore,notes}=require('./helpers/export-oracle');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{const b=await puppeteer.launch(await chromeOptions({ args: ['--no-sandbox'] }));try{
  const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());await p.setViewport({width:1440,height:900});await p.evaluateOnNewDocument(()=>localStorage.setItem('struchord-default-instrument','guitar'));await p.goto(process.env.STRUCHORD_URL||'http://127.0.0.1:8015/STRUCHORD.html');
@@ -24,11 +24,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  await p.evaluate(id=>StruChordTracks.setActive(id),id);await wait(100);assert.match(await p.$eval('#tuningPillName',e=>e.textContent),/E Standard/);
  await p.click('#tuningPill');await p.click('#tuningPickerList [data-id="drop-c"]');assert.deepStrictEqual(await pitches(),[38,36],'смена второй дорожки не трогает первую');
  await p.evaluate(async()=>{const file=await exportStruchordFile();localStorage.setItem('struchord_songs',JSON.stringify([file]));loadSong(0)});await wait(150);assert.deepStrictEqual(await pitches(),[38,36],'сохранение и загрузка');
- // Независимые читатели фактических файлов GP5/GPX.
- const files=await p.evaluate(()=>({gp5:gpExportBytesGP5().bytes,gpx:gpExportBytes().bytes}));
- const entry=codec.readContainer(Uint8Array.from(files.gpx)).entries.find(x=>x.name==='score.gpif');
- const xml=new TextDecoder().decode(entry.data||entry.bytes);
- for(const score of [readScore(files.gp5),readScore(gpifZip(xml))]){
+ // Независимый читатель фактического файла GP5.
+ const files=await p.evaluate(()=>({gp5:gpExportBytesGP5().bytes}));
+ for(const score of [readScore(files.gp5)]){
    const got=Array.from(score.tracks,t=>notes(score,t.name)[0].pitch);assert.deepStrictEqual(got,[38,36],'разные строи сохраняются в реальном GP');
  }
  // Старый пользовательский строй наследуют существовавшие гитары; копия от неё тоже копирует строй, а можно переключить на E Standard.

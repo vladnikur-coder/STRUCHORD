@@ -6,8 +6,7 @@ const fs = require('fs'),
   path = require('path'),
   assert = require('assert/strict');
 const puppeteer = require('puppeteer-core');
-const { readScore, gpifZip } = require('./helpers/export-oracle');
-const codec = require('../gpx-bcfz-runtime');
+const { readScore } = require('./helpers/export-oracle');
 const { parseMidi } = require('midi-file');
 const out = process.env.B12_TECH_RESULTS;
 let checks = 0;
@@ -454,14 +453,12 @@ const flatten = (score) =>
         const exported = await page.evaluate(async () => {
           const song = await exportStruchordFile(),
             a = gpExportBytesGP5(),
-            b = gpExportBytes(),
             m = midiExportBytes();
           return {
             song,
             gp5: Array.from(a.bytes),
-            gpx: Array.from(b.bytes),
             midi: Array.from(m.bytes),
-            reports: [a.report, b.report, m.report],
+            reports: [a.report, m.report],
             // 0.692: мини-таб в клетке рисует alphaTab (свой слой значков убран),
             // поэтому проверяем саму картинку движка, а не прежний атрибут.
             mini: (() => { const svg = document.querySelector('.tab-thumb svg'); return !!svg && svg.querySelectorAll('*').length > 20; })(),
@@ -471,15 +468,8 @@ const flatten = (score) =>
         check('miniature is drawn by alphaTab (0.692)', exported.mini);
         for (const [format, bytes] of [
           ['GP5', exported.gp5],
-          ['GPX', exported.gpx],
         ]) {
-          let score;
-          if (format === 'GPX') {
-            const file = codec
-              .readContainer(Uint8Array.from(bytes))
-              .entries.find((f) => f.name === 'score.gpif');
-            score = readScore(gpifZip(new TextDecoder().decode(file.data || file.bytes)));
-          } else score = readScore(bytes);
+          const score = readScore(bytes);
           const ns = flatten(score);
           check(format + ' note count', ns.length, 9);
           check(format + ' HO origin', ns[0].isHammerPullOrigin);
@@ -489,7 +479,7 @@ const flatten = (score) =>
           check(format + ' ghost', ns.at(-1).isGhost);
           check(format + ' staccato', ns.at(-1).isStaccato);
           check(format + ' strong accent', ns.at(-1).accentuated, 2);
-          check(format + ' vibrato', ns[6].vibrato, format === 'GP5' ? 1 : 2);
+          check(format + ' vibrato', ns[6].vibrato, 1);
           check(format + ' bend', ns[7].bendPoints.at(-1).value, 4);
           check(
             format + ' NH',
@@ -509,7 +499,7 @@ const flatten = (score) =>
         );
         check(
           'MIDI reports expression limit',
-          exported.reports[2].losses.some((x) => /приёмы/.test(x.label)),
+          exported.reports[1].losses.some((x) => /приёмы/.test(x.label)),
         );
         const file = path.join(require('os').tmpdir(), `struchord-tech-${process.pid}.struchord`);
         fs.writeFileSync(file, JSON.stringify(exported.song));

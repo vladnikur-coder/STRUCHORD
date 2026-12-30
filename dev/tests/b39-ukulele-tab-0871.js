@@ -2,8 +2,8 @@
 'use strict';
 // 0.871 · B-39 Этап 3, волна 2: укулельная таб-вставка в экспорте и Ленте.
 //
-// Проверяем на настоящих байтах: GPX (score.gpif читается независимым
-// alphaTab), GP5 (тот же alphaTab), MIDI (midi-file), а также карточки Ленты
+// Проверяем на настоящих байтах: GP5 (независимый alphaTab), MIDI
+// (midi-file), а также карточки Ленты
 // в живом jsdom. Гитара обязана остаться прежней: одна дорожка «Табы»,
 // 6 струн, без новых свойств.
 //
@@ -14,12 +14,10 @@ const path = require('path');
 const assert = require('assert');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const { parseMidi } = require('midi-file');
-const { readScore, gpifZip, notes } = require('./helpers/export-oracle');
-const codec = require('../gpx-bcfz-runtime');
+const { readScore, notes, stringsOf } = require('./helpers/export-oracle');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
-const GPIF_SRC = fs.readFileSync(path.join(ROOT, 'dev', 'gpif-writer.js'), 'utf8');
 const GP5_SRC = fs.readFileSync(path.join(ROOT, 'dev', 'gp5-writer.js'), 'utf8');
 
 let passed = 0;
@@ -48,19 +46,9 @@ function ok(msg) {
   assert(HTML.includes("else if (!legacyTrack.programs.length || legacyTrack.programs[legacyTrack.programs.length - 1].program !== program) legacyTrack.programs.push({ at, program });"),
     'ukulele MIDI track keeps a fixed GM 24 timbre');
 
-  // Рантайм и исходники писателей должны совпадать: 0.866–0.871 правили только
-  // встроенный блок, и повторная вставка теряла укулеле.
-  assert(GPIF_SRC.includes("if (instrument === 'ukulele') return ['G4', 'C4', 'E4', 'A4'];"), 'gpif source knows the ukulele tuning');
-  assert(GPIF_SRC.includes("track.part.instrument === 'ukulele' ? 'ukulele' :"), 'gpif source writes the ukulele instrument');
-  assert(GPIF_SRC.includes('<Property name="FretCount">'), 'gpif source writes FretCount for ukulele');
   assert(GP5_SRC.includes('ukulele: [67, 60, 64, 69],'), 'gp5 source knows the ukulele tuning');
   assert(GP5_SRC.includes("? 15 : 24); // ладов"), 'gp5 source writes 15 frets for ukulele');
-  const rtStart = HTML.indexOf('<script id="gpifWriterRuntime" type="text/plain">');
-  const rtEnd = HTML.indexOf('</script>', rtStart);
-  const runtime = HTML.slice(rtStart, rtEnd).replace(/<\\\//g, '</');
-  assert(runtime.includes('<Property name="FretCount">') && runtime.includes("track.part.instrument === 'ukulele' ? 'ukulele'"),
-    'embedded GPIF runtime matches its source');
-  ok('Статические инварианты 0.871: версия, дорожки по домену, MIDI-дорожки укулеле, FretCount 15, рантайм = исходник');
+  ok('Статические инварианты 0.871: версия, дорожки по домену, MIDI-дорожки укулеле, GP5-исходник укулеле');
 }
 
 // =====================================================================
@@ -122,12 +110,6 @@ async function load(value) {
   await sleep(150);
 }
 
-function gpifXml(result) {
-  const files = codec.readContainer(Uint8Array.from(result.bytes)).entries;
-  const file = files.find((f) => f.name === 'score.gpif');
-  return new TextDecoder().decode(file.data || file.bytes);
-}
-
 // midi-file отдаёт текст как latin1 — собираем исходный UTF-8.
 function midiName(text) {
   try { return Buffer.from(String(text || ''), 'latin1').toString('utf8'); } catch (_) { return String(text || ''); }
@@ -160,42 +142,19 @@ async function main() {
   // 2. Укулельная песня: GPX (GPIF), GP5 и MIDI
   // -------------------------------------------------------------------
   await load(ukeSong());
-  const gpx = w.gpExportBytes();
-  const xml = gpifXml(gpx);
-  const instrumentRefs = xml.match(/<Instrument ref="[^"]*" \/>/g) || [];
-  assert.strictEqual(instrumentRefs.length, 3, 'GPX has three tracks: guitar tab + two ukulele tunings');
-  assert(instrumentRefs[0].includes('e-gtr6'), 'guitar tab track stays a 6-string guitar');
-  assert(instrumentRefs.slice(1).every((ref) => ref.includes('ukulele')), 'ukulele inserts are ukulele tracks');
-  assert(xml.includes('<Pitches>40 45 50 55 59 64</Pitches>'), 'guitar tab keeps the song tuning');
-  assert(xml.includes('<Pitches>67 60 64 69</Pitches>'), 'High G insert writes <Pitches>67 60 64 69</Pitches>');
-  assert(xml.includes('<Pitches>50 55 59 64</Pitches>'), 'baritone cell writes <Pitches>50 55 59 64</Pitches>');
-  const fretProps = xml.match(/<Property name="FretCount">[\s\S]{0,40}?<\/Property>/g) || [];
-  assert.strictEqual(fretProps.length, 2, 'both ukulele tracks declare a fret limit');
-  assert(fretProps.every((block) => block.includes('<Fret>15</Fret>')), 'ukulele fret limit is 15 (0..15)');
-  const programs = xml.match(/<Program>\d+<\/Program>/g) || [];
-  assert.deepStrictEqual(programs, ['<Program>25</Program>', '<Program>24</Program>', '<Program>24</Program>'], 'GM 25 for guitar, GM 24 for ukulele');
-  assert(gpx.report.transferred.some((t) => /Табы \(укулеле/.test(t.label)), 'report names the ukulele tab track');
 
-  // Независимый alphaTab читает наш GPIF: 4 струны и 15 ладов.
-  // Имена дорожек oracle декодирует как windows-1251, поэтому опознаём
-  // укулельные дорожки по числу струн в строе, а не по названию.
-  const gpifScore = readScore(gpifZip(xml));
-  const stringsOf = (track) => track.staves[0].tuning.length;
-  const ukeStaves = gpifScore.tracks.filter((track) => stringsOf(track) === 4);
-  assert.strictEqual(ukeStaves.length, 2, 'alphaTab sees two 4-string ukulele tab tracks');
-  assert.strictEqual(gpifScore.tracks.filter((track) => stringsOf(track) === 6).length, 1, 'alphaTab sees the 6-string guitar tab');
-  const gpifNotes = notes(gpifScore).filter((n) => n.string >= 1);
-  assert(gpifNotes.some((n) => n.pitch === 67), 'alphaTab finds G4 from the High G insert');
-  assert(gpifNotes.some((n) => n.pitch === 60), 'alphaTab finds the baritone cell note');
 
   // GP5: тот же независимый alphaTab.
   const gp5 = w.gpExportBytesGP5();
   const gp5Score = readScore(Uint8Array.from(gp5.bytes));
   assert.strictEqual(gp5Score.tracks.length, 3, 'GP5 has three tracks');
-  assert.strictEqual(gp5Score.tracks.filter((track) => stringsOf(track) === 4).length, 2, 'GP5 has two 4-string ukulele tab tracks');
+  assert.strictEqual(gp5Score.tracks.filter((track) => (track.staves[0].tuning || []).length === 4).length, 2, 'GP5 has two 4-string ukulele tab tracks');
   assert.strictEqual(gp5Score.tracks[0].staves[0].tuning.length, 6, 'GP5 guitar tab keeps 6 strings');
-  assert.strictEqual(gp5Score.tracks.filter((track) => stringsOf(track) === 4)[0].staves[0].tuning[0], 69,
+  assert.strictEqual(gp5Score.tracks.filter((track) => (track.staves[0].tuning || []).length === 4)[0].staves[0].tuning[0], 69,
     'GP5 High G neck is A4/E4/C4/G4 (alphaTab нормализует строй сверху вниз)');
+  const gp5Notes = notes(gp5Score).filter((n) => n.string >= 1);
+  assert(gp5Notes.some((n) => n.pitch === 67), 'GP5 finds G4 from the High G insert');
+  assert(gp5Notes.some((n) => n.pitch === 60), 'GP5 finds the baritone cell note');
 
   // MIDI: свои дорожки, GM 24 и верные высоты (раньше считались по гитаре).
   const midi = w.midiExportBytes();
@@ -207,7 +166,7 @@ async function main() {
   assert.deepStrictEqual(ukulelePitches, [60, 62, 67, 67, 71], 'ukulele MIDI pitches are G4/C4/E4/A4 based, not guitar-based');
   const guitarPitches = midiNotes(midi.bytes).filter((n) => midiTrackNames[n.track] === 'Песня').map((n) => n.pitch).sort((a, b) => a - b);
   assert.deepStrictEqual(guitarPitches, [40, 51, 67], 'guitar inserts keep E2, D3+1 (cell) and E4+3 — прежний строй песни');
-  ok('Укулельная песня: GPX (3 дорожки, FretCount 15, GM 24), GP5 (4 струны), MIDI (GM 24 и верные высоты)');
+  ok('Укулельная песня: GP5 (3 дорожки, 4 струны, высоты G4/C4), MIDI (GM 24 и верные высоты)');
 }
 
 main()
@@ -217,19 +176,13 @@ main()
     // -----------------------------------------------------------------
     return (async () => {
       await load(guitarSong());
-      const gpx = w.gpExportBytes();
-      const xml = gpifXml(gpx);
-      const refs = xml.match(/<Instrument ref="[^"]*" \/>/g) || [];
-      assert.deepStrictEqual(refs, ['<Instrument ref="e-gtr6" />'], 'guitar-only song keeps a single tab track');
-      assert(!xml.includes('FretCount'), 'guitar-only song gains no new GPIF properties');
-      assert(!xml.includes('ukulele'), 'guitar-only song has no ukulele tracks');
-      assert(!gpx.report.transferred.some((t) => /укулеле/.test(t.label)), 'report stays clean for guitar-only songs');
+
       const gp5Score = readScore(Uint8Array.from(w.gpExportBytesGP5().bytes));
       assert.strictEqual(gp5Score.tracks.length, 1, 'GP5 guitar-only keeps one track');
       assert.strictEqual(gp5Score.tracks[0].staves[0].tuning.length, 6, 'GP5 guitar-only keeps 6 strings');
       const midiTrackNames = parseMidi(w.midiExportBytes().bytes).tracks.map((t) => { const e = t.find((x) => x.type === 'trackName'); return e ? midiName(e.text) : ''; });
       assert(!midiTrackNames.some((n) => /укулеле/.test(n)), 'MIDI adds no ukulele track for guitar-only songs');
-      ok('Гитара без укулеле: одна дорожка «Табы», 6 струн, без FretCount и без укулельных дорожек');
+      ok('Гитара без укулеле: одна дорожка «Табы», 6 струн и без укулельных дорожек');
     })();
   })
   .then(() => {

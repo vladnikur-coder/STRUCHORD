@@ -51,9 +51,9 @@ const bundle=`(()=>{
   const ctx=getAudioContext();await ctx.resume();window.__soundMeter.mark();
   StruChordAudio.scheduleEvent(ctx,s,sq,q[0],0,ctx.currentTime+.1,2,120,'4/4');const played=window.__soundMeter.since().notes;
   const parts=StruChordExport.buildParts({sections,globalKey,globalTimeSig}), gpParts=StruChordExport.buildParts({sections,globalKey,globalTimeSig},{gp5:true});
-  const midi=window.midiExportBytes(), gp5=window.gpExportBytesGP5(), gpx=window.gpExportBytes();
+  const midi=window.midiExportBytes(), gp5=window.gpExportBytesGP5();
   StruChordAudio.stopAll();window.StruChordAccomp=original;StruChordAudio.setPatternPlanner(original.plan);
-  return {planned,exported,played,calls,rolls:parts[0].pitchRolls[s.id],gpRolls:gpParts[0].rolls[s.id],midi:Array.from(midi.bytes),gp5:Array.from(gp5.bytes),gpx:Array.from(gpx.bytes),gp5Report:gp5.report,gpxReport:gpx.report,cell,sections:JSON.parse(JSON.stringify(sections))};
+  return {planned,exported,played,calls,rolls:parts[0].pitchRolls[s.id],gpRolls:gpParts[0].rolls[s.id],midi:Array.from(midi.bytes),gp5:Array.from(gp5.bytes),gp5Report:gp5.report,cell,sections:JSON.parse(JSON.stringify(sections))};
  });
  assert(result.planned.length>0);assert.deepStrictEqual(result.exported,result.planned);assert.strictEqual(result.played,result.planned.reduce((n,s)=>n+s.notes.length,0),'audio scheduled each generated note');
  assert(result.calls.filter(x=>!x.fallback).length>=4,'prototype path exercised');
@@ -76,15 +76,14 @@ const bundle=`(()=>{
  assert.strictEqual(midiDur.length,expected.length);
  const expectedDur=expected.map(e=>[Math.round(e[0]*midi.header.ticksPerBeat),e[2],Math.round(e[1]*midi.header.ticksPerBeat)]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
  for(let i=0;i<expectedDur.length;i++){assert.strictEqual(midiDur[i][0],expectedDur[i][0]);assert.strictEqual(midiDur[i][1],expectedDur[i][1]);assert(Math.abs(midiDur[i][2]-expectedDur[i][2])<=1,`MIDI duration: actual ${midiDur[i][2]}, expected ${expectedDur[i][2]}, event ${i}`);}
- const {readScore,gpifZip,notes}=require('./helpers/export-oracle'),codec=require('../gpx-bcfz-runtime');
- const entry=codec.readContainer(Uint8Array.from(result.gpx)).entries.find(e=>e.name==='score.gpif');
- const gp5=readScore(result.gp5),gpx=readScore(gpifZip(new TextDecoder().decode(entry.data||entry.bytes)));
- for(const [name,score] of [['GP5',gp5],['GPX',gpx]]){
+ const {readScore,notes}=require('./helpers/export-oracle');
+ const gp5=readScore(result.gp5);
+ for(const [name,score] of [['GP5',gp5]]){
    const actualPitches=notes(score,score.tracks[0].name).filter(n=>!n.tie).map(n=>n.pitch).sort((a,b)=>a-b);
    const expectedPitches=result.rolls.map(n=>n.pitch).sort((a,b)=>a-b);
    assert.deepStrictEqual(actualPitches,expectedPitches,name+' written attacks preserve pitches');
    if(name==='GP5') assert(!result.gp5Report.losses.some(x=>/оба голоса такта заняты/.test(x.label)),'two-hand test should not lose a voice');
    console.log(name+' written pitches match');
  }
- assert.deepStrictEqual(errors,[]);console.log(`Experimental browser injection: ${result.played} notes scheduled; real MIDI, GP5 and GPX checked; application unchanged`);
+ assert.deepStrictEqual(errors,[]);console.log(`Experimental browser injection: ${result.played} notes scheduled; real MIDI and GP5 checked; application unchanged`);
  }finally{await closeBrowser(browser)}})().catch(e=>{console.error(e);process.exit(1)});

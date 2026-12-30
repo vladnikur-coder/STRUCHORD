@@ -2,7 +2,7 @@
 // 0.866 · B-39 Укулеле (Этап 1): приёмочный тест на реальном коде STRUCHORD.html и keyboard-accompaniment.js.
 // Чистый Node + vm (без внешних зависимостей): проверяет модель дорожек, строгую санитизацию,
 // 4 фиксированных строя и ре-энтратный бас, генератор/анализатор/SVG 4-струнных аппликатур,
-// по-дорожечный ритм и 4 пресета укулеле, аудио-частоты нейлонового щипка и 4-струнный экспорт GP5/GPIF/MIDI.
+// по-дорожечный ритм и 4 пресета укулеле, аудио-частоты нейлонового щипка и 4-струнный экспорт GP5/MIDI.
 
 const assert = require('assert');
 const fs = require('fs');
@@ -531,17 +531,14 @@ const tuningCode = sliceBetween(
 }
 
 // =====================================================================
-// 6. Реальный 4-струнный экспорт GP5 (бинарник), GPIF (XML) и MIDI (GM 24)
+// 6. Реальный 4-струнный экспорт GP5 (бинарник) и MIDI (GM 24)
 // =====================================================================
 {
   const { sb: esb } = createSandbox();
   const gp5Code = extractInertScript('gp5WriterRuntime');
-  const gpifCode = extractInertScript('gpifWriterRuntime');
   vm.runInContext(gp5Code, esb);
-  vm.runInContext(gpifCode, esb);
 
   assert(esb.StruchordGp5Writer && typeof esb.StruchordGp5Writer.writeGP5 === 'function', 'StruchordGp5Writer.writeGP5 loaded');
-  assert(esb.StruchordGpifWriter && typeof esb.StruchordGpifWriter.writeGPIF === 'function', 'StruchordGpifWriter.writeGPIF loaded');
 
   const ukeSongModel = {
     meta: { title: 'Ukulele Test' },
@@ -574,23 +571,26 @@ const tuningCode = sliceBetween(
   assert(gp5Code.includes('ukulele: [67, 60, 64, 69]'), 'GP5 DEFAULT_TUNINGS.ukulele = [67, 60, 64, 69]');
   assert(gp5Code.includes("track.part.instrument === 'ukulele' ? 15 : 24"), 'GP5 writes 15 frets for ukulele');
 
-  // GPIF (GPX) XML файл (High-G + Baritone)
-  const gpifRes = esb.StruchordGpifWriter.writeGPIF(ukeSongModel);
-  const gpifXml = typeof gpifRes === 'string' ? gpifRes : gpifRes.text;
-  assert(typeof gpifXml === 'string' && gpifXml.includes('<GPIF>'), 'GPIF XML generated');
-  assert(gpifXml.includes('<Pitches>67 60 64 69</Pitches>'), 'GPIF writes 4-string High-G tuning <Pitches>67 60 64 69</Pitches>');
-  assert(gpifXml.includes('<Instrument ref="ukulele" />'), 'GPIF writes <Instrument ref="ukulele" />');
-  assert(gpifXml.includes('<Program>24</Program>'), 'GPIF writes GM <Program>24</Program>');
+  // Чтение того же GP5 независимым оракулом: 4 струны, строй и GM-программа
+  const { readScore } = require('./helpers/export-oracle');
+  const gp5Score = readScore(gp5Bytes);
+  const ukeTrack = gp5Score.tracks.find((t) => t.staves && t.staves[0] && (t.staves[0].tuning || []).length === 4);
+  assert(ukeTrack, 'GP5 has a 4-string ukulele track');
+  assert.strictEqual(ukeTrack.staves[0].tuning.join(','), '69,64,60,67', 'GP5 writes 4-string High-G tuning (69 64 60 67)');
+  assert.strictEqual(ukeTrack.playbackInfo && ukeTrack.playbackInfo.program, 24, 'GP5 writes GM program 24');
 
   const bariModel = JSON.parse(JSON.stringify(ukeSongModel));
   bariModel.parts[0].tuning = ['D3', 'G3', 'B3', 'E4'];
-  const bariGpif = esb.StruchordGpifWriter.writeGPIF(bariModel).text;
-  assert(bariGpif.includes('<Pitches>50 55 59 64</Pitches>'), 'GPIF writes 4-string Baritone tuning <Pitches>50 55 59 64</Pitches>');
+  const bariRes = esb.StruchordGp5Writer.writeGP5(bariModel);
+  const bariBytes = bariRes instanceof Uint8Array ? bariRes : bariRes.bytes;
+  const bariTrack = readScore(bariBytes).tracks.find((t) => t.staves && t.staves[0] && (t.staves[0].tuning || []).length === 4);
+  assert(bariTrack, 'GP5 baritone model has a 4-string track');
+  assert.strictEqual(bariTrack.staves[0].tuning.join(','), '64,59,55,50', 'GP5 writes 4-string Baritone tuning (64 59 55 50)');
 
-  // Общая таблица GM_PROGRAM для GP5 / GPX / MIDI
+  // Общая таблица GM_PROGRAM для GP5 / MIDI
   assert(HTML.includes('var GM_PROGRAM = { keys: 0, guitar: 25, ukulele: 24 };'), 'GM_PROGRAM maps ukulele to 24 (Acoustic Nylon)');
 
-  ok('4-струнный экспорт: GP5 бинарник, GPIF XML (<Pitches>67 60 64 69, FretCount 15, Program 24) и MIDI GM 24');
+  ok('4-струнный экспорт: GP5 бинарник (строй High-G 69 64 60 67 и баритон 64 59 55 50, FretCount 15, Program 24) и MIDI GM 24');
 }
 
 console.log(`\nB-39 Ukulele 0.866 acceptance: ${passed} groups passed, 0 failed.`);

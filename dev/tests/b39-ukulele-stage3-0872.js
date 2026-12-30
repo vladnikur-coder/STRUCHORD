@@ -19,7 +19,7 @@ const path = require('path');
 const assert = require('assert');
 const crypto = require('crypto');
 const { JSDOM, VirtualConsole } = require('jsdom');
-const codec = require('../gpx-bcfz-runtime');
+const { readScore } = require('./helpers/export-oracle');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'STRUCHORD.html'), 'utf8');
@@ -97,13 +97,6 @@ function baseSong(title, sections, parts) {
     globalKey: 'C', keyMode: 'manual', tuning: 'e-std', tuningNotes: null,
     parts: parts || [], sections,
   };
-}
-
-function gpxXml(w) {
-  const result = w.gpExportBytes();
-  const files = codec.readContainer(Uint8Array.from(result.bytes)).entries;
-  const file = files.find((f) => f.name === 'score.gpif');
-  return new TextDecoder().decode(file.data || file.bytes);
 }
 
 async function main() {
@@ -205,8 +198,10 @@ async function main() {
       w.loadSong(0);
       await sleep(180);
       assert.strictEqual(w.partActivePart().tuning, tuning, `${tuning}: строй не сброшен при загрузке`);
-      const xml = gpxXml(w);
-      assert(new RegExp('<Pitches>' + pitches + '</Pitches>').test(xml), `${tuning}: GPX пишет <Pitches>${pitches}</Pitches>`);
+      const gp5Score = readScore(Uint8Array.from(w.gpExportBytesGP5().bytes));
+      const reversed = pitches.split(' ').reverse().join(',');
+      assert(gp5Score.tracks.some((t) => t.staves[0].tuning.length === 4 && t.staves[0].tuning.join(',') === reversed),
+        `${tuning}: GP5 пишет строй (${reversed})`);
 
       const saving = w.saveCurrentSong();
       if (saving && typeof saving.then === 'function') await saving;
@@ -217,7 +212,7 @@ async function main() {
       await sleep(150);
       assert.strictEqual(w.partActivePart().tuning, tuning, `${tuning}: строй пережил перезагрузку файла`);
     }
-    ok('Четыре строя укулеле: загрузка → GPX → сохранение → перезагрузка, ничего не откатывается в High G');
+    ok('Четыре строя укулеле: загрузка → GP5 → сохранение → перезагрузка, ничего не откатывается в High G');
     dom.window.close();
   }
 

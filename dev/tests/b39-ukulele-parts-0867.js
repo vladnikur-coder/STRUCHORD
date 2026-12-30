@@ -2,7 +2,7 @@
 // 0.867 · B-39 Укулеле (Этап 2 «Партии»): приёмочный тест на реальном коде STRUCHORD.html.
 // Чистый Node + vm (без внешних зависимостей): 4-струнный домен «Партий»,
 // четыре фиксированных строя, потолок лада 15, запрет своего строя,
-// нотация/гриф/звук и 4-струнный GPIF-экспорт с GM 24.
+// нотация/гриф/звук и 4-струнный GP5-экспорт с GM 24.
 
 const assert = require('assert');
 const fs = require('fs');
@@ -171,8 +171,8 @@ function loadPartModel(sb) {
     'sanitizer caps ukulele part frets at 15');
   assert(HTML.includes('inst === \'ukulele\' ? 24 : 0'), 'MIDI export uses GM 24 for ukulele parts');
   assert(
-    (HTML.match(/instrument === 'ukulele' \? 24 : null/g) || []).length === 2,
-    'GP5 and GPX/GPIF export default to GM 24 for ukulele parts'
+    (HTML.match(/instrument === 'ukulele' \? 24 : null/g) || []).length === 1,
+    'GP5 export defaults to GM 24 for ukulele parts'
   );
   ok('Статические инварианты 0.867: версия, SW, таблица строёв, UI, санитайзер и GM 24');
 }
@@ -273,7 +273,7 @@ function loadPartModel(sb) {
 }
 
 // =====================================================================
-// 5. Экспорт: 4-струнный GPIF с GM 24
+// 5. Экспорт: 4-струнный GP5 с GM 24
 // =====================================================================
 {
   const sb = makeSandbox();
@@ -281,9 +281,9 @@ function loadPartModel(sb) {
   const bari = H(sb.partTuningNotes({ instrument: 'ukulele', tuning: 'uke-baritone' }));
   assert.deepStrictEqual(H(bari), ['D3', 'G3', 'B3', 'E4']);
 
-  const gpifCode = extractInertScript('gpifWriterRuntime');
-  vm.runInContext(gpifCode, sb);
-  assert(sb.StruchordGpifWriter && typeof sb.StruchordGpifWriter.writeGPIF === 'function', 'gpif writer loaded');
+  const gp5Code = extractInertScript('gp5WriterRuntime');
+  vm.runInContext(gp5Code, sb);
+  assert(sb.StruchordGp5Writer && typeof sb.StruchordGp5Writer.writeGP5 === 'function', 'gp5 writer loaded');
 
   const model = {
     meta: { title: 'Ukulele parts' },
@@ -304,14 +304,16 @@ function loadPartModel(sb) {
       ],
     }],
   };
-  const res = sb.StruchordGpifWriter.writeGPIF(model);
-  const xml = typeof res === 'string' ? res : res.text;
-  assert(typeof xml === 'string' && xml.includes('<GPIF>'), 'GPIF XML built');
-  assert(xml.includes('<Pitches>50 55 59 64</Pitches>'), 'GPIF writes Baritone ukulele <Pitches>50 55 59 64</Pitches>');
-  assert(xml.includes('<Instrument ref="ukulele" />'), 'GPIF writes <Instrument ref="ukulele" />');
-  assert(xml.includes('<Program>24</Program>'), 'GPIF writes GM 24 (Nylon Guitar)');
+  const res = sb.StruchordGp5Writer.writeGP5(model);
+  const bytes = res instanceof Uint8Array ? res : res.bytes;
+  assert(bytes instanceof Uint8Array && bytes.length > 100, `GP5 binary built (${bytes.length} bytes)`);
+  const { readScore } = require('./helpers/export-oracle');
+  const track = readScore(bytes).tracks.find((t) => t.staves && t.staves[0] && (t.staves[0].tuning || []).length === 4);
+  assert(track, 'GP5 has a 4-string ukulele track');
+  assert.strictEqual(track.staves[0].tuning.join(','), '64,59,55,50', 'GP5 writes Baritone ukulele tuning (64 59 55 50)');
+  assert.strictEqual(track.playbackInfo && track.playbackInfo.program, 24, 'GP5 writes GM 24 (Nylon Guitar)');
 
-  ok('4-струнный GPIF-экспорт: баритон 50 55 59 64, ref="ukulele", GM 24');
+  ok('4-струнный GP5-экспорт: баритон 64 59 55 50, GM 24');
 }
 
 console.log(`\nB-39 Ukulele Parts 0.867 acceptance: ${passed} groups passed, 0 failed.`);

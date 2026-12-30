@@ -2,8 +2,7 @@
 // E4: настоящие экспортные байты читаются независимым alphaTab, не импортом приложения.
 const fs = require('fs'), path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
-const { readScore, gpifZip, notes } = require('./helpers/export-oracle');
-const codec = require('../gpx-bcfz-runtime');
+const { readScore, notes } = require('./helpers/export-oracle');
 const root = path.resolve(__dirname, '../..');
 const output = process.env.B12_E4_RESULTS ? path.resolve(process.env.B12_E4_RESULTS) : null;
 const measurements = [];
@@ -33,23 +32,16 @@ function song(tuning = 'e-std') {
 async function load(value) {
   w.localStorage.setItem('struchord_songs', JSON.stringify([value])); w.loadSong(0); await sleep(100);
 }
-function xmlOf(result) {
-  const files = codec.readContainer(Uint8Array.from(result.bytes)).entries;
-  const file = files.find(f => f.name === 'score.gpif');
-  return new TextDecoder().decode(file.data || file.bytes);
-}
 function midiEvents(midi) { return midi.tracks.flatMap((track,index) => { let at = 0; return track.map(e => { at += e.deltaTime; return { ...e, at, track: index }; }); }); }
 async function artifacts(name) {
   if (!output) return;
-  const source = await w.exportStruchordFile(), gp5 = w.gpExportBytesGP5(), gpx = w.gpExportBytes(), midi = w.midiExportBytes();
-  const xml = xmlOf(gpx);
+  const source = await w.exportStruchordFile(), gp5 = w.gpExportBytesGP5(), midi = w.midiExportBytes();
   const dump = {};
   fs.writeFileSync(path.join(output, name + '.struchord'), JSON.stringify(source, null, 2));
-  for (const [ext, result] of Object.entries({ gp5, gpx, mid: midi })) fs.writeFileSync(path.join(output, `${name}.${ext}`), Buffer.from(result.bytes));
-  fs.writeFileSync(path.join(output, name + '.score.gpif'), xml);
-  for (const [ext, result] of Object.entries({ gp5, gpx })) {
-    const score = readScore(ext === 'gpx' ? gpifZip(xml) : result.bytes);
-    dump[ext] = { method: ext === 'gp5' ? 'alphaTab 1.8.4: original GP5 bytes' : 'alphaTab 1.8.4: original score.gpif in independent GP7 ZIP wrapper (not a GPX container test)',
+  for (const [ext, result] of Object.entries({ gp5, mid: midi })) fs.writeFileSync(path.join(output, `${name}.${ext}`), Buffer.from(result.bytes));
+  for (const [ext, result] of Object.entries({ gp5 })) {
+    const score = readScore(result.bytes);
+    dump[ext] = { method: 'alphaTab 1.8.4: original GP5 bytes',
       bars: score.masterBars.length, tuning: score.tracks.map(t => t.staves[0].tuning), notes: notes(score), report: result.report };
   }
   dump.midi = { method: 'midi-file 1.2.4 independent SMF parser', parsed: require('midi-file').parseMidi(midi.bytes), report: midi.report };
@@ -63,10 +55,9 @@ async function main() {
     await load(value);
     const snapshot = () => w.eval('JSON.stringify({sections, tuning: songTuningNotes(), parts: songParts})');
     const before = snapshot();
-    for (const format of ['GP5', 'GPX']) {
-      const result = format === 'GP5' ? w.gpExportBytesGP5() : w.gpExportBytes();
-      const xml = format === 'GPX' ? xmlOf(result) : null;
-      const score = readScore(xml ? gpifZip(xml) : result.bytes), list = notes(score);
+    for (const format of ['GP5']) {
+      const result = w.gpExportBytesGP5();
+      const score = readScore(result.bytes), list = notes(score);
       console.log('oracle', format, tuning, JSON.stringify(list));
       check(`${format} ${tuning}: 6 нот`, list.length === 6);
       check(`${format} ${tuning}: все струны (alphaTab 1=низкая)`, list.map(n => n.string).join() === '1,2,3,4,5,6');
@@ -100,9 +91,9 @@ async function main() {
       { start: 3.25, dur: .0625, triplet: true, string: 5, fret: 24 },
     ];
     await load(value);
-    for (const format of ['GP5', 'GPX']) {
-      const result = format === 'GP5' ? w.gpExportBytesGP5() : w.gpExportBytes();
-      const score = readScore(format === 'GPX' ? gpifZip(xmlOf(result)) : result.bytes), list = notes(score).filter(n => !n.tie);
+    for (const format of ['GP5']) {
+      const result = w.gpExportBytesGP5();
+      const score = readScore(result.bytes), list = notes(score).filter(n => !n.tie);
       check(`${format}: пауза не стала нотой`, list.length === 6, JSON.stringify(list));
       check(`${format}: точные начала триолей/паузы`, list.map(n => n.start).join() === '0,1920,2240,2560,2880,3120', JSON.stringify(list));
       check(`${format}: точка и 1/64-триоль`, list.map(n => n.dur).join() === '1440,320,320,320,90,40');
@@ -119,9 +110,9 @@ async function main() {
     value.sections[0].bpm = 90;
     value.sections.push({ ...clone(value.sections[0]), id: 201, bpm: null, timeSig: '4/4', squares: [{ id: 202, type: 'tab', beats: 4, events: [], notes: [{ start: 0, dur: 1, string: 5, fret: 0 }] }] });
     await load(value);
-    for (const format of ['GP5', 'GPX']) {
-      const result = format === 'GP5' ? w.gpExportBytesGP5() : w.gpExportBytes();
-      const score = readScore(format === 'GPX' ? gpifZip(xmlOf(result)) : result.bytes), list = notes(score);
+    for (const format of ['GP5']) {
+      const result = w.gpExportBytesGP5();
+      const score = readScore(result.bytes), list = notes(score);
       check(`${format}: 6/8 четверти, не восьмые`, list.slice(0,3).every(n => n.dur === 960) && list.map(n => n.start).join() === '0,960,1920,0');
       check(`${format}: 2 такта разных размеров`, score.masterBars.length === 2 && score.masterBars[0].timeSignatureNumerator === 6 && score.masterBars[1].timeSignatureNumerator === 4);
       console.log('tempo oracle', format, score.masterBars.map(b => b.tempoAutomations.map(t => t.value)));
@@ -135,9 +126,8 @@ async function main() {
   await test('повторы', async () => {
     const value = song(); value.sections[0].repeat = 2; value.sections[0].squares[0].repeat = 2;
     await load(value);
-    const gp5 = readScore(w.gpExportBytesGP5().bytes), gpx = readScore(gpifZip(xmlOf(w.gpExportBytes())));
+    const gp5 = readScore(w.gpExportBytesGP5().bytes);
     check('GP5: квадрат развёрнут, секция — нативный повтор', gp5.masterBars.length === 4 && notes(gp5).length === 12 && gp5.masterBars[3].repeatCount === 2);
-    check('GPX: оба повтора развёрнуты без потерь', gpx.masterBars.length === 8 && notes(gpx).length === 24);
     w.eval('playbackState.isLooping = true');
     const midi = require('midi-file').parseMidi(w.midiExportBytes().bytes);
     check('MIDI: 24 ноты, даже при включённом Loop конечен', midiEvents(midi).filter(e => e.type === 'noteOn').length === 24);
@@ -153,16 +143,12 @@ async function main() {
       { id: 502, name: 'Muted drums', instrument: 'drums', pitchRolls: { 101: [{ start: 0, dur: 1, pitch: 36 }] }, mix: { mute: true } },
     ];
     await load(value);
-    for (const format of ['GP5', 'GPX']) {
-      const result = format === 'GP5' ? w.gpExportBytesGP5() : w.gpExportBytes();
-      const score = readScore(format === 'GPX' ? gpifZip(xmlOf(result)) : result.bytes);
+    for (const format of ['GP5']) {
+      const result = w.gpExportBytesGP5();
+      const score = readScore(result.bytes);
       check(`${format}: 3 такта на каждой из 4 дорожек`, score.masterBars.length === 3 && score.tracks.length === 4 && score.tracks.every(t => t.staves[0].bars.length === 3));
       const tab = notes({ tracks: [score.tracks[3]] }), accomp = notes({ tracks: [score.tracks[2]] });
       check(`${format}: TAB ровно 4 ноты, аккомпанемент не дублирует его`, tab.length === 4 && accomp.length === 6 && accomp.every(n => n.bar === 1));
-      if (format === 'GPX') {
-        const xml = new JSDOM(xmlOf(result), { contentType: 'text/xml' });
-        check('GPIF: в MasterBar ровно 4 ссылки, все уникальные', [...xml.window.document.querySelectorAll('MasterBars > MasterBar > Bars')].every(n => n.textContent.trim().split(/\s+/).length === 4)); xml.window.close();
-      }
     }
     await artifacts('tab-em-silence');
     const result = w.midiExportBytes(), midi = require('midi-file').parseMidi(result.bytes), events = midiEvents(midi);
@@ -192,9 +178,9 @@ async function main() {
   await test('лига через тактовую черту', async () => {
     const value = song(); value.sections[0].squares[0].notes = [{ start: 3, dur: 2, string: 0, fret: 7 }];
     await load(value);
-    for (const format of ['GP5', 'GPX']) {
-      const result = format === 'GP5' ? w.gpExportBytesGP5() : w.gpExportBytes();
-      const list = notes(readScore(format === 'GPX' ? gpifZip(xmlOf(result)) : result.bytes));
+    for (const format of ['GP5']) {
+      const result = w.gpExportBytesGP5();
+      const list = notes(readScore(result.bytes));
       check(`${format}: отчёт считает 1 атаку и 2 нотных знака`, result.report.stats.notes === 1 && result.report.stats.noteheads === 2);
       check(`${format}: нота через черту — 2 фрагмента, второй связан`, list.length === 2 && list[0].start === 2880 && list[1].bar === 1 && list[1].tie && list.every(n => n.pitch === 47));
     }
@@ -202,9 +188,9 @@ async function main() {
   await test('T17: вставка после 16 долей аккордов', async () => {
     const value = song(); value.sections[0].squares.unshift({ id: 200, events: Array.from({ length: 4 }, () => ({ chord: 'Em', span: 4 })) });
     await load(value);
-    for (const format of ['GP5', 'GPX']) {
-      const result = format === 'GP5' ? w.gpExportBytesGP5() : w.gpExportBytes();
-      const score = readScore(format === 'GPX' ? gpifZip(xmlOf(result)) : result.bytes);
+    for (const format of ['GP5']) {
+      const result = w.gpExportBytesGP5();
+      const score = readScore(result.bytes);
       const tab = notes({ tracks: [score.tracks[score.tracks.length - 1]] });
       check(`${format}: TAB начинается на 5-м такте и содержит 6 нот`, score.masterBars.length === 6 && tab.length === 6 && tab[0].bar === 4 && tab[0].start === 0);
     }

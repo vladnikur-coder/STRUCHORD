@@ -29,7 +29,7 @@ const path = require('path');
 const htmlPath = path.join(__dirname, '..', '..', 'STRUCHORD.html');
 const checkOnly = process.argv.includes('--check');
 
-const INERT_BLOCK_IDS = ["gpxBcfzRuntime", "gp5WriterRuntime", "gpifWriterRuntime", "gp78ZipRuntime", "midiRuntime", "alphaTabRuntime"];
+const INERT_BLOCK_IDS = ["gpxBcfzRuntime", "gp5WriterRuntime", "gp78ZipRuntime", "midiRuntime", "alphaTabRuntime"]; // 0.1030: gpifWriterRuntime убран вместе с экспортом GP6/GP7
 const INERT = new RegExp(
   `(<script id="(?:${INERT_BLOCK_IDS.join("|")})" type="text/plain">)([\\s\\S]*?)(</script>)`,
   'g'

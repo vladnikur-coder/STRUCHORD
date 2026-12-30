@@ -50,18 +50,19 @@ const ok = (name, cond, extra = '') => {
     HTMLAnchorElement.prototype.click = function () { if (this.download) window.__downloadName = this.download; };
   });
 
-  // 1. Окно выбора формата (берём сам диалог по его кнопке, не шаблон боя в DOM; набор форматов в разных сборках 4 или 5).
+  // 1. Окно выбора формата (берём сам диалог по его кнопке, не шаблон боя в DOM; GP6/GP7 убраны в 0.1030 — остался только GP5).
   await page.click('.toolbar button[onclick="exportSong()"]');
   await page.waitForSelector('#gpExportGp5Btn', { timeout: 15000 });
   ok('кнопка «Экспорт» открывает окно с пунктом Guitar Pro 5', true);
   const dialogInfo = await page.$eval('#gpExportGp5Btn', (btn) => {
     const modal = btn.closest('.strum-modal-content');
     const ids = [...modal.querySelectorAll('button')].map((b) => b.id);
-    const must = ['gpExportStruchordBtn', 'gpExportGpBtn', 'gpExportGp5Btn', 'gpExportMidiBtn', 'gpExportCancelBtn'];
+    const must = ['gpExportStruchordBtn', 'gpExportGp5Btn', 'gpExportMidiBtn', 'gpExportCancelBtn'];
     return { text: modal.textContent, buttons: ids, okButtons: must.every((id) => ids.includes(id)) && ids.every((id) => /^gpExport\w+Btn$/.test(id)) };
   });
-  ok('в окне форматы STRUCHORD, Guitar Pro 6 (.gpx), Guitar Pro 5 (.gp5), MIDI и «Отмена»',
-    /STRUCHORD/.test(dialogInfo.text) && /Guitar Pro 6/.test(dialogInfo.text) && /Guitar Pro 5/.test(dialogInfo.text) &&
+  ok('в окне форматы STRUCHORD, Guitar Pro 5 (.gp5), MIDI и «Отмена»; GP6/GP7 убраны',
+    /STRUCHORD/.test(dialogInfo.text) && /Guitar Pro 5/.test(dialogInfo.text) &&
+    !/Guitar Pro 6/.test(dialogInfo.text) && !/Guitar Pro 7/.test(dialogInfo.text) &&
     /MIDI/.test(dialogInfo.text) && dialogInfo.okButtons,
     dialogInfo.buttons.join(', '));
 
