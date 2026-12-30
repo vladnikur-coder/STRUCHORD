@@ -17326,7 +17326,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1030</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1031</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -19548,7 +19548,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
       writeBend(writer, bend === true ? 0.5 : bend);
     }
     if (flags1 & 0x40) {
-      const stroke = clamp(Math.round(Number(value('stroke') || value('rasgueado') || 3)), 1, 4);
+      const stroke = clamp(Math.round(Number(value('stroke') || value('rasgueado') || 3)), 1, 6);
       const source = sources.find((item) => item.strokeUp !== undefined) || {};
       writer.i8(source.strokeUp ? stroke : 0);
       writer.i8(source.strokeUp ? 0 : stroke);
@@ -19621,7 +19621,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
     if (!duration) return;
     const hasTuplet = duration.tuplet > 0;
     const effects = beat.notes.some((note) => note.source
-      && (note.source.staccato || note.source.tenuto || note.source.slap || note.source.rasgueado
+      && (note.source.staccato || note.source.tenuto || note.source.slap || note.source.rasgueado || note.source.stroke
         || note.source.vibrato || note.source.fadeIn || note.source.pickStroke || note.source.tremoloBar));
     writer.u8((duration.dots ? 0x01 : 0) | (effects ? 0x08 : 0) | (hasTuplet ? 0x20 : 0) | (change ? 0x10 : 0));
     writer.i8(duration.code);
@@ -95294,7 +95294,9 @@ toggleTimeAndBeats();
         if (stats.guitarOwnMeter && typeof gpExportLoss === 'function') {
           gpExportLoss(report,'Гитара: собственный размер ячейки перенесён приближённо в размер секции',stats.guitarOwnMeter);
         }
-        if (stats.guitarBrush && typeof gpExportLoss === 'function') {
+        if (stats.guitarBrush && typeof gpExportLoss === 'function' && !opts.gp5) {
+          // В GP5 направление и разнос уезжают стрелкой удара (stroke) с
+          // длительностью шага боя — Guitar Pro сам разнесёт струны при игре.
           gpExportLoss(report,'Гитара: направление и разнос струн удара не перенесены; ноты записаны одновременно',stats.guitarBrush);
         }
         if (stats.guitarDead && typeof gpExportLoss === 'function') {
@@ -95452,8 +95454,10 @@ toggleTimeAndBeats();
           if (quarters && !writer.durationCode(dur / 4)) {
             dur = writer.durationParts(dur)[0].units * 4;
           }
-          notes.push({ ...note, bar, start: start * factor, dur: dur * factor,
-            tieDestination: tail || note.tieDestination === true, tieOrigin: remaining > dur + 1e-7 || note.tieOrigin === true });
+          const fragment = { ...note, bar, start: start * factor, dur: dur * factor,
+            tieDestination: tail || note.tieDestination === true, tieOrigin: remaining > dur + 1e-7 || note.tieOrigin === true };
+          if (tail) { delete fragment.stroke; delete fragment.strokeUp; } // стрелка удара — только на первом фрагменте
+          notes.push(fragment);
           remaining -= dur; start += dur; tail = true;
           if (start >= length - 1e-7) { bar++; start = 0; }
         }
@@ -95740,13 +95744,22 @@ toggleTimeAndBeats();
               bend: note.bend || null,
               harm: note.harm && note.harm.type !== 'feedback' ? note.harm : null,
               dead: note.dead === true,
+              // Направление боя (D/U): стрелка удара GP5 над аккордом. Байт —
+              // длительность разноса по шагу боя (2=32-я, 3=16-я, 4=8-я,
+              // 5=четверть, 6=половинная); писатель клампит в 1..6.
+              ...(note.brush === 'down' || note.brush === 'D' || note.brush === 'up' || note.brush === 'U' ? {
+                stroke: Number(note.dur) >= 2 ? 6 : Number(note.dur) >= 1 ? 5
+                  : Number(note.dur) >= 0.5 ? 4 : Number(note.dur) >= 0.25 ? 3 : 2,
+                strokeUp: note.brush === 'up' || note.brush === 'U',
+              } : {}),
             });
             reportGp5NoteLosses(note, partName);
             if (note.grace) graceNotes++;
             if (note.letRing || note.pm || note.staccato || Number(note.accent) === 1 || note.ghost
               || note.vibrato || note.slide || note.legato || note.trill || note.tremolo
               || note.bend || (note.harm && note.harm.type !== 'feedback') || note.dead
-              || note.fade === 'in' || note.tremBar) effectNotes++;
+              || note.fade === 'in' || note.tremBar
+              || note.brush === 'down' || note.brush === 'up' || note.brush === 'D' || note.brush === 'U') effectNotes++;
             tabNotes++;
           }
         } else if (pitchRolls.length) {
@@ -95806,7 +95819,7 @@ toggleTimeAndBeats();
 
     if (tabNotes) gpExportGain(report, 'Ноты табулатурой', tabNotes);
     if (pitchNotes) gpExportGain(report, 'Ноты с абсолютной высотой', pitchNotes);
-    if (effectNotes) gpExportGain(report, 'Поддержанные пометки GP5 (let ring, palm mute, staccato, обычный акцент, ghost, vibrato, slide, legato, trill, tremolo, bend, harmonic type, dead note, fade-in, tremolo bar)', effectNotes);
+    if (effectNotes) gpExportGain(report, 'Поддержанные пометки GP5 (let ring, palm mute, staccato, обычный акцент, ghost, vibrato, slide, legato, trill, tremolo, bend, harmonic type, dead note, fade-in, tremolo bar, стрелки удара боя)', effectNotes);
     if (graceNotes) gpExportLoss(report, 'Форшлаги не переносятся: наш импорт Guitar Pro 3–5 читает форшлаг вместо основной ноты, поэтому перенос испортил бы круг', graceNotes);
     if (songData.mix && songData.mix.master && (Number(songData.mix.master.volume) !== 100 || Number(songData.mix.master.pan) !== 0)) {
       model.masterMix = { volume: Number(songData.mix.master.volume) || 100, pan: Number(songData.mix.master.pan) || 0 };

@@ -195,6 +195,7 @@ function pitchNotesOf(part) {
 }
 
 const { parseGp5 } = require('../tools/gp5-verify.js');
+const { readScore } = require('./helpers/export-oracle');
 
 w.addEventListener('load', async () => {
   try {
@@ -445,6 +446,26 @@ w.addEventListener('load', async () => {
     check('отчёт закрывается по «Готово»',
       !Array.from(w.document.querySelectorAll('.strum-modal-content'))
         .find((item) => item.querySelector('h3')?.textContent === 'Отчёт об экспорте'));
+
+    // ---------- 6. Стрелки удара боя в GP5 (stroke, 0.1031) ----------
+    w.eval(`
+      startNewSongFromHome();addSection('Verse');
+      let s6=sections[0];
+      s6.squares[0].events=[{chord:'C',span:4,timeSig:null,fingering:'x,3,2,0,1,0'}];
+      s6.strumPattern={mode:'strum',subdivision:2,steps:['D','_','U','X','D','U','_','D']};
+    `);
+    await wait(120);
+    const strokeExport = JSON.parse(w.eval('JSON.stringify(window.gpExportBytesGP5())'));
+    const strokeScore = readScore(Uint8Array.from(strokeExport.bytes));
+    const brushTypes = [];
+    for (const bar of strokeScore.tracks[0].staves[0].bars)
+      for (const voice of bar.voices)
+        for (const beat of voice.beats)
+          if (beat.notes.length) brushTypes.push(beat.brushType);
+    check('GP5: бои D/U записаны стрелками удара (2=вниз, 1=вверх, 0=без стрелки у X)',
+      JSON.stringify(brushTypes) === JSON.stringify([2, 1, 0, 2, 1, 2]), brushTypes.join(','));
+    check('GP5: стрелки боя не дают потери направления в отчёте',
+      !(strokeExport.report.losses || []).some((x) => /направление и разнос/.test(x.label)));
 
     check('нет необработанных ошибок jsdom', domErrors.length === 0, domErrors.join(' | '));
 
