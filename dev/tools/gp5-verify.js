@@ -187,29 +187,18 @@ for (let bar = 0; bar < measureCount; bar++) {
         if (flags & 0x20) i32();
         if (trace) console.error('  бит: позиция перед аккордом', at);
         if (flags & 0x02) {
-          // диаграмма аккорда: старый формат GP3 или новый GP4
-          const newFormat = u8();
-          if (newFormat) {
-            u8(); // sharp
-            skip(3);
-            u8(); u8(); u8(); // root, type, extension
-            i32(); i32(); // bass, alteration тоники
-            u8(); // добавить основу
-            byteString(22); // название аккорда
-            u8(); u8(); u8(); // alteration квинты, терции, секты
-            i32(); // первый лад
-            for (let fretIndex = 0; fretIndex < 7; fretIndex++) i32();
-            u8(); // число баррэ
-            skip(15);
-            skip(7);
-            skip(1);
-            skip(7);
-            u8();
-          } else {
-            intByteSizeString();
-            const firstFret = i32();
-            if (firstFret) skip(24);
-          }
+          // Диаграмма аккорда GP5 — раскладка импортёра alphaTab (readChord, новая
+          // ветка): 17 служебных байт, байт длины + поле имени 21 байт, 4 служебных,
+          // firstFret i32, 7×i32 ладов, байт числа баррэ + 5 байт, 26 служебных.
+          skip(17);
+          const nameLen = u8();
+          skip(21);
+          skip(4);
+          i32(); // firstFret
+          for (let fretIndex = 0; fretIndex < 7; fretIndex++) i32();
+          u8(); // число баррэ
+          skip(5);
+          skip(26);
         }
         if (flags & 0x04) intByteSizeString();
         if (trace) console.error('  бит: позиция перед эффектами бита', at);

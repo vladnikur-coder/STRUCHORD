@@ -66,6 +66,8 @@ async function main() {
   check('GP5: одна дорожка «Песня (аккорды)» — аккорды и табы вместе',
     s.tracks.length === 1 && s.tracks[0].name === 'Песня (аккорды)', s.tracks.map((t) => t.name).join(','));
   check('GP5: знаки медиатора аккомпанемента на месте (8)', brushCount(s) === 8, String(brushCount(s)));
+  const chNames = s.tracks[0].staves[0].chords ? Array.from(s.tracks[0].staves[0].chords.values()).map((c) => c.name) : [];
+  check('GP5: аккорд C подписан над своей ячейкой (0.1036)', chNames.join(',') === 'C', chNames.join(','));
   const all1 = notes(s);
   check('GP5: таб-ноты (3) — во втором такте той же дорожки',
     all1.filter((n) => n.bar === 1).length === 3, `bar1=${all1.filter((n) => n.bar === 1).length} total=${all1.length}`);

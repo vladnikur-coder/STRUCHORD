@@ -15898,7 +15898,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1035</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1036</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -17724,6 +17724,24 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
     if (flags2 & 0x02) writer.i8(Number(value('pickStroke')) || 0);
   }
 
+  // Подпись аккорда над битом (GP5, заголовок бита 0x02): 17 служебных байт,
+  // имя (байт длины + поле 21 байт в cp1251), 4 служебных, firstFret i32,
+  // семь i32 ладов по струнам, байт числа барре + 5 байт, 26 служебных.
+  // Раскладка — как читает импортёр alphaTab (GP5, ia>=500).
+  function writeBeatChord(writer, source) {
+    for (let i = 0; i < 17; i++) writer.u8(0);
+    const nameBytes = cp1251Encode(String(source.chordName || '')).bytes.slice(0, 21);
+    writer.u8(nameBytes.length);
+    for (let i = 0; i < 21; i++) writer.u8(nameBytes[i] || 0);
+    for (let i = 0; i < 4; i++) writer.u8(0);
+    writer.i32(Number(source.chordFirstFret) || 0);
+    const frets = Array.isArray(source.chordFrets) ? source.chordFrets : [];
+    for (let i = 0; i < 7; i++) writer.i32(Number.isFinite(frets[i]) ? frets[i] : -1);
+    writer.u8(0);
+    for (let i = 0; i < 5; i++) writer.u8(0);
+    for (let i = 0; i < 26; i++) writer.u8(0);
+  }
+
   // Пауза во всю длину такта: GP5 не допускает тактов без битов.
   // В GP5 биты идут подряд: позиция бита — это сумма предыдущих длительностей.
   // Поэтому разрыв перед нотой закрываем паузами, иначе Guitar Pro сдвинет ноту
@@ -17791,9 +17809,11 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
     const effects = beat.notes.some((note) => note.source
       && (note.source.staccato || note.source.tenuto || note.source.slap || note.source.rasgueado || note.source.stroke
         || note.source.vibrato || note.source.fadeIn || note.source.pickStroke || note.source.tremoloBar));
-    writer.u8((duration.dots ? 0x01 : 0) | (effects ? 0x08 : 0) | (hasTuplet ? 0x20 : 0) | (change ? 0x10 : 0));
+    const chordSource = beat.notes.map((note) => note.source || {}).find((source) => typeof source.chordName === 'string' && source.chordName);
+    writer.u8((duration.dots ? 0x01 : 0) | (chordSource ? 0x02 : 0) | (effects ? 0x08 : 0) | (hasTuplet ? 0x20 : 0) | (change ? 0x10 : 0));
     writer.i8(duration.code);
     if (hasTuplet) writer.i32(duration.tuplet);
+    if (chordSource) writeBeatChord(writer, chordSource);
     if (effects) writeBeatEffects(writer, beat);
     if (change) writeMixChange(writer, change);
     writeNotes(writer, beat);
@@ -85274,7 +85294,7 @@ toggleTimeAndBeats();
           }
           const fragment = { ...note, bar, start: start * factor, dur: dur * factor,
             tieDestination: tail || note.tieDestination === true, tieOrigin: remaining > dur + 1e-7 || note.tieOrigin === true };
-          if (tail) { delete fragment.stroke; delete fragment.strokeUp; delete fragment.pickStroke; } // знак медиатора/стрела — только на первом фрагменте
+          if (tail) { delete fragment.stroke; delete fragment.strokeUp; delete fragment.pickStroke; delete fragment.chordName; delete fragment.chordFirstFret; delete fragment.chordFrets; } // знак медиатора/стрела/подпись аккорда — только на первом фрагменте
           notes.push(fragment);
           remaining -= dur; start += dur; tail = true;
           if (start >= length - 1e-7) { bar++; start = 0; }
@@ -85501,6 +85521,49 @@ toggleTimeAndBeats();
       }
     };
 
+    // Подписи аккордов (0.1036): окна событий с именами по секциям подготовленной
+    // песни. Нотам роллов внутри окна ставится имя и аппликатура события.
+    const chordWindows = new Map();
+    for (const plan of plans) {
+      const sec = plan.section;
+      const wins = [];
+      (sec.squares || []).forEach((sq) => {
+        (sq.events || []).forEach((ev, ei) => {
+          const name = ev && typeof ev.chord === 'string' ? ev.chord.trim() : '';
+          if (!name) return;
+          const ew = partEventWindowUnits(sec, sq, ei);
+          if (!ew) return;
+          let frets = null, firstFret = 0;
+          if (typeof ev.fingering === 'string' && ev.fingering.trim()) {
+            frets = ev.fingering.split(',').map((p) => {
+              const v = String(p == null ? '' : p).trim().toLowerCase();
+              const num = Number(v);
+              return v === 'x' || !Number.isFinite(num) ? -1 : Math.round(num);
+            });
+            const positives = frets.filter((f) => f > 0);
+            firstFret = positives.length ? Math.min.apply(null, positives) : 0;
+          }
+          wins.push({ start: ew.start, end: ew.end, name, frets, firstFret });
+        });
+      });
+      chordWindows.set(String(sec.id), wins);
+    }
+    const chordAt = (secId, start) => {
+      const wins = chordWindows.get(String(secId));
+      if (!wins) return null;
+      for (const w of wins) if (start >= w.start - 1e-9 && start < w.end - 1e-9) return w;
+      return null;
+    };
+    // Подпись — один раз на окно события (первая нота ячейки), как в редакторе GP.
+    const chordOnce = (used, secId, start) => {
+      const w = chordAt(secId, start);
+      if (!w) return null;
+      const key = String(secId) + '|' + w.start + '|' + w.name;
+      if (used.has(key)) return null;
+      used.add(key);
+      return w;
+    };
+
     parts.forEach((part, partIndex) => {
       const instrument = partInstrumentId(part);
       const isTab = instrument === 'guitar' || instrument === 'bass' || instrument === 'ukulele';
@@ -85528,6 +85591,7 @@ toggleTimeAndBeats();
       }
 
       const probe = { ...part, instrument, strings: exportPart.tuning || null };
+      const chordUsed = new Set();
       for (const plan of plans) {
         const sectionKey = String(plan.section.id);
         const rolls = (part.rolls && Array.isArray(part.rolls[sectionKey])) ? part.rolls[sectionKey] : [];
@@ -85537,9 +85601,11 @@ toggleTimeAndBeats();
           for (const note of rolls) {
             const placed = place(note, `Дорожка «${partName}»`);
             if (!placed) continue;
+            const cw = chordOnce(chordUsed, plan.section.id, Number(note.start));
             exportPart.notes.push({
               bar: placed.bar,
               voice: Math.max(1, Math.min(4, Number(note.voice) || 1)),
+              ...(cw ? { chordName: cw.name, chordFirstFret: cw.firstFret, ...(cw.frets ? { chordFrets: cw.frets.slice() } : {}) } : {}),
               start: placed.start,
               dur: placed.dur,
               string: Number(note.string),
@@ -85596,6 +85662,7 @@ toggleTimeAndBeats();
                 continue;
               }
               positions.sort((a, b) => a.fret - b.fret || b.line - a.line);
+              const cw = chordOnce(chordUsed, plan.section.id, Number(note.start));
               exportPart.notes.push({
                 bar: placed.bar,
                 voice: Math.max(1, Math.min(4, Number(note.voice) || 1)),
@@ -85603,6 +85670,7 @@ toggleTimeAndBeats();
                 dur: placed.dur,
                 string: positions[0].line,
                 fret: positions[0].fret,
+                ...(cw ? { chordName: cw.name, chordFirstFret: cw.firstFret, ...(cw.frets ? { chordFrets: cw.frets.slice() } : {}) } : {}),
               });
               tabNotes++;
             } else {

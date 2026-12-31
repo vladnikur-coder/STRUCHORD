@@ -490,6 +490,30 @@ w.addEventListener('load', async () => {
       !!songTrack && mutedNotes > 0 && mutedBrushes === 8,
       `tracks=${mutedScore.tracks.map((t) => t.name).join(',')} notes=${mutedNotes} brushes=${mutedBrushes}`);
 
+    // ---------- 8. Подписи аккордов над тактами (0.1036) ----------
+    w.eval(`
+      startNewSongFromHome(); addSection('Verse');
+      let s8 = sections[0];
+      s8.squares[0].events = [{ chord: 'F#m', span: 4, timeSig: null, fingering: '2,4,4,2,2,2' }];
+      s8.squares.push({ id: 9202, events: [{ chord: 'E', span: 4, timeSig: null, fingering: '0,2,2,1,0,0' }] });
+      s8.squares.push({ id: 9203, type: 'tab', beats: 4, repeat: 1, events: [], notes: [{ start: 0, dur: 1, string: 5, fret: 3 }] });
+      s8.strumPattern = { mode: 'strum', subdivision: 2, steps: ['D','U','D','U','D','U','D','U'] };
+    `);
+    await wait(120);
+    const chordScore = readScore(Uint8Array.from(JSON.parse(w.eval('JSON.stringify(window.gpExportBytesGP5())')).bytes));
+    const chStaff = chordScore.tracks[0].staves[0];
+    const chList = chStaff.chords ? Array.from(chStaff.chords.values()) : [];
+    check('GP5: аккорды подписаны по одному разу на ячейку (F#m, E) с аппликатурой',
+      chList.length === 2 && chList[0].name === 'F#m' && chList[0].firstFret === 2 &&
+      JSON.stringify(chList[0].strings) === JSON.stringify([2, 4, 4, 2, 2, 2]) &&
+      chList[1].name === 'E' && chList[1].firstFret === 1 &&
+      JSON.stringify(chList[1].strings) === JSON.stringify([0, 2, 2, 1, 0, 0]),
+      JSON.stringify(chList.map((c) => ({ name: c.name, firstFret: c.firstFret, strings: c.strings }))));
+    let chordBeats = 0, tabChordBeats = 0;
+    chStaff.bars.forEach((bar, bi) => { for (const v of bar.voices) for (const b of v.beats) if (b.chordId) { chordBeats++; if (bi === 2) tabChordBeats++; } });
+    check('GP5: подпись стоит на первом бите ячейки; у таб-такта подписи нет',
+      chordBeats === 2 && tabChordBeats === 0, `chordBeats=${chordBeats} tab=${tabChordBeats}`);
+
     check('нет необработанных ошибок jsdom', domErrors.length === 0, domErrors.join(' | '));
 
     console.log(`${pass} ok, ${fail} FAIL`);
