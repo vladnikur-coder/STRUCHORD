@@ -146,9 +146,11 @@ async function main() {
     for (const format of ['GP5']) {
       const result = w.gpExportBytesGP5();
       const score = readScore(result.bytes);
-      check(`${format}: 3 такта на каждой из 4 дорожек`, score.masterBars.length === 3 && score.tracks.length === 4 && score.tracks.every(t => t.staves[0].bars.length === 3));
-      const tab = notes({ tracks: [score.tracks[3]] }), accomp = notes({ tracks: [score.tracks[2]] });
-      check(`${format}: TAB ровно 4 ноты, аккомпанемент не дублирует его`, tab.length === 4 && accomp.length === 6 && accomp.every(n => n.bar === 1));
+      // 0.1034: табы влиты в аккомпанемент — одна дорожка, как в Ленте.
+      check(`${format}: 3 такта на каждой из 3 дорожек`, score.masterBars.length === 3 && score.tracks.length === 3 && score.tracks.every(t => t.staves[0].bars.length === 3));
+      const merged = notes({ tracks: [score.tracks[2]] });
+      const tab = merged.filter(n => n.bar === 0), accomp = merged.filter(n => n.bar === 1);
+      check(`${format}: в одной дорожке TAB ровно 4 ноты (бар 0) и аккомпанемент 6 нот (бар 1), без дублей`, merged.length === 10 && tab.length === 4 && accomp.length === 6, `merged=${merged.length} tab=${tab.length} accomp=${accomp.length}`);
     }
     await artifacts('tab-em-silence');
     const result = w.midiExportBytes(), midi = require('midi-file').parseMidi(result.bytes), events = midiEvents(midi);
@@ -191,8 +193,9 @@ async function main() {
     for (const format of ['GP5']) {
       const result = w.gpExportBytesGP5();
       const score = readScore(result.bytes);
-      const tab = notes({ tracks: [score.tracks[score.tracks.length - 1]] });
-      check(`${format}: TAB начинается на 5-м такте и содержит 6 нот`, score.masterBars.length === 6 && tab.length === 6 && tab[0].bar === 4 && tab[0].start === 0);
+      const merged = notes({ tracks: [score.tracks[score.tracks.length - 1]] });
+      const tab = merged.filter(n => n.bar >= 4);
+      check(`${format}: TAB в той же дорожке начинается на 5-м такте и содержит 6 нот`, score.masterBars.length === 6 && score.tracks.length === 1 && tab.length === 6 && tab[0].bar === 4 && tab[0].start === 0, `tracks=${score.tracks.length} tab=${tab.length} merged=${merged.length}`);
     }
   });
   check('MIDI API существует', typeof w.midiExportBytes === 'function');

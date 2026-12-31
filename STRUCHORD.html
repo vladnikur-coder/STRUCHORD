@@ -15898,7 +15898,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1033</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1034</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -85286,7 +85286,8 @@ toggleTimeAndBeats();
   }
 
   // 0.871 (B-39 Этап 3, волна 2): таб-вставки выгружаются по домену.
-  // Гитара — прежняя отдельная дорожка «Табы» (6 струн, строй песни, капо);
+  // Гитара — дорожка «Табы» (6 струн, строй песни, капо): с 0.1034 при сборке
+  // модели она вливается в единственную совместимую дорожку, если такая есть;
   // укулеле — своя дорожка на 4 струны со строем вставки. Писатели GP5 и GPIF
   // уже знают `instrument === 'ukulele'`: 15 ладов и GM 24 (Nylon).
   function gpExportTabDomainKey(obj) {
@@ -85646,8 +85647,27 @@ toggleTimeAndBeats();
     gpExportLoss(report, 'Вложения Guitar Pro (звук, картинки) в бинарном GP5 не переносятся', (songData.gpAssets || []).length);
     gpExportLoss(report, 'Аппликатуры и раскладки пальцев в Guitar Pro не переносятся', (songData.userFingerings || []).length);
     gpExportLoss(report, 'Оформление, колонтитулы и конфигурации Guitar Pro 5 собираются приложением заново');
-    // Таб-вставки B-12.12 — отдельные дорожки по домену (0.871)
-    for (const tabPartGp5 of gpExportBuildTabParts(songData, plans, report, true)) model.parts.push(tabPartGp5);
+    // Таб-вставки B-12.12 — по домену (0.871). С 0.1034 — одна дорожка, как в
+    // Ленте: таб-ноты вливаются в единственную совместимую струнную дорожку
+    // (тот же инструмент, вид «таб», равные строй и капо); если такой нет —
+    // отдельная дорожка «Табы», как прежде.
+    const gp5TuningEq = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length > 0
+      && a.length === b.length && a.every((v, i) => v === b[i]);
+    for (const tabPartGp5 of gpExportBuildTabParts(songData, plans, report, true)) {
+      const hosts = model.parts.filter((p) => p.instrument === tabPartGp5.instrument && p.viewMode === 'tab'
+        && Number(p.capo || 0) === Number(tabPartGp5.capo || 0) && gp5TuningEq(p.tuning, tabPartGp5.tuning));
+      if (hosts.length !== 1) { model.parts.push(tabPartGp5); continue; }
+      const host = hosts[0];
+      const seen = new Set(host.notes.map((n) => n.bar + '|' + n.start + '|' + n.voice + '|' + n.string));
+      for (const n of tabPartGp5.notes) {
+        const key = n.bar + '|' + n.start + '|' + n.voice + '|' + n.string;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        host.notes.push(n);
+      }
+      host.notes.sort((a, b) => a.bar - b.bar || a.start - b.start || a.voice - b.voice || a.string - b.string);
+      gpExportGain(report, `Таб-вставки влиты в дорожку «${host.name}» (одна дорожка, как в Ленте)`, Math.max(1, tabPartGp5.notes.length));
+    }
     return model;
   }
 
@@ -85750,7 +85770,14 @@ toggleTimeAndBeats();
       tracks.push(track); return track;
     };
     // B-39 STAGE6: канал «Песня» не дублирует главную дорожку B-39.
-    const songTrack = !solo && audible(songData.mix) && !(window.StruChordExport && window.StruChordExport.hasTracks())
+    // 0.1034: замьюченная главная гитара — как в GP5 (0.1032): аккорды не теряются.
+    let mutedMainGuitar = false;
+    try {
+      const stNow = window.StruChordTracks && window.StruChordTracks.state();
+      const mtNow = stNow && (stNow.tracks || []).find((t) => t.id === stNow.mainTrackId);
+      mutedMainGuitar = !!mtNow && mtNow.instrument === 'guitar' && mtNow.mute === true;
+    } catch (e) { /* прежнее поведение */ }
+    const songTrack = !solo && audible(songData.mix) && (!(window.StruChordExport && window.StruChordExport.hasTracks()) || mutedMainGuitar)
       ? makeTrack('Песня', 'guitar', songData.mix, gpExportSongProgram(songData.sound), gpExportSongTuning(songData), songData.capo) : null;
     const hasTab=sections.some(sec=>(sec.squares||[]).some(sq=>sq.type==='tab'||(sq.events||[]).some(isInlineTabEvent)));
     const tabTrack=!songTrack && !solo && audible(songData.mix) && hasTab
@@ -85777,6 +85804,21 @@ toggleTimeAndBeats();
         Number.isInteger(p.gmProgram) ? p.gmProgram : inst === 'bass' ? 32 : inst === 'guitar' ? gpExportSongProgram(p.sound) : inst === 'ukulele' ? 24 : 0,
         partTuningNotes(p), p.capo, p);
     });
+    // 0.1034: одна дорожка, как в Ленте, — таб-вставки вливаются в единственную
+    // совместимую дорожку (тот же струнный инструмент, равные строй и капо).
+    const tuningEq = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length > 0
+      && a.length === b.length && a.every((v, i) => v === b[i]);
+    let tabHost = null;
+    if (tabTrack) {
+      const cands = partTracks.filter((t) => t.instrument === 'guitar' && t.capo === tabTrack.capo && tuningEq(t.tuning, tabTrack.tuning));
+      if (cands.length === 1) tabHost = cands[0];
+      if (tabHost) tracks.splice(tracks.indexOf(tabTrack), 1);
+    }
+    const ukeTabHosts = new Map();
+    for (const [tuning, ukeTrack] of ukeTabTracks) {
+      const cands = partTracks.filter((t) => t.instrument === 'ukulele' && t.capo === ukeTrack.capo && tuningEq(t.tuning, ukeTrack.tuning));
+      if (cands.length === 1) { ukeTabHosts.set(tuning, cands[0]); tracks.splice(tracks.indexOf(ukeTrack), 1); }
+    }
     if (tracks.filter(t => t.instrument !== 'drums').length > 15) {
       throw new Error('MIDI поддерживает 15 мелодических каналов и канал ударных. Уберите лишние дорожки из микса.');
     }
@@ -85825,7 +85867,7 @@ toggleTimeAndBeats();
       // 0.871: у каждой таб-вставки свой домен — и своя дорожка в MIDI.
       const tabDomain=isTab ? tabInsertDomainFrom(sq.type==='tab' ? sq : ev) : null;
       const legacyTrack=isTab
-        ? (tabDomain.instrument==='ukulele' ? (ukeTabTracks.get(tabDomain.tuning) || null) : (songTrack || tabTrack))
+        ? (tabDomain.instrument==='ukulele' ? (ukeTabHosts.get(tabDomain.tuning) || (ukeTabTracks.get(tabDomain.tuning) || null)) : (songTrack || tabHost || tabTrack))
         : songTrack;
       if (legacyTrack) {
         const program = gpExportSongProgram(songSoundAt(sec.id, win.start));
