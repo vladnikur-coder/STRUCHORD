@@ -15898,7 +15898,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1034</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1035</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -85274,7 +85274,7 @@ toggleTimeAndBeats();
           }
           const fragment = { ...note, bar, start: start * factor, dur: dur * factor,
             tieDestination: tail || note.tieDestination === true, tieOrigin: remaining > dur + 1e-7 || note.tieOrigin === true };
-          if (tail) { delete fragment.stroke; delete fragment.strokeUp; } // стрелка удара — только на первом фрагменте
+          if (tail) { delete fragment.stroke; delete fragment.strokeUp; delete fragment.pickStroke; } // знак медиатора/стрела — только на первом фрагменте
           notes.push(fragment);
           remaining -= dur; start += dur; tail = true;
           if (start >= length - 1e-7) { bar++; start = 0; }
@@ -85563,13 +85563,12 @@ toggleTimeAndBeats();
               bend: note.bend || null,
               harm: note.harm && note.harm.type !== 'feedback' ? note.harm : null,
               dead: note.dead === true,
-              // Направление боя (D/U): стрелка удара GP5 над аккордом. Байт —
-              // длительность разноса по шагу боя (2=32-я, 3=16-я, 4=8-я,
-              // 5=четверть, 6=половинная); писатель клампит в 1..6.
+              // Направление медиатора (D/U боя): знак ⊓/∨ над станом — это
+              // Shift+D/Shift+U в Guitar Pro, не стрела-разнос (Ctrl+D/U,
+              // flags1 0x40). GP5: flags2 бит 0x02 + i8 pickStroke
+              // (enum alphaTab PickStroke: Down=2, Up=1).
               ...(note.brush === 'down' || note.brush === 'D' || note.brush === 'up' || note.brush === 'U' ? {
-                stroke: Number(note.dur) >= 2 ? 6 : Number(note.dur) >= 1 ? 5
-                  : Number(note.dur) >= 0.5 ? 4 : Number(note.dur) >= 0.25 ? 3 : 2,
-                strokeUp: note.brush === 'up' || note.brush === 'U',
+                pickStroke: (note.brush === 'up' || note.brush === 'U') ? 1 : 2,
               } : {}),
             });
             reportGp5NoteLosses(note, partName);
@@ -85638,7 +85637,7 @@ toggleTimeAndBeats();
 
     if (tabNotes) gpExportGain(report, 'Ноты табулатурой', tabNotes);
     if (pitchNotes) gpExportGain(report, 'Ноты с абсолютной высотой', pitchNotes);
-    if (effectNotes) gpExportGain(report, 'Поддержанные пометки GP5 (let ring, palm mute, staccato, обычный акцент, ghost, vibrato, slide, legato, trill, tremolo, bend, harmonic type, dead note, fade-in, tremolo bar, стрелки удара боя)', effectNotes);
+    if (effectNotes) gpExportGain(report, 'Поддержанные пометки GP5 (let ring, palm mute, staccato, обычный акцент, ghost, vibrato, slide, legato, trill, tremolo, bend, harmonic type, dead note, fade-in, tremolo bar, знаки медиатора ⊓/∨)', effectNotes);
     if (graceNotes) gpExportLoss(report, 'Форшлаги не переносятся: наш импорт Guitar Pro 3–5 читает форшлаг вместо основной ноты, поэтому перенос испортил бы круг', graceNotes);
     if (songData.mix && songData.mix.master && (Number(songData.mix.master.volume) !== 100 || Number(songData.mix.master.pan) !== 0)) {
       model.masterMix = { volume: Number(songData.mix.master.volume) || 100, pan: Number(songData.mix.master.pan) || 0 };

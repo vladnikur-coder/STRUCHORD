@@ -457,14 +457,17 @@ w.addEventListener('load', async () => {
     await wait(120);
     const strokeExport = JSON.parse(w.eval('JSON.stringify(window.gpExportBytesGP5())'));
     const strokeScore = readScore(Uint8Array.from(strokeExport.bytes));
-    const brushTypes = [];
+    // 0.1035: знак медиатора ⊓/∨ (pickStroke, Shift+D/U), а не стрела-разнос.
+    const pickStrokes = [], brushTypes = [];
     for (const bar of strokeScore.tracks[0].staves[0].bars)
       for (const voice of bar.voices)
         for (const beat of voice.beats)
-          if (beat.notes.length) brushTypes.push(beat.brushType);
-    check('GP5: бои D/U записаны стрелками удара (2=вниз, 1=вверх, 0=без стрелки у X)',
-      JSON.stringify(brushTypes) === JSON.stringify([2, 1, 0, 2, 1, 2]), brushTypes.join(','));
-    check('GP5: стрелки боя не дают потери направления в отчёте',
+          if (beat.notes.length) { pickStrokes.push(beat.pickStroke); brushTypes.push(beat.brushType); }
+    check('GP5: бои D/U записаны знаками медиатора pickStroke (2=вниз, 1=вверх, 0=без знака у X)',
+      JSON.stringify(pickStrokes) === JSON.stringify([2, 1, 0, 2, 1, 2]), pickStrokes.join(','));
+    check('GP5: стрелы-разноса через аккорд (brushType) больше нет',
+      brushTypes.every((v) => !v), brushTypes.join(','));
+    check('GP5: знаки медиатора не дают потери направления в отчёте',
       !(strokeExport.report.losses || []).some((x) => /направление и разнос/.test(x.label)));
 
     // ---------- 7. Замьюченная главная дорожка: аккорды не теряются (0.1032) ----------
@@ -482,8 +485,8 @@ w.addEventListener('load', async () => {
     const songTrack = mutedScore.tracks.find((t) => t.name === 'Песня (аккорды)');
     let mutedBrushes = 0, mutedNotes = 0;
     if (songTrack) for (const bar of songTrack.staves[0].bars) for (const voice of bar.voices)
-      for (const beat of voice.beats) { mutedNotes += beat.notes.length; if (beat.brushType) mutedBrushes++; }
-    check('GP5: при mute главной дорожки партия «Песня (аккорды)» экспортируется с нотами и стрелками боя',
+      for (const beat of voice.beats) { mutedNotes += beat.notes.length; if (beat.pickStroke) mutedBrushes++; }
+    check('GP5: при mute главной дорожки партия «Песня (аккорды)» экспортируется с нотами и знаками медиатора',
       !!songTrack && mutedNotes > 0 && mutedBrushes === 8,
       `tracks=${mutedScore.tracks.map((t) => t.name).join(',')} notes=${mutedNotes} brushes=${mutedBrushes}`);
 

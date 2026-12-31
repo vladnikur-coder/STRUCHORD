@@ -55,7 +55,7 @@ async function main() {
   };
   const brushCount = (score) => {
     let n = 0;
-    for (const t of score.tracks) for (const bar of t.staves[0].bars) for (const v of bar.voices) for (const b of v.beats) if (b.brushType) n++;
+    for (const t of score.tracks) for (const bar of t.staves[0].bars) for (const v of bar.voices) for (const b of v.beats) if (b.pickStroke) n++;
     return n;
   };
   const mainId = 'StruChordTracks.state().tracks.find(function(t){ return t.id === StruChordTracks.state().mainTrackId; }).id';
@@ -65,7 +65,7 @@ async function main() {
   let s = gp5();
   check('GP5: одна дорожка «Песня (аккорды)» — аккорды и табы вместе',
     s.tracks.length === 1 && s.tracks[0].name === 'Песня (аккорды)', s.tracks.map((t) => t.name).join(','));
-  check('GP5: стрелки боя аккомпанемента на месте (8)', brushCount(s) === 8, String(brushCount(s)));
+  check('GP5: знаки медиатора аккомпанемента на месте (8)', brushCount(s) === 8, String(brushCount(s)));
   const all1 = notes(s);
   check('GP5: таб-ноты (3) — во втором такте той же дорожки',
     all1.filter((n) => n.bar === 1).length === 3, `bar1=${all1.filter((n) => n.bar === 1).length} total=${all1.length}`);
