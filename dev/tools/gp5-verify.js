@@ -110,6 +110,7 @@ const trackCount = i32();
 if (measureCount < 0 || measureCount > 10000) { note(`неверное число тактов: ${measureCount}`); throw new Error('битые счётчики'); }
 if (trackCount < 0 || trackCount > 100) { note(`неверное число дорожек: ${trackCount}`); throw new Error('битые счётчики'); }
 
+const chordDiagrams = [];
 const measureHeaders = [];
 const noteDetails = [];
 for (let index = 0; index < measureCount; index++) {
@@ -187,18 +188,35 @@ for (let bar = 0; bar < measureCount; bar++) {
         if (flags & 0x20) i32();
         if (trace) console.error('  бит: позиция перед аккордом', at);
         if (flags & 0x02) {
-          // Диаграмма аккорда GP5 — раскладка импортёра alphaTab (readChord, новая
-          // ветка): 17 служебных байт, байт длины + поле имени 21 байт, 4 служебных,
-          // firstFret i32, 7×i32 ладов, байт числа баррэ + 5 байт, 26 служебных.
-          skip(17);
-          const nameLen = u8();
-          skip(21);
-          skip(4);
-          i32(); // firstFret
-          for (let fretIndex = 0; fretIndex < 7; fretIndex++) i32();
-          u8(); // число баррэ
-          skip(5);
-          skip(26);
+          // Диаграмма аккорда: первый байт — флаг формата. 1 = новая форма GP4/GP5
+          // (sharp, корень, тип, расширение, бас, имя полем 22, лады, баррэ,
+          // omissions, fingerings); 0 = старая короткая GP3 (intByte-строка,
+          // firstFret, лады только при firstFret>0). Ветвление — как у настоящего
+          // Guitar Pro: файл с байтом 0 в новой форме рассинхронизируется здесь.
+          if (u8()) {
+            const sharp = u8();
+            skip(3);
+            const root = u8();
+            const type = u8();
+            const extension = u8();
+            const bass = i32();
+            const tonality = i32();
+            const add = u8();
+            const name = decodeText(byteString(22));
+            const fifth = u8(); const ninth = u8(); const eleventh = u8();
+            const firstFret = i32();
+            const frets = [];
+            for (let fretIndex = 0; fretIndex < 7; fretIndex++) frets.push(i32());
+            const barreCount = u8();
+            skip(15); skip(7); skip(1); skip(7);
+            const show = u8();
+            chordDiagrams.push({ name, sharp, root, type, extension, bass, tonality, add, fifth, ninth, eleventh, firstFret, frets, barreCount, show });
+          } else {
+            const name = decodeText(intByteSizeString());
+            const firstFret = i32();
+            if (firstFret) skip(24);
+            chordDiagrams.push({ name, firstFret, oldFormat: true });
+          }
         }
         if (flags & 0x04) intByteSizeString();
         if (trace) console.error('  бит: позиция перед эффектами бита', at);
@@ -293,7 +311,7 @@ const result = {
   version, title, subtitle, artist, album, words, music, copyright, noticeCount,
   lyricTrack, lyrics, masterVolume, masterEq, masterReverb, page, headerFooter,
   tempoName, tempo, hideTempo, key, octave, channels, measureCount, trackCount,
-  measureHeaders, tracks, barStats, totalBeats, totalNotes, noteDetails, problems, size: buf.length,
+  measureHeaders, tracks, barStats, totalBeats, totalNotes, noteDetails, chordDiagrams, problems, size: buf.length,
   consumed: at, trailing: buf.length - at,
 };
 if (!opts.quiet) printReport(result, opts.file ? file : 'буфер');

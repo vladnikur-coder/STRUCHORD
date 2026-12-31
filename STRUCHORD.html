@@ -15898,7 +15898,7 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
           <i class="ti ti-chevron-left" aria-hidden="true"></i>
         </button>
         <svg class="struchord-mark" aria-hidden="true" focusable="false"><use class="mark-pod" href="#struchord-pod"/><use class="mark-pepper" href="#struchord-pepper"/><use class="mark-plum" href="#struchord-plum"/><use class="mark-raspberry" href="#struchord-raspberry"/></svg>
-        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1036</span></span>
+        <span class="app-title">STRUCHORD <span id="devPanelTrigger" title="Открыть панель разработчика">· ver 0.1037</span></span>
         <button
           class="theme-toggle-btn"
           id="themeToggleBtn"
@@ -17724,22 +17724,101 @@ html.is-home-screen .pinned-fingering-dock { display: none !important; }
     if (flags2 & 0x02) writer.i8(Number(value('pickStroke')) || 0);
   }
 
-  // Подпись аккорда над битом (GP5, заголовок бита 0x02): 17 служебных байт,
-  // имя (байт длины + поле 21 байт в cp1251), 4 служебных, firstFret i32,
-  // семь i32 ладов по струнам, байт числа барре + 5 байт, 26 служебных.
-  // Раскладка — как читает импортёр alphaTab (GP5, ia>=500).
+  // Поля диаграммы аккорда из его имени: корень (питч-класс 0–11 с учётом
+  // альтерации), тип, расширение, бас. Коды — спецификация формата GP4/GP5
+  // (ChordType): 0 major, 1 seventh, 2 majorSeventh, 3 sixth, 4 minor,
+  // 5 minorSeventh, 6 minorMajor, 7 minorSixth, 8 sus2, 9 sus4, 10 7sus2,
+  // 11 7sus4, 12 diminished, 13 augmented, 14 power. Расширения
+  // (ChordExtension): 0 none, 1 ninth, 2 eleventh, 3 thirteenth.
+  const CHORD_LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function chordPitchClass(token) {
+    const m = /^([A-Ga-g])(##|#|bb|b|x)?/.exec(String(token || ''));
+    if (!m) return null;
+    const a = m[2] || '';
+    const acc = a === '#' ? 1 : a === '##' || a === 'x' ? 2 : a === 'b' ? -1 : a === 'bb' ? -2 : 0;
+    const pc = (CHORD_LETTER_PC[m[1].toUpperCase()] + acc) % 12;
+    return { pc: pc < 0 ? pc + 12 : pc, acc };
+  }
+  function chordDiagramFields(rawName) {
+    const name = String(rawName || '').trim();
+    let head = name;
+    let bassPc = null;
+    const slash = head.lastIndexOf('/');
+    if (slash > 0) {
+      const b = chordPitchClass(head.slice(slash + 1));
+      if (b) { bassPc = b.pc; head = head.slice(0, slash); }
+    }
+    const root = chordPitchClass(head);
+    if (!root) return { sharp: 0, rootPc: 0, type: 0, ext: 0, bassPc: 0, add: 0 };
+    let suffix = head.replace(/^[A-Ga-g](##|#|bb|b|x)?/, '');
+    let add = 0;
+    if (suffix.indexOf('add') >= 0) { add = 1; suffix = suffix.replace('add', ''); }
+    let ext = 0;
+    const extMatch = /(11|13|9)$/.exec(suffix);
+    if (extMatch) {
+      ext = extMatch[1] === '9' ? 1 : extMatch[1] === '11' ? 2 : 3;
+      suffix = suffix.slice(0, suffix.length - extMatch[1].length);
+    }
+    const exact = {
+      '': add ? 0 : (ext ? 1 : 0),
+      '7': 1, maj7: 2, M7: 2, ma7: 2, maj: 2,
+      '6': 3, m6: 7, min6: 7,
+      m: 4, min: 4, '-': 4, m7: 5, min7: 5, '-7': 5,
+      mmaj7: 6, mM7: 6, minmaj7: 6,
+      sus2: 8, sus4: 9, sus: 9, '7sus2': 10, '7sus4': 11,
+      dim: 12, dim7: 12, '°': 12, o: 12,
+      aug: 13, '+': 13, '5': 14,
+    };
+    let type = null;
+    if (Object.prototype.hasOwnProperty.call(exact, suffix)) type = exact[suffix];
+    else if (Object.prototype.hasOwnProperty.call(exact, suffix.toLowerCase())) type = exact[suffix.toLowerCase()];
+    else type = suffix.toLowerCase().charAt(0) === 'm' ? 4 : 0;
+    if (!add && ext === 1 && type === 4) type = 5; // m9 = minor7 + ninth
+    return {
+      sharp: root.acc > 0 ? 1 : 0,
+      rootPc: root.pc,
+      type,
+      ext,
+      bassPc: bassPc == null ? root.pc : bassPc,
+      add,
+    };
+  }
+
+  // Подпись аккорда над битом (GP5, заголовок бита 0x02) в НОВОЙ форме
+  // диаграммы: байт формата 1 (ридеры Guitar Pro ветвятся по нему: при нуле
+  // читают старую короткую GP3-форму и рассинхронизируются), sharp, 3
+  // резервных, root u8, type u8, extension u8, bass i32, tonality i32, add,
+  // имя (байт длины + поле 22 байта в cp1251), fifth/ninth/eleventh u8,
+  // firstFret i32, 7×i32 ладов, число баррэ u8, 15 байт баррэ,
+  // 7 omissions, резерв, 7×i8 fingerings (0xFF — без пальцев, как пишет
+  // Guitar Pro), show. Итого 107 байт — как в настоящих GP5-файлах.
+  // Раскладка и коды сверены со спецификацией GP4/GP5, настоящими файлами
+  // и независимым ридером pyguitarpro (0.1036 писал нули и байт формата 0 —
+  // Guitar Pro такой файл не открывал, alphaTab пропускал безусловно).
   function writeBeatChord(writer, source) {
-    for (let i = 0; i < 17; i++) writer.u8(0);
-    const nameBytes = cp1251Encode(String(source.chordName || '')).bytes.slice(0, 21);
+    const fields = chordDiagramFields(source.chordName);
+    writer.u8(1);
+    writer.u8(fields.sharp);
+    for (let i = 0; i < 3; i++) writer.u8(0);
+    writer.u8(fields.rootPc);
+    writer.u8(fields.type);
+    writer.u8(fields.ext);
+    writer.i32(fields.bassPc);
+    writer.i32(0);
+    writer.u8(fields.add);
+    const nameBytes = cp1251Encode(String(source.chordName || '')).bytes.slice(0, 22);
     writer.u8(nameBytes.length);
-    for (let i = 0; i < 21; i++) writer.u8(nameBytes[i] || 0);
-    for (let i = 0; i < 4; i++) writer.u8(0);
+    for (let i = 0; i < 22; i++) writer.u8(nameBytes[i] || 0);
+    writer.u8(0); writer.u8(0); writer.u8(0);
     writer.i32(Number(source.chordFirstFret) || 0);
     const frets = Array.isArray(source.chordFrets) ? source.chordFrets : [];
     for (let i = 0; i < 7; i++) writer.i32(Number.isFinite(frets[i]) ? frets[i] : -1);
     writer.u8(0);
-    for (let i = 0; i < 5; i++) writer.u8(0);
-    for (let i = 0; i < 26; i++) writer.u8(0);
+    for (let i = 0; i < 15; i++) writer.u8(0);
+    for (let i = 0; i < 7; i++) writer.u8(0);
+    writer.u8(0);
+    for (let i = 0; i < 7; i++) writer.i8(-1);
+    writer.u8(0);
   }
 
   // Пауза во всю длину такта: GP5 не допускает тактов без битов.

@@ -495,24 +495,52 @@ w.addEventListener('load', async () => {
       startNewSongFromHome(); addSection('Verse');
       let s8 = sections[0];
       s8.squares[0].events = [{ chord: 'F#m', span: 4, timeSig: null, fingering: '2,4,4,2,2,2' }];
-      s8.squares.push({ id: 9202, events: [{ chord: 'E', span: 4, timeSig: null, fingering: '0,2,2,1,0,0' }] });
+      s8.squares.push({ id: 9202, events: [{ chord: 'E/B', span: 4, timeSig: null, fingering: '0,2,2,1,0,0' }] });
       s8.squares.push({ id: 9203, type: 'tab', beats: 4, repeat: 1, events: [], notes: [{ start: 0, dur: 1, string: 5, fret: 3 }] });
       s8.strumPattern = { mode: 'strum', subdivision: 2, steps: ['D','U','D','U','D','U','D','U'] };
     `);
     await wait(120);
-    const chordScore = readScore(Uint8Array.from(JSON.parse(w.eval('JSON.stringify(window.gpExportBytesGP5())')).bytes));
+    const chordBytes = Uint8Array.from(JSON.parse(w.eval('JSON.stringify(window.gpExportBytesGP5())')).bytes);
+    const chordScore = readScore(chordBytes);
     const chStaff = chordScore.tracks[0].staves[0];
     const chList = chStaff.chords ? Array.from(chStaff.chords.values()) : [];
-    check('GP5: аккорды подписаны по одному разу на ячейку (F#m, E) с аппликатурой',
+    check('GP5: аккорды подписаны по одному разу на ячейку (F#m, E/B) с аппликатурой',
       chList.length === 2 && chList[0].name === 'F#m' && chList[0].firstFret === 2 &&
       JSON.stringify(chList[0].strings) === JSON.stringify([2, 4, 4, 2, 2, 2]) &&
-      chList[1].name === 'E' && chList[1].firstFret === 1 &&
+      chList[1].name === 'E/B' && chList[1].firstFret === 1 &&
       JSON.stringify(chList[1].strings) === JSON.stringify([0, 2, 2, 1, 0, 0]),
       JSON.stringify(chList.map((c) => ({ name: c.name, firstFret: c.firstFret, strings: c.strings }))));
     let chordBeats = 0, tabChordBeats = 0;
     chStaff.bars.forEach((bar, bi) => { for (const v of bar.voices) for (const b of v.beats) if (b.chordId) { chordBeats++; if (bi === 2) tabChordBeats++; } });
     check('GP5: подпись стоит на первом бите ячейки; у таб-такта подписи нет',
       chordBeats === 2 && tabChordBeats === 0, `chordBeats=${chordBeats} tab=${tabChordBeats}`);
+    // Поля диаграммы по спецификации GP5 (0.1037): верификатор ветвит по байту
+    // формата, как настоящий Guitar Pro; файл с байтом 0 здесь рассинхронизируется.
+    const chDiag = parseGp5(chordBytes, { quiet: true }).chordDiagrams;
+    check('GP5: диаграммы F#m (корень 6 sharp, minor, бас 6) и E/B (корень 4, major, бас 11)',
+      chDiag.length === 2 && chDiag[0].name === 'F#m' && chDiag[0].sharp === 1 && chDiag[0].root === 6 &&
+      chDiag[0].type === 4 && chDiag[0].bass === 6 && chDiag[0].frets[0] === 2 &&
+      chDiag[1].name === 'E/B' && chDiag[1].root === 4 && chDiag[1].type === 0 && chDiag[1].bass === 11,
+      JSON.stringify(chDiag));
+
+    // ---------- 9. Gmaj7/Gadd9 на дробных окнах (0.1037, регрессия «Проклятый старый дом») ----------
+    w.eval(`
+      startNewSongFromHome(); addSection('Verse');
+      let s9 = sections[0];
+      s9.squares[0].events = [
+        { chord: 'Gmaj7', span: 2.5, timeSig: null, fingering: '3,2,0,0,0,2' },
+        { chord: 'Gadd9', span: 1.5, timeSig: null, fingering: '3,2,0,0,0,5' },
+      ];
+      s9.strumPattern = { mode: 'strum', subdivision: 2, steps: ['D','U','D','U','D','U','D','U'] };
+    `);
+    await wait(120);
+    const fracBytes = Uint8Array.from(JSON.parse(w.eval('JSON.stringify(window.gpExportBytesGP5())')).bytes);
+    let fracDiags = null, fracErr = '';
+    try { fracDiags = parseGp5(fracBytes, { quiet: true }).chordDiagrams; } catch (e) { fracErr = e.message; }
+    check('GP5: Gmaj7 (majorSeventh) и Gadd9 (major+ninth+add) на дробных окнах читаются спецификационным разбором',
+      !!fracDiags && fracDiags.length === 2 && fracDiags[0].name === 'Gmaj7' && fracDiags[0].type === 2 && fracDiags[0].root === 7 &&
+      fracDiags[1].name === 'Gadd9' && fracDiags[1].type === 0 && fracDiags[1].extension === 1 && fracDiags[1].add === 1,
+      fracErr || JSON.stringify(fracDiags));
 
     check('нет необработанных ошибок jsdom', domErrors.length === 0, domErrors.join(' | '));
 
